@@ -189,6 +189,8 @@ Windows.
   PC's names.
 - The menus can have a font of your own: put a `.ttf` or `.otf` in a `fonts/` folder in the game's folder. The HUD and
   subtitles keep the game's ([docs/quickstart.md#your-own-font-in-the-menus](docs/quickstart.md#your-own-font-in-the-menus)).
+- Models (`.mod`) and textures (`.btx`) in `.bpc` archives can stand in for the game's: `mesh/` and `textures/` in the
+  game's folder ([docs/quickstart.md#models-and-textures-in-bpc-archives](docs/quickstart.md#models-and-textures-in-bpc-archives)).
 
 **Troubleshooting.** A black window, a "renderer could not start" message or a start that ends at once is almost
 always a missing **32-bit graphics driver**: the i386 build loads only 32-bit libraries. Every start prints a

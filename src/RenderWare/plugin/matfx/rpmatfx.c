@@ -725,6 +725,147 @@ static RwStream *MatFXMaterialStreamWrite(RwStream *stream, RwInt32 binaryLength
     return stream;
 }
 
+/* Materials of another game's exporter (mesh/'s .mod models, Directory.h's CBpcFolder), not the SDK's: effects 7 to 10,
+   beyond rpMATFXEFFECTDUALUVTRANSFORM. 10 is a "generic" material: nine lists of named values, one after the other, whose
+   textures and colour stand in for the material's own (its struct says it has no texture, and gives a grey). The game
+   has no renderer for what else they say (normals, roughness, layers), so it's skipped. */
+#define rpMATFXEFFECTEXTRAFIRST 7
+#define rpMATFXEFFECTEXTRAGENERIC 10
+#define rpMATFXEFFECTEXTRALAST 10
+
+/* The generic material's lists, by the values each entry has after its name */
+#define rpGENERICMATERIALTEXTURELISTS 2
+#define rpGENERICMATERIALNAMELENGTH 32
+
+/* A name in a generic material: a length, then so many characters. A longer one than the buffer is cut */
+static RwBool ReadGenericName(RwStream *stream, RwChar *name)
+{
+    RwUInt32 length, kept;
+
+    if (!RwStreamReadInt32(stream, (RwInt32 *)&length, sizeof(length)))
+        return FALSE;
+
+    kept = length < rpGENERICMATERIALNAMELENGTH ? length : rpGENERICMATERIALNAMELENGTH - 1;
+    memset(name, 0, rpGENERICMATERIALNAMELENGTH);
+
+    if (RwStreamRead(stream, name, kept) != kept)
+        return FALSE;
+
+    return length == kept || RwStreamSkip(stream, length - kept) != NULL;
+}
+
+static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
+{
+    /* the bytes of each list's values, after the texture lists: float, 2, 3 and 4 floats, a matrix, a string (its own
+       length), an integer */
+    static const RwUInt32 valueSizes[] = {4, 8, 12, 16, 64, 0, 4};
+    RwChar name[rpGENERICMATERIALNAMELENGTH];
+    RwTexture *diffuse = NULL;
+    RwTexture *albedo = NULL;
+    RwBool terrain = FALSE;
+    RwBool ok = TRUE;
+    RwRGBA color;
+    RwUInt32 list, count;
+
+    color.red = color.green = color.blue = color.alpha = 255;
+
+    for (list = 0; ok && list < rpGENERICMATERIALTEXTURELISTS + sizeof(valueSizes) / sizeof(valueSizes[0]); list++)
+    {
+        ok = RwStreamReadInt32(stream, (RwInt32 *)&count, sizeof(count)) != NULL;
+
+        while (ok && count-- > 0)
+        {
+            RwUInt32 size;
+
+            if (!ReadGenericName(stream, name))
+            {
+                ok = FALSE;
+            }
+            else if (list < rpGENERICMATERIALTEXTURELISTS)
+            {
+                RwTexture **slot = NULL;
+
+                if (list == 0 && strcmp(name, "diffuseTex") == 0)
+                    slot = &diffuse;
+                else if (list == 0 && strcmp(name, "albedoTex") == 0)
+                    slot = &albedo;
+
+                /* the chunk's own length places what follows: a texture that isn't found leaves the stream in it */
+                ok = RwStreamFindChunk(stream, rwID_TEXTURE, &size, NULL);
+                if (ok && slot && *slot == NULL && stream->type == rwSTREAMMEMORY)
+                {
+                    RwUInt32 end = stream->Type.memory.position + size;
+
+                    *slot = RwTextureStreamRead(stream);
+                    if (*slot == NULL)
+                    {
+                        RwError error;
+
+                        RwErrorGet(&error); /* a texture that isn't found isn't an error (_rpMatFXStreamReadTexture) */
+                    }
+                    ok = end <= stream->Type.memory.nSize;
+                    if (ok)
+                        stream->Type.memory.position = end;
+                }
+                else if (ok)
+                {
+                    ok = RwStreamSkip(stream, size) != NULL;
+                }
+            }
+            else
+            {
+                size = valueSizes[list - rpGENERICMATERIALTEXTURELISTS];
+
+                if (size == 0)
+                {
+                    RwChar value[rpGENERICMATERIALNAMELENGTH];
+
+                    ok = ReadGenericName(stream, value);
+                    if (ok && strcmp(name, "materialName") == 0 && strstr(value, "pbrTerrain"))
+                        terrain = TRUE;
+                }
+                else if (size == 16 && strcmp(name, "albedoColor") == 0)
+                {
+                    RwReal value[4];
+                    RwUInt8 channels[4];
+                    RwUInt32 i;
+
+                    ok = RwStreamReadReal(stream, value, sizeof(value)) != NULL;
+                    for (i = 0; ok && i < 4; i++)
+                        channels[i] = (RwUInt8)(value[i] > 0.0f ? (value[i] < 1.0f ? value[i] * 255.0f + 0.5f : 255.0f)
+                                                                : 0.0f);
+                    if (ok)
+                    {
+                        color.red = channels[0];
+                        color.green = channels[1];
+                        color.blue = channels[2];
+                        color.alpha = channels[3];
+                    }
+                }
+                else
+                {
+                    ok = RwStreamSkip(stream, size) != NULL;
+                }
+            }
+        }
+    }
+
+    if (ok)
+    {
+        /* a terrain material's textures are its layers', not one for the whole */
+        if (!terrain && (diffuse || albedo))
+            RpMaterialSetTexture(material, diffuse ? diffuse : albedo);
+        RpMaterialSetColor(material, &color);
+    }
+
+    if (diffuse)
+        RwTextureDestroy(diffuse);
+    if (albedo)
+        RwTextureDestroy(albedo);
+
+    return ok;
+}
+
 /* Accepted as the original's: classes U and T, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2316). libGTASA's rows
    can't tell `if (texture)` from `texture != NULL` (rwnull, below), and VC6 rejects Android's bare form; any 3 to 8
    explicit comparisons give the same bytes (idavc6, below), so which tests are spelled out is open.
@@ -768,6 +909,25 @@ static RwStream *MatFXMaterialStreamRead(RwStream *stream, RwInt32 binaryLength,
     if (!RwStreamReadInt32(stream, (RwInt32 *)&flags, sizeof(RwInt32)))
     {
         return NULL;
+    }
+
+    /* not the SDK's: see ReadGenericMaterial. The material keeps no effect */
+    if ((RwUInt32)flags >= rpMATFXEFFECTEXTRAFIRST && (RwUInt32)flags <= rpMATFXEFFECTEXTRALAST)
+    {
+        RwInt32 effect;
+        RwUInt32 end;
+
+        if (stream->type != rwSTREAMMEMORY || binaryLength < 2 * (RwInt32)sizeof(RwInt32))
+            return RwStreamSkip(stream, binaryLength - sizeof(RwInt32));
+
+        end = stream->Type.memory.position + binaryLength - sizeof(RwInt32);
+        if (end > stream->Type.memory.nSize || !RwStreamReadInt32(stream, &effect, sizeof(RwInt32)))
+            return NULL;
+        if (effect == rpMATFXEFFECTEXTRAGENERIC && !ReadGenericMaterial(stream, material))
+            return NULL;
+
+        stream->Type.memory.position = end;
+        return stream;
     }
 
     RpMatFXMaterialSetEffects(material, flags);

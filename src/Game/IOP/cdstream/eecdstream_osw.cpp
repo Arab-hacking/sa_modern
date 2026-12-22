@@ -2,6 +2,7 @@
 // semaphores, and overlapped file reads that CdStreamInit turns off when a test read fails.
 // MemoryMgr.h before windows.h, whose MoveMemory macro would rename CMemoryMgr::MoveMemory
 #include "../../Core/dma.h"
+#include "../../Core/Directory.h"  // gMeshArchives
 #include "../../RwStuff/MemoryMgr.h"
 #include <windows.h>
 #include <stdio.h>
@@ -62,6 +63,16 @@ static int lastPosnRead = 0;
 // waits on a condition under a mutex instead). Held, the test and the set and the thread's clear and test can't
 // interleave.
 static CRITICAL_SECTION cdStreamSyncLock;
+
+// Not PC's: in gImgHandleArray for mesh/'s archives (MESH_IMAGE_NAME), which aren't a file of their own. The images'
+// files are never this address, and it's never closed
+#define MESH_IMAGE_HANDLE ((HANDLE)&gMeshArchives)
+
+static void CloseImage(HANDLE hFile)
+{
+    if (hFile && hFile != MESH_IMAGE_HANDLE)
+        CloseHandle(hFile);
+}
 
 int32 GetGTA3ImgSize()
 {
@@ -324,7 +335,13 @@ DWORD WINAPI CdStreamThread(LPVOID data)
             ULONGLONG offset = (ULONGLONG)pReadInfo->posn * CDSTREAM_SECTOR_SIZE;
             DWORD bytes = pReadInfo->size * CDSTREAM_SECTOR_SIZE;
 
-            if (overlappedIO)
+            if (pReadInfo->hImgFile == MESH_IMAGE_HANDLE)
+            {
+                pReadInfo->error = gMeshArchives.ReadSectors(pReadInfo->pBuffer, pReadInfo->posn, pReadInfo->size)
+                                       ? 0
+                                       : CDSTREAM_STATUS_READ_ERROR;
+            }
+            else if (overlappedIO)
             {
                 pReadInfo->overlapped.Offset = (DWORD)offset;
                 pReadInfo->overlapped.OffsetHigh = (DWORD)(offset >> 32);
@@ -384,8 +401,7 @@ void CdStreamRemoveImages()
         for (i = 0; i < openStreamCount; i++)
         {
             SetLastError(0);
-            if (gImgHandleArray[i])
-                CloseHandle(gImgHandleArray[i]);
+            CloseImage(gImgHandleArray[i]);
             gImgHandleArray[i] = NULL;
             gCdImageNames[i][0] = '\0';
         }
@@ -401,8 +417,7 @@ void CdStreamSuspend()
     for (i = 0; i < openStreamCount; i++)
     {
         SetLastError(0);
-        if (gImgHandleArray[i])
-            CloseHandle(gImgHandleArray[i]);
+        CloseImage(gImgHandleArray[i]);
     }
 }
 
@@ -413,7 +428,7 @@ void CdStreamResume()
     for (i = 0; i < openStreamCount; i++)
     {
         SetLastError(0);
-        if (gCdImageNames[i][0])
+        if (gCdImageNames[i][0] && gImgHandleArray[i] != MESH_IMAGE_HANDLE)
             gImgHandleArray[i] = CreateFileA(gCdImageNames[i], GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
                                              streamCreateFlags | FILE_FLAG_RANDOM_ACCESS | FILE_ATTRIBUTE_READONLY,
                                              NULL);
@@ -441,8 +456,11 @@ int CdStreamOpen(const char *pFilename, bool bUseHardDrive)
         return -1;
 
     SetLastError(0);
-    gImgHandleArray[i] = CreateFileA(pFilename, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
-                                     streamCreateFlags | FILE_FLAG_RANDOM_ACCESS | FILE_ATTRIBUTE_READONLY, NULL);
+    if (!strcmp(pFilename, MESH_IMAGE_NAME))
+        gImgHandleArray[i] = gMeshArchives.IsOpen() ? MESH_IMAGE_HANDLE : INVALID_HANDLE_VALUE;
+    else
+        gImgHandleArray[i] = CreateFileA(pFilename, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                                         streamCreateFlags | FILE_FLAG_RANDOM_ACCESS | FILE_ATTRIBUTE_READONLY, NULL);
 
     // Fix (#5711): the slot is left free. PC kept INVALID_HANDLE_VALUE in it, which is also the process's own
     // pseudo-handle: CdStreamSync's GetOverlappedResult then waited on the process itself, so a missing gta3.img hung
@@ -467,7 +485,7 @@ bool CdStreamClose(int32 image)
         return false;
 
     SetLastError(0);
-    CloseHandle(gImgHandleArray[i]);
+    CloseImage(gImgHandleArray[i]);
     gImgHandleArray[i] = NULL;
     gCdImageNames[i][0] = '\0';
 

@@ -30,14 +30,16 @@ The three open-source libraries are compiled from their upstream release's files
   `tools/vendor-thirdparty.py <tarball>`. It tells the release by its sha256, reads the files out of it as data
   (nothing in it is run) and diffs them with the folder; `--update` writes them over it instead, keeping `VENDOR.md`.
 
-## Compiled into every build: stb_truetype
+## Compiled into every build: stb_truetype and stb_dxt
 
 | Library | Folder | Upstream | Licence |
 |---|---|---|---|
 | stb_truetype 1.28 | `thirdparty/stb` | nothings/stb `21866938` | public domain (Unlicense) or MIT |
+| stb_dxt 1.13 | `thirdparty/stb` | nothings/stb `21866938` | public domain (Unlicense) or MIT |
 
-One header, compiled into `src/Game/Renderer/MenuFont.cpp` alone: it rasterises the menus' vector font, the player's
-own `.ttf` or `.otf`. `VENDOR.md` has the commit and the files' sha256; they're byte for byte upstream's.
+Two headers. `stb_truetype.h` is compiled into `src/Game/Renderer/MenuFont.cpp` alone: it rasterises the menus' vector
+font, the player's own `.ttf` or `.otf`. `stb_dxt.h` is compiled into `src/Game/RwStuff/TxdLoad.cpp` alone: it
+compresses the BTX textures to DXT1 and DXT5. `VENDOR.md` has the commit and the files' sha256; they're byte for byte upstream's.
 
 ## Headers for the Windows exes' renderers
 

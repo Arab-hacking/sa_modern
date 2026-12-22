@@ -163,6 +163,7 @@ public:
     static bool HasModelLoaded(int32 index) { return ms_aInfoForModel[index].GetStatus() == STRINFO_LOADED; }
     static uint32 GetModelFlags(int32 index) { return ms_aInfoForModel[index].GetFlags(); }
     static bool IsObjectInCdImage(int32 index);
+    static uint32 GetMemoryInUse() { return ms_memoryUsed; }  // not PC's (MakeSpaceFor's archive textures)
     static int32 GetNumberModelsRequested() { return ms_numModelsRequested; }
     // Android's and libGTASA's GetMemoryUsed declaration (Streaming.h:273) is left out: no file defines it and PC has
     // no copy (it pays for CLightFxs in specialfx.h, its home, cs2)
@@ -289,6 +290,11 @@ public:
     static int32 GetGta3ImageIndex();
     static void LoadCdDirectory();
     static void LoadCdDirectory(const char *pDirName, int32 imgIndex);
+    // not PC's: mesh/'s archives (MESH_IMAGE_NAME, Directory.h). Their .mod models as the image's files
+    static void RegisterMeshFiles(int32 imgIndex);
+    // the place of a model no IDE has: mesh/'s, or the extra objects' directory's
+    static bool FindExtraObject(const char *pName, uint32 &posn, uint32 &size);
+    static bool IsFileFromMesh(int32 index);
     static void DeleteRwObjectsInSectorList(CPtrList &list, Int32 x = -1, Int32 y = -1);
     static void ProcessEntitiesInSectorList(CPtrList &list, float CenterX, float CenterY, float MinX, float MinY,
                                             float MaxX, float MaxY, float radius, uint32 reqFlag);

@@ -1,7 +1,15 @@
 #include "TxdStore.h"
 
+#include <windows.h>  // the archive textures' threads
 #include <stdio.h>
+#include <string.h>
+#include <deque>
+#include <map>
+#include <string>
+#include <vector>
+#include <rpanisot.h>
 
+#include "../Core/Directory.h"  // CBpcFolder
 #include "../Core/KeyGen.h"
 #include "../Renderer/Streaming.h"
 // the original's file works out Camera.h's constants at startup (8556c0, #383)
@@ -49,6 +57,10 @@ void CTxdStore::Initialise()
 
     RwTextureSetFindCallBack(TxdStoreFindCB);
     RwTextureSetReadCallBack(TxdStoreLoadCB);
+
+    // Not PC's: the BTX textures' archives, in the game's folder
+    if (gTextureArchives.Open("textures", ".bpc", ".btx"))
+        gTexturePreviews.Open("textures", ".bpc.tmb", ".btx");
 }
 
 bool CTxdStore::PluginAttach()
@@ -240,6 +252,21 @@ void CTxdStore::CreateStandIn(int32 index)
         AddRef(pTxdDef->parentId);
 }
 
+// Its parent can still be on its way, unlike LoadTxd's: LinkParent is for when it has come. It has its reference already
+void CTxdStore::CreateEmpty(int32 index)
+{
+    Create(index);
+    SetupTxdParent(index);
+}
+
+void CTxdStore::LinkParent(int32 index)
+{
+    TxdDef *pTxdDef = ms_pTxdPool->GetSlot(index);
+
+    if (pTxdDef->pTxd && pTxdDef->parentId != -1 && GetTxdParent(pTxdDef->pTxd) == NULL)
+        SetTxdParent(pTxdDef->pTxd, ms_pTxdPool->GetSlot(pTxdDef->parentId)->pTxd);
+}
+
 void CTxdStore::Create(int32 index)
 {
     TxdDef *pTxdDef = ms_pTxdPool->GetSlot(index);
@@ -345,6 +372,25 @@ RwTexture *TxdStoreLoadCB(const char *pTexname, const char *pMaskName)
 
 RwTexture *CTxdStore::TxdStoreFindCB(const char *pTexname)
 {
+    // Not PC's: a texture the TXDs don't have can be in textures/'s archives, which a model from mesh/ looks in first
+    if (ms_bArchiveTexturesFirst)
+    {
+        RwTexture *pTexture = FindArchiveTexture(pTexname);
+        return pTexture ? pTexture : FindTextureInTxds(pTexname);
+    }
+    RwTexture *pTexture = FindTextureInTxds(pTexname);
+    if (pTexture == NULL || pTexture == MissingAssetsCheckerTexture())
+    {
+        RwTexture *pArchiveTexture = FindArchiveTexture(pTexname);
+        if (pArchiveTexture)
+            return pArchiveTexture;
+    }
+    return pTexture;
+}
+
+// PC's TxdStoreFindCB
+RwTexture *CTxdStore::FindTextureInTxds(const char *pTexname)
+{
     RwTexDictionary *pCurrent = RwTexDictionaryGetCurrent();
 
     while (pCurrent)
@@ -364,4 +410,316 @@ RwTexture *CTxdStore::TxdStoreFindCB(const char *pTexname)
     }
 
     return NULL;
+}
+
+// BTX textures (textures/*.bpc), not PC's from here to the file's end.
+//
+// These textures are in no TXD: a model names one, and it's found by its name in all the archives. So there's one of
+// each for every model that uses it, kept here with a reference of its own, and let go when only that one is left and
+// the memory is needed (CStreaming::MakeSpaceFor).
+//
+// Unpacking one takes some tens of milliseconds (BtxDecode turns ASTC into what D3D9 has), too long for a frame. So a
+// texture starts as its preview, an 8 x 8 copy from the .tmb archive that the main thread unpacks at once, or grey
+// without one, and ARCHIVE_TEXTURE_THREADS threads unpack the pictures. RenderWare is only the main thread's, so the
+// threads leave a chunk of memory in the form a TXD has, and UpdateArchiveTextures makes the texture from it
+
+#define ARCHIVE_TEXTURE_THREADS 2
+// the bytes of pictures UpdateArchiveTextures makes in a frame (at least one picture), and those the threads may have
+// waiting for it
+#define ARCHIVE_TEXTURE_FRAME_BYTES (4 * 1024 * 1024)
+#define ARCHIVE_TEXTURE_WAITING_BYTES (48 * 1024 * 1024)
+#define ARCHIVE_TEXTURE_PLAIN_GREY 128
+
+bool CTxdStore::ms_bArchiveTexturesFirst;
+
+namespace
+{
+struct ArchiveTexture
+{
+    int32 file;
+    RwTexture *pTexture;
+    uint32 bytes;  // its picture's, 0 while it has none
+    uint32 lastAsked;  // gAskedCount when a model last asked for it
+    bool bWaiting;  // for its picture: it stays until the threads are done with it
+};
+
+// a picture, from the queue to the main thread
+struct ArchivePicture
+{
+    ArchiveTexture *pFor;
+    std::vector<uint8> chunk;  // empty if it couldn't be read
+};
+
+// the containers are never destroyed: an exit() from anywhere (psFatalErrorMessage) would destroy them under the threads
+std::map<std::string, ArchiveTexture *> &gArchiveTextures = *new std::map<std::string, ArchiveTexture *>;
+uint32 gArchiveTextureMemory;
+uint32 gAskedCount;
+
+// the threads' side: the lists are under gPictureLock, and gPicturesToDo counts what gPictureQueue has
+CRITICAL_SECTION gPictureLock;
+std::deque<ArchivePicture *> &gPictureQueue = *new std::deque<ArchivePicture *>;
+std::deque<ArchivePicture *> &gPicturesDone = *new std::deque<ArchivePicture *>;
+uint32 gPicturesDoneBytes;
+HANDLE gPicturesToDo;
+HANDLE gPictureThreads[ARCHIVE_TEXTURE_THREADS];
+bool gPictureThreadsStarted;
+volatile bool gPictureThreadsStop;
+
+bool ReadBtx(const CBpcFolder &archives, int32 file, std::vector<uint8> &chunk)
+{
+    const char *pWhy;
+    std::vector<uint8> data(archives.GetFileSize(file));
+    if (!archives.ReadFile(file, &data[0]))
+        return false;  // it has said why
+    if (BtxDecode(&data[0], (uint32)data.size(), chunk, pWhy))
+        return true;
+    fprintf(stderr, "btx: can't use the texture %s: %s\n", archives.GetFileName(file), pWhy);
+    chunk.clear();
+    return false;
+}
+
+DWORD WINAPI ArchivePictureThread(LPVOID)
+{
+    for (;;)
+    {
+        WaitForSingleObject(gPicturesToDo, INFINITE);
+        // pictures nobody has fetched for a while (a long load, a pause): no more until some are
+        for (;;)
+        {
+            if (gPictureThreadsStop)
+                return 0;
+            EnterCriticalSection(&gPictureLock);
+            const bool bRoom = gPicturesDoneBytes < ARCHIVE_TEXTURE_WAITING_BYTES;
+            LeaveCriticalSection(&gPictureLock);
+            if (bRoom)
+                break;
+            Sleep(5);
+        }
+
+        EnterCriticalSection(&gPictureLock);
+        ArchivePicture *pPicture = gPictureQueue.front();
+        gPictureQueue.pop_front();
+        LeaveCriticalSection(&gPictureLock);
+
+        ReadBtx(gTextureArchives, pPicture->pFor->file, pPicture->chunk);
+
+        EnterCriticalSection(&gPictureLock);
+        gPicturesDone.push_back(pPicture);
+        gPicturesDoneBytes += (uint32)pPicture->chunk.size();
+        LeaveCriticalSection(&gPictureLock);
+    }
+}
+
+void StartPictureThreads()
+{
+    gPictureThreadsStarted = true;
+    gPictureThreadsStop = false;
+    InitializeCriticalSection(&gPictureLock);
+    gPicturesToDo = CreateSemaphoreA(NULL, 0, 0x7fffffff, NULL);
+    for (int32 i = 0; i < ARCHIVE_TEXTURE_THREADS; i++)
+    {
+        DWORD id;
+        gPictureThreads[i] = CreateThread(NULL, 256 * 1024, ArchivePictureThread, NULL, 0, &id);
+        if (gPictureThreads[i])
+            SetThreadPriority(gPictureThreads[i], THREAD_PRIORITY_BELOW_NORMAL);
+    }
+}
+
+RwTexture *TextureFromChunk(std::vector<uint8> &chunk)
+{
+    RwMemory memory;
+    memory.start = &chunk[0];
+    memory.length = (RwUInt32)chunk.size();
+    RwStream *pStream = RwStreamOpen(rwSTREAMMEMORY, rwSTREAMREAD, &memory);
+    if (pStream == NULL)
+        return NULL;
+    RwTexture *pTexture = RwTextureGtaStreamRead(pStream);
+    RwStreamClose(pStream, &memory);
+    return pTexture;
+}
+
+// The models hold the RwTexture, so it stays and takes the new one's raster, whose texture goes with the old raster
+void GiveTexturePicture(RwTexture *pTexture, RwTexture *pNew)
+{
+    RwRaster *pOldRaster = RwTextureGetRaster(pTexture);
+    pTexture->raster = RwTextureGetRaster(pNew);
+    pNew->raster = pOldRaster;
+    RwTextureSetFilterMode(pTexture, RwTextureGetFilterMode(pNew));
+    RpAnisotTextureSetMaxAnisotropy(pTexture, RpAnisotTextureGetMaxAnisotropy(pNew));
+    RwTextureDestroy(pNew);
+}
+
+std::string LowerCaseName(const char *pName)
+{
+    std::string name(pName);
+    for (size_t i = 0; i < name.size(); i++)
+        if (name[i] >= 'A' && name[i] <= 'Z')
+            name[i] += 'a' - 'A';
+    return name;
+}
+}
+
+bool CTxdStore::HasTextureArchives()
+{
+    return gTextureArchives.IsOpen();
+}
+
+uint32 CTxdStore::GetArchiveTextureMemory()
+{
+    return gArchiveTextureMemory;
+}
+
+RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
+{
+    if (!gTextureArchives.IsOpen() || pTexname[0] == '\0')
+        return NULL;
+
+    std::string name = LowerCaseName(pTexname);
+    int32 file = gTextureArchives.FindFile(name.c_str());
+    if (file == -1)
+    {
+        // a model may name a picture's file: "wall.tga"
+        const size_t dot = name.find('.');
+        if (dot == std::string::npos || dot == 0)
+            return NULL;
+        name.erase(dot);
+        file = gTextureArchives.FindFile(name.c_str());
+        if (file == -1)
+            return NULL;
+    }
+
+    std::map<std::string, ArchiveTexture *>::iterator it = gArchiveTextures.find(name);
+    if (it != gArchiveTextures.end())
+    {
+        it->second->lastAsked = ++gAskedCount;
+        return it->second->pTexture;
+    }
+
+    std::vector<uint8> chunk;
+    const int32 preview = gTexturePreviews.FindFile(name.c_str());
+    if (preview == -1 || !ReadBtx(gTexturePreviews, preview, chunk))
+        BtxPlainColour(ARCHIVE_TEXTURE_PLAIN_GREY, chunk);
+    RwTexture *pTexture = TextureFromChunk(chunk);
+    if (pTexture == NULL)
+        return NULL;
+    RwTextureSetName(pTexture, name.substr(0, rwTEXTUREBASENAMELENGTH - 1).c_str());
+
+    ArchiveTexture *pArchiveTexture = new ArchiveTexture;
+    pArchiveTexture->file = file;
+    pArchiveTexture->pTexture = pTexture;
+    pArchiveTexture->bytes = 0;
+    pArchiveTexture->lastAsked = ++gAskedCount;
+    pArchiveTexture->bWaiting = true;
+    gArchiveTextures[name] = pArchiveTexture;
+
+    if (!gPictureThreadsStarted)
+        StartPictureThreads();
+    ArchivePicture *pPicture = new ArchivePicture;
+    pPicture->pFor = pArchiveTexture;
+    EnterCriticalSection(&gPictureLock);
+    gPictureQueue.push_back(pPicture);
+    LeaveCriticalSection(&gPictureLock);
+    ReleaseSemaphore(gPicturesToDo, 1, NULL);
+    return pTexture;
+}
+
+void CTxdStore::UpdateArchiveTextures()
+{
+    if (!gPictureThreadsStarted)
+        return;
+
+    uint32 bytes = 0;
+    while (bytes < ARCHIVE_TEXTURE_FRAME_BYTES)
+    {
+        ArchivePicture *pPicture = NULL;
+        EnterCriticalSection(&gPictureLock);
+        if (!gPicturesDone.empty())
+        {
+            pPicture = gPicturesDone.front();
+            gPicturesDone.pop_front();
+            gPicturesDoneBytes -= (uint32)pPicture->chunk.size();
+        }
+        LeaveCriticalSection(&gPictureLock);
+        if (pPicture == NULL)
+            break;
+
+        ArchiveTexture *pFor = pPicture->pFor;
+        pFor->bWaiting = false;
+        if (!pPicture->chunk.empty())
+        {
+            RwTexture *pNew = TextureFromChunk(pPicture->chunk);
+            if (pNew)
+            {
+                GiveTexturePicture(pFor->pTexture, pNew);
+                pFor->bytes = (uint32)pPicture->chunk.size();
+                gArchiveTextureMemory += pFor->bytes;
+                bytes += pFor->bytes;
+            }
+            else
+                fprintf(stderr, "btx: the graphics card didn't take the texture %s\n",
+                        gTextureArchives.GetFileName(pFor->file));
+        }
+        delete pPicture;
+    }
+}
+
+void CTxdStore::RemoveUnusedArchiveTextures(uint32 maxBytes)
+{
+    if (gArchiveTextureMemory <= maxBytes)
+        return;
+
+    // the oldest first
+    std::map<uint32, std::map<std::string, ArchiveTexture *>::iterator> unused;
+    std::map<std::string, ArchiveTexture *>::iterator it;
+    for (it = gArchiveTextures.begin(); it != gArchiveTextures.end(); ++it)
+        if (!it->second->bWaiting && it->second->pTexture->refCount == 1)
+            unused[it->second->lastAsked] = it;
+    std::map<uint32, std::map<std::string, ArchiveTexture *>::iterator>::iterator next;
+    for (next = unused.begin(); next != unused.end() && gArchiveTextureMemory > maxBytes; ++next)
+    {
+        ArchiveTexture *pArchiveTexture = next->second->second;
+        gArchiveTextureMemory -= pArchiveTexture->bytes;
+        RwTextureDestroy(pArchiveTexture->pTexture);
+        delete pArchiveTexture;
+        gArchiveTextures.erase(next->second);
+    }
+}
+
+// The threads end after the pictures they're on; the others aren't unpacked. A texture a model still has goes with it
+void CTxdStore::ShutdownArchiveTextures()
+{
+    if (gPictureThreadsStarted)
+    {
+        gPictureThreadsStop = true;
+        ReleaseSemaphore(gPicturesToDo, ARCHIVE_TEXTURE_THREADS, NULL);
+        for (int32 i = 0; i < ARCHIVE_TEXTURE_THREADS; i++)
+        {
+            if (gPictureThreads[i] == NULL)
+                continue;
+            WaitForSingleObject(gPictureThreads[i], INFINITE);
+            CloseHandle(gPictureThreads[i]);
+        }
+        CloseHandle(gPicturesToDo);
+        DeleteCriticalSection(&gPictureLock);
+        gPictureThreadsStarted = false;
+        while (!gPictureQueue.empty())
+        {
+            delete gPictureQueue.front();
+            gPictureQueue.pop_front();
+        }
+        while (!gPicturesDone.empty())
+        {
+            delete gPicturesDone.front();
+            gPicturesDone.pop_front();
+        }
+        gPicturesDoneBytes = 0;
+    }
+    std::map<std::string, ArchiveTexture *>::iterator it;
+    for (it = gArchiveTextures.begin(); it != gArchiveTextures.end(); ++it)
+    {
+        RwTextureDestroy(it->second->pTexture);
+        delete it->second;
+    }
+    gArchiveTextures.clear();
+    gArchiveTextureMemory = 0;
 }

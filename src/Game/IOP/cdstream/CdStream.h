@@ -16,6 +16,10 @@
 #define CDSTREAM_STATUS_QUEUED 250
 #define CDSTREAM_STATUS_READ_ERROR 254
 
+// Not PC's: the name CdStreamOpen takes for the image that stands for mesh/'s BPC archives (Directory.h's CBpcFolder,
+// which must be open), whose sectors the readers get from gMeshArchives.ReadSectors
+#define MESH_IMAGE_NAME "MESH"
+
 extern char gCdImageNames[MAX_CDIMAGES][64];  // #4452: an image name's 64 bytes, as Android has them
 
 // PC only: the first image's size

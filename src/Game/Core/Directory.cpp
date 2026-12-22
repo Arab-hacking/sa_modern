@@ -1,8 +1,21 @@
+#include <windows.h>  // CBpcFolder's files and lock
 #include "Directory.h"
 #include "FileMgr.h"
 #include "KeyGen.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <algorithm>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "../IOP/cdstream/CdStream.h"  // CDSTREAM_SECTOR_SIZE
+
+#if defined(PLATFORM_MACOS)
+typedef unsigned char Byte;  // zconf.h leaves it out there (port/macos/zlib-byte.h)
+#endif
+#include "../../../thirdparty/zlib-1.1.3/zlib.h"
 
 CDirectory::CDirectory()
 {
@@ -111,4 +124,443 @@ bool CDirectory::FindItem(uint32 key, uint32 &posn, uint32 &size)
         }
     }
     return false;
+}
+
+// CBpcFolder (Directory.h). Not PC's code from here on
+
+CBpcFolder gMeshArchives;
+CBpcFolder gTextureArchives;
+CBpcFolder gTexturePreviews;
+
+namespace
+{
+// the ZIP records read: their signatures, fixed sizes and the fields' places in them
+const uint32 ZIP_LOCAL_HEADER = 0x04034b50;
+const uint32 ZIP_DIRECTORY_ENTRY = 0x02014b50;
+const uint32 ZIP_DIRECTORY_END = 0x06054b50;
+const uint32 ZIP_LOCAL_HEADER_SIZE = 30;
+const uint32 ZIP_DIRECTORY_ENTRY_SIZE = 46;
+const uint32 ZIP_DIRECTORY_END_SIZE = 22;
+const uint32 ZIP_MAX_COMMENT = 0xffff;
+const uint32 ZIP_ENCRYPTED = 1;  // an entry's flag
+enum
+{
+    ZIP_STORED = 0,
+    ZIP_DEFLATED = 8
+};
+
+// a bigger file isn't a game file: a damaged directory's size mustn't be allocated
+const uint32 BPC_MAX_FILE_SIZE = 128 * 1024 * 1024;
+
+// zlib 1.1.3's inflate takes a window of 32 KB, its code tables (1440 entries of 8 bytes, 16 on some builds) and its state
+const uint32 INFLATE_ARENA_SIZE = 80 * 1024;
+
+uint32 Get16(const uint8 *p)
+{
+    return p[0] | p[1] << 8;
+}
+
+uint32 Get32(const uint8 *p)
+{
+    return p[0] | p[1] << 8 | p[2] << 16 | (uint32)p[3] << 24;
+}
+
+std::string LowerCase(std::string text)
+{
+    for (size_t i = 0; i < text.size(); i++)
+        if (text[i] >= 'A' && text[i] <= 'Z')
+            text[i] += 'a' - 'A';
+    return text;
+}
+
+bool EndsWith(const std::string &text, const std::string &end)
+{
+    return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
+}
+
+// The archives' order, which decides whose file a name gives. The game these archives come from lists them in its
+// common.bpc (data/config.dat and texdb.dat), which isn't read yet, so its order is repeated here: the fixes, the events,
+// the archives it adds with time, then the base ones, the oldest last. The winter cars' textures, which it doesn't list,
+// only count for a name no other archive has. By name within each
+int32 ArchiveRank(const std::string &name)
+{
+    static const char *const starts[] = {"bugfix", "hotfix", "revert", "event"};
+    static const char *const base[] = {"br_common",   "br_map_02",     "br_map_01", "br_event_ny",
+                                       "br_skins_01", "br_legacy_smp", "br_map_00", "br_tex_cars_winter"};
+    const int32 numStarts = sizeof(starts) / sizeof(starts[0]);
+
+    const std::string stem = name.substr(0, name.find('.'));
+    for (int32 i = 0; i < (int32)(sizeof(base) / sizeof(base[0])); i++)
+        if (stem == base[i])
+            return numStarts + 1 + i;
+    for (int32 i = 0; i < numStarts; i++)
+        if (name.compare(0, strlen(starts[i]), starts[i]) == 0 || name.find("_" + std::string(starts[i])) != std::string::npos)
+            return i;
+    return numStarts;
+}
+
+struct ArchiveBefore
+{
+    bool operator()(const std::string &a, const std::string &b) const
+    {
+        int32 rankA = ArchiveRank(a), rankB = ArchiveRank(b);
+        return rankA != rankB ? rankA < rankB : a < b;
+    }
+};
+
+struct BpcArchive
+{
+    std::string name;
+    HANDLE hFile;
+};
+
+struct BpcFile
+{
+    std::string name;
+    int32 archive;
+    uint32 method;
+    uint32 headerPosn;
+    uint32 packedSize;
+    uint32 size;
+    uint32 crc;
+    uint32 sector;
+    mutable bool bReported;
+};
+
+// inflate's memory: taken off one block and never given back to it. zlib 1.1.3 can free the same block twice when its
+// input is damaged (CVE-2002-0059), which this makes harmless
+struct InflateArena
+{
+    double memory[INFLATE_ARENA_SIZE / sizeof(double)];
+    uint32 used;
+};
+
+voidpf ArenaAlloc(voidpf pOpaque, uInt items, uInt size)
+{
+    InflateArena *pArena = (InflateArena *)pOpaque;
+    uint32 bytes = (items * size + 15) & ~15u;
+    if (bytes > sizeof(pArena->memory) - pArena->used)
+        return Z_NULL;
+    void *pBlock = (char *)pArena->memory + pArena->used;
+    pArena->used += bytes;
+    return (voidpf)pBlock;
+}
+
+void ArenaFree(voidpf, voidpf)
+{
+}
+
+// A raw deflate stream (a ZIP's has no zlib header) that must give exactly `size` bytes
+bool Inflate(uint8 *pPacked, uint32 packedSize, uint8 *pOut, uint32 size)
+{
+    InflateArena *pArena = (InflateArena *)malloc(sizeof(InflateArena));
+    if (pArena == NULL)
+        return false;
+    pArena->used = 0;
+    z_stream stream;
+    memset(&stream, 0, sizeof(stream));
+    stream.zalloc = ArenaAlloc;
+    stream.zfree = ArenaFree;
+    stream.opaque = (voidpf)pArena;
+    stream.next_in = pPacked;
+    stream.avail_in = packedSize;
+    stream.next_out = pOut;
+    stream.avail_out = size;
+    bool bOk = false;
+    if (inflateInit2(&stream, -MAX_WBITS) == Z_OK)
+    {
+        // without a header zlib 1.1.3 may want a byte after the stream's end to see the end: `pPacked` has one more
+        stream.avail_in++;
+        int result = inflate(&stream, Z_FINISH);
+        bOk = result == Z_STREAM_END && stream.total_out == size;
+        inflateEnd(&stream);
+    }
+    free(pArena);
+    return bOk;
+}
+
+// The bytes at a 32-bit place of a file (a ZIP without ZIP64's records is under 4 GB). The caller holds the lock
+bool ReadAt(HANDLE hFile, uint32 posn, void *pBuffer, uint32 size)
+{
+    LONG high = 0;
+    DWORD got = 0;
+    SetFilePointer(hFile, (LONG)posn, &high, FILE_BEGIN);
+    return ::ReadFile(hFile, pBuffer, size, &got, NULL) && got == size;
+}
+
+struct FileSectorBefore
+{
+    bool operator()(uint32 sector, const BpcFile &file) const { return sector < file.sector; }
+};
+}
+
+struct CBpcFolder::Contents
+{
+    std::string folder;
+    std::vector<BpcArchive> archives;
+    std::vector<BpcFile> files;  // by sector
+    std::map<std::string, int32> names;
+    uint32 numSectors;
+    CRITICAL_SECTION lock;  // the archives' file positions
+
+    enum Result
+    {
+        READ_OK,
+        READ_DAMAGED,
+        READ_ERROR
+    };
+
+    bool AddArchive(const std::string &name, const std::string &fileExt);
+    Result Read(const BpcFile &file, void *pBuffer);
+};
+
+// An archive's directory: its end record is in the file's last 64 KB (a comment may follow it)
+bool CBpcFolder::Contents::AddArchive(const std::string &name, const std::string &fileExt)
+{
+    BpcArchive archive;
+    archive.name = name;
+    archive.hFile = CreateFileA((folder + "\\" + name).c_str(), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (archive.hFile == INVALID_HANDLE_VALUE)
+    {
+        fprintf(stderr, "bpc: can't open %s\\%s\n", folder.c_str(), name.c_str());
+        return false;
+    }
+
+    std::vector<uint8> directory;
+    uint32 numEntries = 0;
+    const uint32 archiveSize = ::GetFileSize(archive.hFile, NULL);
+    const uint32 tailSize = MIN(archiveSize, ZIP_DIRECTORY_END_SIZE + ZIP_MAX_COMMENT);
+    std::vector<uint8> tail(tailSize + 1);
+    if (archiveSize >= ZIP_DIRECTORY_END_SIZE && ReadAt(archive.hFile, archiveSize - tailSize, &tail[0], tailSize))
+    {
+        for (int32 i = (int32)(tailSize - ZIP_DIRECTORY_END_SIZE); i >= 0; i--)
+        {
+            const uint8 *pEnd = &tail[i];
+            if (Get32(pEnd) != ZIP_DIRECTORY_END)
+                continue;
+            const uint32 size = Get32(pEnd + 12), posn = Get32(pEnd + 16);
+            if (size > archiveSize || posn > archiveSize - size)
+                continue;
+            directory.resize(size + 1);
+            if (ReadAt(archive.hFile, posn, &directory[0], size))
+            {
+                directory.resize(size);
+                numEntries = Get16(pEnd + 10);
+            }
+            else
+                directory.clear();
+            break;
+        }
+    }
+    if (directory.empty())
+    {
+        fprintf(stderr, "bpc: %s\\%s isn't a ZIP archive, is damaged or is empty\n", folder.c_str(), name.c_str());
+        CloseHandle(archive.hFile);
+        return false;
+    }
+
+    // the entry count is 16 bits: an archive with more has the rest of its entries too, so the directory's size ends it
+    uint32 posn = 0, listed = 0, skipped = 0;
+    while (directory.size() - posn >= ZIP_DIRECTORY_ENTRY_SIZE && Get32(&directory[posn]) == ZIP_DIRECTORY_ENTRY)
+    {
+        const uint8 *pEntry = &directory[posn];
+        const uint32 nameSize = Get16(pEntry + 28);
+        const uint32 entrySize = ZIP_DIRECTORY_ENTRY_SIZE + nameSize + Get16(pEntry + 30) + Get16(pEntry + 32);
+        if (entrySize > directory.size() - posn)
+            break;
+        posn += entrySize;
+        listed++;
+
+        std::string path = LowerCase(std::string((const char *)pEntry + ZIP_DIRECTORY_ENTRY_SIZE, nameSize));
+        size_t slash = path.find_last_of("/\\");
+        if (slash != std::string::npos)
+            path.erase(0, slash + 1);
+        if (path.size() <= fileExt.size() || !EndsWith(path, fileExt))
+            continue;
+
+        BpcFile file;
+        file.name = path.substr(0, path.size() - fileExt.size());
+        file.archive = (int32)archives.size();
+        file.method = Get16(pEntry + 10);
+        file.crc = Get32(pEntry + 16);
+        file.packedSize = Get32(pEntry + 20);
+        file.size = Get32(pEntry + 24);
+        file.headerPosn = Get32(pEntry + 42);
+        file.sector = numSectors;
+        file.bReported = false;
+        if ((Get16(pEntry + 8) & ZIP_ENCRYPTED) || (file.method != ZIP_STORED && file.method != ZIP_DEFLATED) ||
+            (file.method == ZIP_STORED && file.packedSize != file.size) || file.size == 0 ||
+            file.size > BPC_MAX_FILE_SIZE || file.packedSize > archiveSize)
+        {
+            skipped++;
+            continue;
+        }
+        // the first archive that has a name keeps it
+        if (!names.insert(std::make_pair(file.name, (int32)files.size())).second)
+            continue;
+        numSectors += (file.size + CDSTREAM_SECTOR_SIZE - 1) / CDSTREAM_SECTOR_SIZE;
+        files.push_back(file);
+    }
+    if (skipped != 0)
+        fprintf(stderr, "bpc: %u of %s\\%s's files can't be read (encrypted, empty, or packed in an unknown way)\n",
+                skipped, folder.c_str(), name.c_str());
+    if ((listed & 0xffff) != numEntries)
+        fprintf(stderr, "bpc: %s\\%s's directory is damaged: %u entries read of %u\n", folder.c_str(), name.c_str(),
+                listed, numEntries);
+    archives.push_back(archive);
+    return true;
+}
+
+CBpcFolder::Contents::Result CBpcFolder::Contents::Read(const BpcFile &file, void *pBuffer)
+{
+    const HANDLE hFile = archives[file.archive].hFile;
+    uint8 *pPacked = file.method == ZIP_STORED ? (uint8 *)pBuffer : (uint8 *)malloc(file.packedSize + 1);
+    if (pPacked == NULL)
+        return READ_ERROR;
+
+    // the data follows the file's own header, whose name and extra field needn't be the directory's
+    uint8 header[ZIP_LOCAL_HEADER_SIZE];
+    Result result = READ_ERROR;
+    EnterCriticalSection(&lock);
+    if (ReadAt(hFile, file.headerPosn, header, sizeof(header)))
+    {
+        if (Get32(header) != ZIP_LOCAL_HEADER)
+            result = READ_DAMAGED;
+        else if (ReadAt(hFile, file.headerPosn + sizeof(header) + Get16(header + 26) + Get16(header + 28), pPacked,
+                        file.packedSize))
+            result = READ_OK;
+    }
+    LeaveCriticalSection(&lock);
+
+    if (file.method == ZIP_DEFLATED)
+    {
+        pPacked[file.packedSize] = 0;
+        if (result == READ_OK && !Inflate(pPacked, file.packedSize, (uint8 *)pBuffer, file.size))
+            result = READ_DAMAGED;
+        free(pPacked);
+    }
+    if (result == READ_OK && (uint32)crc32(0, (const Bytef *)pBuffer, file.size) != file.crc)
+        result = READ_DAMAGED;
+    if (result != READ_OK && !file.bReported)
+    {
+        file.bReported = true;
+        fprintf(stderr, "bpc: %s in %s\\%s %s\n", file.name.c_str(), folder.c_str(), archives[file.archive].name.c_str(),
+                result == READ_DAMAGED ? "is damaged" : "can't be read");
+    }
+    return result;
+}
+
+bool CBpcFolder::Open(const char *pFolder, const char *pArchiveExt, const char *pFileExt)
+{
+    if (m_pContents)
+        return true;
+
+    std::vector<std::string> names;
+    WIN32_FIND_DATAA found;
+    HANDLE hFind = FindFirstFileA((std::string(pFolder) + "\\*.*").c_str(), &found);
+    if (hFind == INVALID_HANDLE_VALUE)
+        return false;
+    do
+    {
+        const std::string name = LowerCase(found.cFileName);
+        if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && EndsWith(name, pArchiveExt))
+            names.push_back(name);
+    } while (FindNextFileA(hFind, &found));
+    FindClose(hFind);
+    std::sort(names.begin(), names.end(), ArchiveBefore());
+
+    Contents *pContents = new Contents;
+    pContents->folder = pFolder;
+    pContents->numSectors = 0;
+    InitializeCriticalSection(&pContents->lock);
+    for (size_t i = 0; i < names.size(); i++)
+        pContents->AddArchive(names[i], pFileExt);
+    if (pContents->files.empty())
+    {
+        for (size_t i = 0; i < pContents->archives.size(); i++)
+            CloseHandle(pContents->archives[i].hFile);
+        DeleteCriticalSection(&pContents->lock);
+        delete pContents;
+        return false;
+    }
+    m_pContents = pContents;
+    printf("bpc: %d %s files in %d archives of %s\n", GetNumFiles(), pFileExt, (int32)pContents->archives.size(), pFolder);
+    return true;
+}
+
+int32 CBpcFolder::GetNumFiles() const
+{
+    return m_pContents ? (int32)m_pContents->files.size() : 0;
+}
+
+int32 CBpcFolder::FindFile(const char *pName) const
+{
+    if (m_pContents == NULL)
+        return -1;
+    std::map<std::string, int32>::const_iterator it = m_pContents->names.find(LowerCase(pName));
+    return it != m_pContents->names.end() ? it->second : -1;
+}
+
+const char *CBpcFolder::GetFileName(int32 file) const
+{
+    return m_pContents->files[file].name.c_str();
+}
+
+uint32 CBpcFolder::GetFileSize(int32 file) const
+{
+    return m_pContents->files[file].size;
+}
+
+uint32 CBpcFolder::GetFileSector(int32 file) const
+{
+    return m_pContents->files[file].sector;
+}
+
+uint32 CBpcFolder::GetFileNumSectors(int32 file) const
+{
+    return (GetFileSize(file) + CDSTREAM_SECTOR_SIZE - 1) / CDSTREAM_SECTOR_SIZE;
+}
+
+bool CBpcFolder::ReadFile(int32 file, void *pBuffer) const
+{
+    return m_pContents->Read(m_pContents->files[file], pBuffer) == Contents::READ_OK;
+}
+
+// The streaming asks for whole files, one or several in a row, so each is unpacked straight into the buffer; a part of
+// one goes through a copy
+bool CBpcFolder::ReadSectors(void *pBuffer, uint32 sector, uint32 numSectors) const
+{
+    if (m_pContents == NULL || sector + numSectors > m_pContents->numSectors)
+        return false;
+
+    const std::vector<BpcFile> &files = m_pContents->files;
+    uint8 *pOut = (uint8 *)pBuffer;
+    const uint32 end = sector + numSectors;
+    int32 i = (int32)(std::upper_bound(files.begin(), files.end(), sector, FileSectorBefore()) - files.begin()) - 1;
+    for (; sector < end; i++)
+    {
+        const BpcFile &file = files[i];
+        const uint32 fileSectors = GetFileNumSectors(i);
+        const uint32 first = sector - file.sector;
+        const uint32 count = MIN(end - sector, fileSectors - first);
+        const uint32 bytes = count * CDSTREAM_SECTOR_SIZE;
+        uint8 *pFile = count == fileSectors ? pOut : (uint8 *)malloc(fileSectors * CDSTREAM_SECTOR_SIZE);
+        if (pFile == NULL)
+            return false;
+        const Contents::Result result = m_pContents->Read(file, pFile);
+        if (result == Contents::READ_OK)
+            memset(pFile + file.size, 0, fileSectors * CDSTREAM_SECTOR_SIZE - file.size);
+        else
+            memset(pFile, 0, fileSectors * CDSTREAM_SECTOR_SIZE);
+        if (pFile != pOut)
+        {
+            memcpy(pOut, pFile + first * CDSTREAM_SECTOR_SIZE, bytes);
+            free(pFile);
+        }
+        if (result == Contents::READ_ERROR)
+            return false;
+        pOut += bytes;
+        sector += count;
+    }
+    return true;
 }

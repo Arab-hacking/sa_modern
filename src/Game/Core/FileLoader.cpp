@@ -2,6 +2,7 @@
 #include "FileMgr.h"
 #include "KeyGen.h"
 #include "ModelIndices.h"
+#include "SurfaceTable.h"  // MakeVehicleCollision
 #include "../Buildings/Building.h"
 #include "../Collision/ColModel.h"
 #include "../Collision/ColStore.h"
@@ -18,7 +19,9 @@
 #include "../Renderer/glass.h"
 #include "../RwStuff/ClumpLoad.h"
 #include "../RwStuff/MemoryMgr.h"
+#include "../RwStuff/TxdStore.h"
 #include "../RwStuff/VisibilityPlugins.h"
+#include "../RwStuff/handy.h"
 #include "../Vehicles/cargen.h"
 #include <stdio.h>
 #include <string.h>
@@ -119,13 +122,14 @@ void GetNameAndDamage(const char *pName, char *pObjName, bool &bIsDamageModel)
     const char *pExtension;  // unused: libGTASA's DWARF declares it here, with no location
     int32 len = (int32)strlen(pName);
 
-    if (pName[len - 4] == '_' && pName[len - 3] == 'd' && pName[len - 2] == 'a' && pName[len - 1] == 'm')
+    // Fix: PC read before the start of a name shorter than the ending
+    if (len >= 4 && pName[len - 4] == '_' && pName[len - 3] == 'd' && pName[len - 2] == 'a' && pName[len - 1] == 'm')
     {
         bIsDamageModel = true;
         strncpy(pObjName, pName, len - 4);
         pObjName[len - 4] = '\0';
     }
-    else if (pName[len - 3] == '_' && (pName[len - 2] == 'L' || pName[len - 2] == 'l') && pName[len - 1] == '0')
+    else if (len >= 3 && pName[len - 3] == '_' && (pName[len - 2] == 'L' || pName[len - 2] == 'l') && pName[len - 1] == '0')
     {
         bIsDamageModel = false;
         strncpy(pObjName, pName, len - 3);
@@ -138,16 +142,30 @@ void GetNameAndDamage(const char *pName, char *pObjName, bool &bIsDamageModel)
     }
 }
 
+static bool HasTexture(RpAtomic *pAtomic)
+{
+    RpGeometry *pGeometry = RpAtomicGetGeometry(pAtomic);
+    for (int32 i = 0; i < RpGeometryGetNumMaterials(pGeometry); i++)
+        if (RpMaterialGetTexture(RpGeometryGetMaterial(pGeometry, i)))
+            return true;
+    return false;
+}
+
 RpAtomic *CFileLoader::SetRelatedModelInfoCB(RpAtomic *pAtomic, void *data)
 {
     CAtomicModelInfo *pModelInfo = CModelInfo::GetModelInfo(gpRelatedModelInfoIndex)->AsAtomicModelInfoPtr();
     RpClump *pClump = (RpClump *)data;
     RwFrame *pFrame = RpAtomicGetFrame(pAtomic);
     RwFrame *pNewFrame;
-    char objName[21];
+    char objName[NODE_NAME_SIZE];  // PC: 21, which a 23-character name overran
     bool bDamage;
 
     GetNameAndDamage(GetFrameNodeName(pFrame), objName, bDamage);
+
+    // Not PC's: some of mesh/'s models have their collision's mesh as a second, untextured atomic. PC takes a clump's
+    // last atomic as the model, which would be that one. It's left in the clump, and goes with it
+    if (CTxdStore::ms_bArchiveTexturesFirst && !bDamage && pModelInfo->GetRwObject() && !HasTexture(pAtomic))
+        return pAtomic;
 
     CVisibilityPlugins::SetAtomicRenderCallback(pAtomic, NULL);
 
@@ -224,6 +242,78 @@ static RpAtomic *ClumpAtomicCloneAndAttach(RpAtomic *atomic, void *pData)
     return atomic;
 }
 
+// Not PC's: a collision for a vehicle whose file has none. PC's vehicles all have theirs in the DFF, and the game crashes
+// on one without. The models of mesh/ (.mod) may keep it in a file of its own (.cls), which isn't read yet, so this one
+// is made from the model's own size: a box, and two rows of spheres in it, which are what touches the ground and walls
+#define MADE_COLLISION_MAX_ROW 8
+
+static RpAtomic *AddVerticesToBoxCB(RpAtomic *pAtomic, void *pData)
+{
+    CBox *pBox = (CBox *)pData;
+    RpMorphTarget *pMorphTarget = RpGeometryGetMorphTarget(RpAtomicGetGeometry(pAtomic), 0);
+    const RwV3d *pVertices = RpMorphTargetGetVertices(pMorphTarget);
+    RwMatrix *pMatrix = RwFrameGetLTM(RpAtomicGetFrame(pAtomic));
+
+    for (int32 i = 0; pVertices && i < RpGeometryGetNumVertices(RpAtomicGetGeometry(pAtomic)); i++)
+    {
+        RwV3d point;
+        RwV3dTransformPoints(&point, &pVertices[i], 1, pMatrix);
+        pBox->m_vecMin.x = MIN(pBox->m_vecMin.x, point.x);
+        pBox->m_vecMin.y = MIN(pBox->m_vecMin.y, point.y);
+        pBox->m_vecMin.z = MIN(pBox->m_vecMin.z, point.z);
+        pBox->m_vecMax.x = MAX(pBox->m_vecMax.x, point.x);
+        pBox->m_vecMax.y = MAX(pBox->m_vecMax.y, point.y);
+        pBox->m_vecMax.z = MAX(pBox->m_vecMax.z, point.z);
+    }
+    return pAtomic;
+}
+
+static void MakeVehicleCollision(CClumpModelInfo *pModelInfo, RpClump *pClump, uint32 index)
+{
+    static bool bSaid = false;
+    if (!bSaid)
+        fprintf(stderr, "bpc: vehicle model %d has no collision in its file: a simple one is made (for others too)\n",
+                index);
+    bSaid = true;
+
+    CBox box;
+    box.m_vecMin = CVector(1000.0f, 1000.0f, 1000.0f);
+    box.m_vecMax = CVector(-1000.0f, -1000.0f, -1000.0f);
+    RpClumpForAllAtomics(pClump, AddVerticesToBoxCB, &box);
+    if (box.m_vecMin.x >= box.m_vecMax.x || box.m_vecMin.y >= box.m_vecMax.y || box.m_vecMin.z >= box.m_vecMax.z)
+    {
+        box.m_vecMin = CVector(-1.0f, -2.0f, -0.5f);  // no vertices: a small car's
+        box.m_vecMax = CVector(1.0f, 2.0f, 0.8f);
+    }
+    // the lowest third is the wheels', which the suspension holds up
+    const float bottom = box.m_vecMin.z + (box.m_vecMax.z - box.m_vecMin.z) / 3.0f;
+    const CVector centre((box.m_vecMin.x + box.m_vecMax.x) / 2.0f, (box.m_vecMin.y + box.m_vecMax.y) / 2.0f,
+                         (bottom + box.m_vecMax.z) / 2.0f);
+    const CVector half(box.m_vecMax.x - centre.x, box.m_vecMax.y - centre.y, box.m_vecMax.z - centre.z);
+    const float radius = MIN(MIN(half.x / 2.0f, half.y), half.z);
+    const int32 row = MIN((int32)(half.y / radius) + 1, MADE_COLLISION_MAX_ROW);
+
+    CColModel *pColModel = new CColModel;
+    pColModel->AllocateData(row * 2, 1, 0, 0, 0, false);
+    CCollisionData *pColData = pColModel->GetCollisionData();
+    for (int32 i = 0; i < row * 2; i++)
+    {
+        const float along = row > 1 ? (i / 2) / (float)(row - 1) * 2.0f - 1.0f : 0.0f;
+        const CVector posn(centre.x + (i & 1 ? half.x - radius : radius - half.x), centre.y + along * (half.y - radius),
+                           bottom + radius);
+        pColData->m_pSphereArray[i].Set(radius, posn, SURFACE_TYPE_CAR, 0, 0xff);
+    }
+    pColData->m_pBoxArray[0].Set(CVector(box.m_vecMin.x, box.m_vecMin.y, bottom), box.m_vecMax, SURFACE_TYPE_CAR, 0, 0xff);
+    pColModel->GetBoundBox() = box;
+    const CVector size = box.m_vecMax - box.m_vecMin;
+    pColModel->SetBoundOffset((box.m_vecMin + box.m_vecMax) * 0.5f);
+    pColModel->SetBoundRadius(size.Magnitude() / 2.0f);
+    pColModel->m_hasCollisionVolumes = true;
+    pColModel->MakeMultipleAlloc();
+    pModelInfo->SetColModel(pColModel, true);
+    pModelInfo->SetCollisionWasStreamedWithModel(true);
+}
+
 bool CFileLoader::LoadClumpFile(RwStream *pStream, uint32 index)
 {
     CClumpModelInfo *pModelInfo = (CClumpModelInfo *)CModelInfo::GetModelInfo(index);
@@ -274,6 +364,17 @@ bool CFileLoader::LoadClumpFile(RwStream *pStream, uint32 index)
 
         if (pClump)
         {
+            if (bIsVehicle && !pModelInfo->HasColModel())
+                MakeVehicleCollision(pModelInfo, pClump, index);
+
+            // Not PC's: a ped's hit spheres are made from its bones, and the game crashed on one with none
+            if (pModelInfo->GetModelType() == MI_TYPE_PED &&
+                (!IsClumpSkinned(pClump) || GetAnimHierarchyFromClump(pClump) == NULL))
+            {
+                fprintf(stderr, "ped model %d has no skin or skeleton: not used\n", index);
+                RpClumpDestroy(pClump);
+                return false;
+            }
             pModelInfo->SetClump(pClump);
 
             // model 508, the Journey in vehicles.ide (model ids stay numbers for now)

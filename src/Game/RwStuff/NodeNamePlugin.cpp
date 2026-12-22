@@ -1,10 +1,9 @@
 #include <rwcore.h>
 #include <string.h>
 
-#define rwID_NODENAMEPLUGIN 0x0253F2FE
+#include "NodeNamePlugin.h"
 
-// a frame's name in the plugin, terminator included (name ours, not the original's (unconfirmed))
-#define NODE_NAME_SIZE 24
+#define rwID_NODENAMEPLUGIN 0x0253F2FE
 
 static RwInt32 gPluginOffset;
 
@@ -44,9 +43,15 @@ static RwStream *NodeNameStreamRead(RwStream *pStream, RwInt32 len, void *pData,
 {
     char *pExtData = (char *)pData + gPluginOffset;
 
-    RwStreamRead(pStream, pExtData, len);
+    // Fix: PC read the whole name, however long, over what follows the plugin's bytes in the frame. mesh/'s models
+    // (.mod) have names of up to 38 characters
+    RwInt32 kept = len < NODE_NAME_SIZE - 1 ? len : NODE_NAME_SIZE - 1;
 
-    pExtData[len] = '\0';
+    RwStreamRead(pStream, pExtData, kept);
+    if (len > kept)
+        RwStreamSkip(pStream, len - kept);
+
+    pExtData[kept] = '\0';
 
     return pStream;
 }

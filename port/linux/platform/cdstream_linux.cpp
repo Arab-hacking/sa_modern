@@ -8,6 +8,7 @@
 // wine). Here the channel's state is under a mutex and the wait is on a condition, so it can't miss the end.
 #include "platform.h"
 
+#include "Game/Core/Directory.h"
 #include "IOP/cdstream/CdStream.h"
 
 #include <errno.h>
@@ -38,6 +39,7 @@ struct Channel
 };
 
 int imageFiles[MAX_CDIMAGES];
+#define MESH_IMAGE_FILE 0x7fffffff  // in imageFiles, for mesh/'s archives (MESH_IMAGE_NAME): not a file of its own
 int numChannels;
 Channel *channels;
 int lastPosnRead;
@@ -123,6 +125,12 @@ void *ReaderMain(void *)
 
         int error = 0;
         size_t total = 0;
+        if (file == MESH_IMAGE_FILE) {
+            if (!gMeshArchives.ReadSectors(buffer, (unsigned)(offset / CDSTREAM_SECTOR_SIZE),
+                                           (unsigned)(bytes / CDSTREAM_SECTOR_SIZE)))
+                error = CDSTREAM_STATUS_READ_ERROR;
+            total = bytes;
+        }
         while (total < bytes) {
             ssize_t got = pread(file, (char *)buffer + total, bytes - total, offset + total);
             if (got < 0 && errno == EINTR)
@@ -229,7 +237,10 @@ int CdStreamOpen(const char *pFilename, bool)
     // (CMakeLists.txt) lets the i386 build open an image of 2 GB or more, which failed with EOVERFLOW
     if (i == MAX_CDIMAGES)
         return -1;
-    imageFiles[i] = open(ResolvePath(pFilename).c_str(), O_RDONLY);
+    if (strcmp(pFilename, MESH_IMAGE_NAME) == 0)
+        imageFiles[i] = gMeshArchives.IsOpen() ? MESH_IMAGE_FILE : -1;
+    else
+        imageFiles[i] = open(ResolvePath(pFilename).c_str(), O_RDONLY);
     if (imageFiles[i] < 0)
         return -1;
     strncpy(gCdImageNames[i], pFilename, sizeof(gCdImageNames[i]) - 1);
@@ -267,7 +278,8 @@ int CdStreamRead(int cid, void *pBuffer, unsigned int posn, unsigned int size)
 void CdStreamPrefetch(unsigned int posn, unsigned int size)
 {
     unsigned image = posn >> CDSTREAM_IMAGE_SHIFT;
-    if (!prefetcherRunning || size == 0 || image >= MAX_CDIMAGES || imageFiles[image] < 0)
+    if (!prefetcherRunning || size == 0 || image >= MAX_CDIMAGES || imageFiles[image] < 0 ||
+        imageFiles[image] == MESH_IMAGE_FILE)
         return;
     unsigned long long key = (unsigned long long)posn << 32 | size;
     unsigned long long &seen = prefetchSeen[(posn * 2654435761u) >> 20 & (PREFETCH_SEEN - 1)];
@@ -379,7 +391,7 @@ void CdStreamRemoveImages()
     memset(prefetchSeen, 0, sizeof(prefetchSeen));
     pthread_mutex_unlock(&prefetchLock);
     for (int i = 0; i < MAX_CDIMAGES; i++) {
-        if (imageFiles[i] >= 0)
+        if (imageFiles[i] >= 0 && imageFiles[i] != MESH_IMAGE_FILE)
             close(imageFiles[i]);
         imageFiles[i] = -1;
         gCdImageNames[i][0] = '\0';

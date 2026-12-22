@@ -3,6 +3,9 @@
 
 #include <rwcore.h>
 
+// a frame's name in the plugin, terminator included (name ours, not the original's (unconfirmed))
+#define NODE_NAME_SIZE 24
+
 RwBool NodeNamePluginAttach();
 void SetFrameNodeName(RwFrame *pFrame, const char *pName);
 const char *GetFrameNodeName(RwFrame *pFrame);

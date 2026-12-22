@@ -172,8 +172,18 @@ RwTexture *RwTextureStreamRead(RwStream *stream)
         RwTextureStreamFlags flags;
 
         memset(&texFiltAddr, 0, sizeof(texFiltAddr));
-        /* original bug: reads the whole chunk into texFiltAddr, past its end if the chunk is bigger */
-        if (RwStreamRead(stream, &texFiltAddr, size) != size)
+        memset(textureName, 0, sizeof(textureName));
+        memset(textureMask, 0, sizeof(textureMask));
+        /* Fix: the SDK read the whole chunk into texFiltAddr, past its end if the chunk is bigger */
+        if (size > sizeof(texFiltAddr))
+        {
+            if (RwStreamRead(stream, &texFiltAddr, sizeof(texFiltAddr)) != sizeof(texFiltAddr) ||
+                !RwStreamSkip(stream, size - sizeof(texFiltAddr)))
+            {
+                return NULL;
+            }
+        }
+        else if (RwStreamRead(stream, &texFiltAddr, size) != size)
         {
             return NULL;
         }
@@ -231,6 +241,10 @@ RwTexture *RwTextureStreamRead(RwStream *stream)
             RwTextureSetAutoMipmapping(autoMipmapState);
             return NULL;
         }
+
+        /* Fix: a string without a terminator (the SDK's writer always adds one) ends with its buffer */
+        textureName[rwTEXTURESTREAMNAMELENGTH - 1] = '\0';
+        textureMask[rwTEXTURESTREAMNAMELENGTH - 1] = '\0';
 
         texture = RwTextureRead(textureName, textureMask);
         if (!texture)

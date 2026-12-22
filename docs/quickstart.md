@@ -142,6 +142,22 @@ fonts. Without a font, or with a file that can't be read, the menus keep theirs 
   and the Unicode letter in hexadecimal (`80 0411`; `#` starts a comment).
 - Use a font from a source you trust: its tables' places are checked, not everything in them.
 
+### Models and textures in BPC archives
+
+The game reads `.bpc` archives (ZIP files) from two folders in its own folder. Both are optional.
+
+- `mesh/*.bpc`: models, `.mod`. One with the name of a model in the game's `.ide` files is used in place of the one in
+  `gta3.img`. A model no `.ide` file names isn't used, unless a script asks for it as a special character. The archives'
+  collisions (`.cls`) and animations (`.ani`) aren't read yet: a vehicle whose file has no collision gets a simple one,
+  a box with spheres of its size.
+- `textures/*.bpc` and `*.astc.bpc`: textures, `.btx` (ASTC, or plain pixels). A model from `mesh/` looks for its
+  textures there first, then in its TXD; the game's own models use them only for a texture their TXD hasn't. With a
+  `.bpc.tmb` file beside the archive, its small previews are shown until the texture is ready.
+- A name's case and the folders inside an archive don't matter. When several archives have a name, `BugFix` comes
+  first, then the hotfix, revert and event archives, then the others by name, then the `br_*` base ones.
+- The start's output has lines that begin with `bpc:`: how many files were found, how many of the game's models they
+  replace, and any archive or file that is damaged.
+
 ## Build it yourself
 
 To get changes that are newer than the latest release. The README's [Building](../README.md#building) section has

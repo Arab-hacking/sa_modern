@@ -184,6 +184,8 @@ void CGame::ShutdownRenderWare()
     Scene.world = NULL;
     Scene.camera = NULL;
 
+    CTxdStore::ShutdownArchiveTextures();  // not PC's
+
     D3DPoolsShutdown();
 
     CPostEffects::Close();

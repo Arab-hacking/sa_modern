@@ -33,3 +33,39 @@ public:
     void Empty() { m_number = 0; }
     bool IsEmpty() { return m_number == 0; }
 };
+
+// The BPC archives of a folder of the game's root (mesh/'s models, textures/' textures), read as one. Not PC's: a .bpc
+// is a ZIP file, whose files are stored or deflated. Each file is known by its name without folders, case or
+// extension, and the first archive that has a name gives it (CBpcFolder::Open has the archives' order).
+//
+// The files also have places in a stream image that doesn't exist on the disk: file after file, each unpacked and
+// starting a CdStream sector. So the streaming reads mesh/ as it reads gta3.img, in sectors, and the CD stream's
+// readers ask ReadSectors for them (CdStream.h's MESH_IMAGE_NAME).
+//
+// After Open nothing changes but the archives' file positions, which are under a lock, so any thread may read
+class CBpcFolder
+{
+public:
+    // Lists the files called *pFileExt in the folder's archives called *pArchiveExt (both in lower case, with their
+    // dots). False if there's none. A second call does nothing
+    bool Open(const char *pFolder, const char *pArchiveExt, const char *pFileExt);
+    bool IsOpen() const { return m_pContents != NULL; }
+    int32 GetNumFiles() const;
+    int32 FindFile(const char *pName) const;  // -1 if no archive has it
+    const char *GetFileName(int32 file) const;  // lower case, no extension
+    uint32 GetFileSize(int32 file) const;  // in bytes, unpacked
+    uint32 GetFileSector(int32 file) const;
+    uint32 GetFileNumSectors(int32 file) const;
+    // Unpacks a file into GetFileSize bytes. False if it can't be read or is damaged (said once a file on stderr)
+    bool ReadFile(int32 file, void *pBuffer) const;
+    // The image's sectors. False only for a read error: a damaged file reads as zeros, which its loader then refuses,
+    // so one bad file doesn't end the game as an unreadable image does
+    bool ReadSectors(void *pBuffer, uint32 sector, uint32 numSectors) const;
+private:
+    struct Contents;
+    Contents *m_pContents;  // NULL for a static one before Open
+};
+
+extern CBpcFolder gMeshArchives;  // mesh/*.bpc's .mod models (CStreaming::InitImageList)
+extern CBpcFolder gTextureArchives;  // textures/*.bpc's .btx textures (CTxdStore::Initialise)
+extern CBpcFolder gTexturePreviews;  // their small copies, textures/*.bpc.tmb's

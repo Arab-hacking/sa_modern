@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <map>  // RegisterMeshFiles
 // streaming.cpp's own headers and its four stubs are placed by the original's layout: its head run of copies (406c90-407410)
 // has each header's copies, and each stub, in the order below, and cl writes a function, a header's inline copies included,
 // where its body is parsed (definition and include order fitted to the original's layout, untagged: maintainer's
@@ -180,6 +181,7 @@ CLinkList<CEntity *> CStreaming::ms_rwObjectInstances;
 static RwStream gStreamingStream;
 static int32 gGta3ImageIndex;
 static int32 gGtaIntImageIndex;  // not in Android's
+static int32 gMeshImageIndex = -1;  // not PC's: mesh/'s archives', or -1 without them
 static CLink<CEntity *> *pCurrentRenderLink;
 uint32 CStreaming::ms_memoryAvailable = 25600000;
 int32 CStreaming::desiredNumVehiclesLoaded = 12;
@@ -500,7 +502,102 @@ void CStreaming::InitImageList()
 
     gGta3ImageIndex = AddImageToList("MODELS\\GTA3.IMG", true);
     gGtaIntImageIndex = AddImageToList("MODELS\\GTA_INT.IMG", true);
+
+    // Not PC's: the BPC archives of the game folder's mesh/, as one more image (Directory.h)
+    if (gMeshArchives.Open("mesh", ".bpc", ".mod"))
+        gMeshImageIndex = AddImageToList(MESH_IMAGE_NAME, true);
 }
+
+// Not PC's. The models' names in the archives against the model infos', which have only their hash. An archive's model
+// that no IDE has isn't put in ms_pExtraObjectsDir (it has room for 1.0's own only): FindExtraObject looks here itself
+void CStreaming::RegisterMeshFiles(int32 imgIndex)
+{
+    std::map<uint32, int32> files;
+    int32 numModels = 0;
+
+    for (int32 i = 0; i < gMeshArchives.GetNumFiles(); i++)
+    {
+        files[CKeyGen::GetUppercaseKey(gMeshArchives.GetFileName(i))] = i;
+        if (gMeshArchives.GetFileNumSectors(i) > ms_streamingBufferSize)
+            ms_streamingBufferSize = gMeshArchives.GetFileNumSectors(i);
+    }
+    for (int32 i = 0; i < NUM_MODEL_INFOS; i++)
+    {
+        CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(i);
+        if (pModelInfo == NULL)
+            continue;
+        std::map<uint32, int32>::iterator it = files.find(pModelInfo->GetHashKey());
+        if (it == files.end())
+            continue;
+        ms_aInfoForModel[i].SetCdImage(imgIndex);
+        ms_aInfoForModel[i].SetCdPosnAndSize(gMeshArchives.GetFileSector(it->second),
+                                             gMeshArchives.GetFileNumSectors(it->second));
+        ms_aInfoForModel[i].ClearFlags();
+        numModels++;
+    }
+    printf("bpc: mesh gives %d of the game's models\n", numModels);
+}
+
+bool CStreaming::FindExtraObject(const char *pName, uint32 &posn, uint32 &size)
+{
+    int32 file = gMeshImageIndex != -1 ? gMeshArchives.FindFile(pName) : -1;
+    if (file == -1)
+        return ms_pExtraObjectsDir->FindItem(pName, posn, size);
+    posn = gMeshArchives.GetFileSector(file) | gMeshImageIndex << CDSTREAM_IMAGE_SHIFT;
+    size = gMeshArchives.GetFileNumSectors(file);
+    return true;
+}
+
+bool CStreaming::IsFileFromMesh(int32 index)
+{
+    return gMeshImageIndex != -1 && ms_aInfoForModel[index].m_image == gMeshImageIndex;
+}
+
+// A .mod model, not PC's: a DFF whose first 2 KB blocks are encrypted with TEA (8 rounds), after a 28-byte header: this
+// magic number, the DFF's size and the number of encrypted blocks, and four words of 0. The buffer becomes the DFF. One
+// without the header is a DFF already and is left as it is
+#define MOD_MAGIC 0xAB921033
+#define MOD_HEADER_SIZE 28
+#define MOD_BLOCK_SIZE 0x800
+#define MOD_TEA_ROUNDS 8
+#define MOD_TEA_DELTA 0x9E3779B9
+
+static void DecryptModel(char *pBuffer, uint32 size)
+{
+    static const uint32 key[4] = {0x1a902f89, 0xab921033, 0xe5921033, 0x1a904ab3};
+    uint32 header[MOD_HEADER_SIZE / sizeof(uint32)];
+
+    if (size < MOD_HEADER_SIZE)
+        return;
+    memcpy(header, pBuffer, sizeof(header));
+    if (header[0] != MOD_MAGIC)
+        return;
+    const uint32 dataSize = MIN(header[1], size - MOD_HEADER_SIZE);
+    const uint32 numBlocks = MIN(header[2], dataSize / MOD_BLOCK_SIZE);
+    memmove(pBuffer, pBuffer + MOD_HEADER_SIZE, dataSize);
+    memset(pBuffer + dataSize, 0, size - dataSize);
+
+    for (uint32 posn = 0; posn < numBlocks * MOD_BLOCK_SIZE; posn += 8)
+    {
+        uint32 v[2];
+        memcpy(v, pBuffer + posn, sizeof(v));
+        uint32 sum = (uint32)MOD_TEA_DELTA * MOD_TEA_ROUNDS;
+        for (int32 i = 0; i < MOD_TEA_ROUNDS; i++)
+        {
+            v[1] -= ((v[0] << 4) + key[2]) ^ (v[0] + sum) ^ ((v[0] >> 5) + key[3]);
+            v[0] -= ((v[1] << 4) + key[0]) ^ (v[1] + sum) ^ ((v[1] >> 5) + key[1]);
+            sum -= MOD_TEA_DELTA;
+        }
+        memcpy(pBuffer + posn, v, sizeof(v));
+    }
+}
+
+// Not PC's: while a file from mesh/ is converted its textures are the archives' first (CTxdStore)
+struct ArchiveTexturesFirst
+{
+    ArchiveTexturesFirst(bool bFirst) { CTxdStore::ms_bArchiveTexturesFirst = bFirst; }
+    ~ArchiveTexturesFirst() { CTxdStore::ms_bArchiveTexturesFirst = false; }
+};
 
 // Ours (#5713): an image the streaming can't use. The game can't go on without its files, so it ends with a message
 static void ImageFailed(const char *pImageName, const char *pWhy)
@@ -596,6 +693,8 @@ void CStreaming::Update()
     bool bOnSubway = false;  // the DWARF's const 0 (unused)
 
     g_LoadMonitor.SetTimeForThisFrame(eNumStreamingRequests, ms_numModelsRequested);
+
+    CTxdStore::UpdateArchiveTextures();  // not PC's
 
     if (TIMER_PAUSED)
         return;
@@ -1027,6 +1126,21 @@ void CStreaming::RequestModel(int32 index, int32 flags)
             LoadStandIn(index);
         return;
     }
+    // Not PC's: a TXD that no image has, with textures/'s archives there. The models made for the archives name such
+    // TXDs, whose textures are in the archives: an empty one stands for it, and the lookups go on to the archives
+    if (index >= RESOURCE_ID_TXD && index < RESOURCE_ID_COL && CTxdStore::HasTextureArchives() &&
+        ms_aInfoForModel[index].GetStatus() == STRINFO_NOTLOADED && ms_aInfoForModel[index].GetCdSize() == 0 &&
+        CTxdStore::GetTxd(index - RESOURCE_ID_TXD) == NULL)
+    {
+        const int32 txd = index - RESOURCE_ID_TXD;
+        // It can be there before its parent is: AreParentTxdsLoaded makes a model wait for that. No waiting file counts
+        // as the parent's user, so it's forced, as GetNextFileOnCd forces one
+        if (CTxdStore::GetParentTxdSlot(txd) != -1)
+            RequestTxd(CTxdStore::GetParentTxdSlot(txd), flags | STRFLAG_FORCE_LOAD);
+        CTxdStore::CreateEmpty(txd);
+        ms_aInfoForModel[index].SetStatus(STRINFO_LOADED);  // off the loaded list, as LoadStandIn's
+        return;
+    }
     // #5778: when each vehicle model was last asked for (WasVehicleJustRequested)
     if (index < RESOURCE_ID_TXD && CModelInfo::GetModelInfo(index) &&
         CModelInfo::GetModelInfo(index)->GetModelType() == MI_TYPE_VEHICLE)
@@ -1221,6 +1335,25 @@ bool CStreaming::HasVehicleUpgradeLoaded(int32 modelId)
 // (pStream edi, the byte length ebp, index * 20 ebx), and in the tail's SetStatus it keeps the status store ahead of
 // the GetCdSize() load. cl also emits the inline copies of CBaseModelInfo::SetAlpha and
 // CAnimManager::GetAnimationBlock (406df0, 406f90) for this function.
+// Not PC's: whether a model's TXD has its parents, which PC's always does, as it's only loaded after them. An empty one
+// (RequestModel) can be there first: the model waits for its parent, whose textures it may name, and it's linked here. A
+// parent that was given up isn't waited for
+static bool AreParentTxdsLoaded(int32 txd, int32 flags)
+{
+    for (int32 parent = CTxdStore::GetParentTxdSlot(txd); parent != -1; parent = CTxdStore::GetParentTxdSlot(txd))
+    {
+        if (CTxdStore::GetTxd(parent) == NULL && !CStreaming::IsModelGivenUp(parent + RESOURCE_ID_TXD))
+        {
+            CStreaming::RequestTxd(parent, flags | STRFLAG_FORCE_LOAD);
+            if (CTxdStore::GetTxd(parent) == NULL)
+                return false;
+        }
+        CTxdStore::LinkParent(txd);
+        txd = parent;
+    }
+    return true;
+}
+
 // 2026-11-17: the TXD arm is written like the model arm, the parent test's failure as the else of the success path.
 // The early return ahead of the flags test is gone; with this shape the second arm's IsFlagSet/AddToList also
 // takes Android's pHasLoaded. pHasLoaded at the RequestModel and GetCdSize() sites still spills it to a stack slot
@@ -1236,6 +1369,11 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
     memInfo.start = (RwUInt8 *)pBuffer;
     memInfo.length = size * CDSTREAM_SECTOR_SIZE;
 
+    // Not PC's: a .mod model
+    ArchiveTexturesFirst texturesFirst(index < RESOURCE_ID_TXD && IsFileFromMesh(index));
+    if (index < RESOURCE_ID_TXD && IsFileFromMesh(index))
+        DecryptModel(pBuffer, size * CDSTREAM_SECTOR_SIZE);
+
     RwStream *pStream = _rwStreamInitialize(&gStreamingStream, FALSE, rwSTREAMMEMORY, rwSTREAMREAD, &memInfo);
 
     if (index < RESOURCE_ID_TXD)
@@ -1244,6 +1382,7 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
         int32 animBlockIndex = pModelInfo->GetAnimFileIndex();
 
         if (CTxdStore::GetTxd(pModelInfo->GetTexDictionary()) &&
+            AreParentTxdsLoaded(pModelInfo->GetTexDictionary(), pHasLoaded->GetFlags()) &&
             (animBlockIndex == -1 || CAnimManager::GetAnimationBlock(animBlockIndex)->m_loaded))
         {
             CTxdStore::AddRef(pModelInfo->GetTexDictionary());
@@ -1457,6 +1596,8 @@ bool CStreaming::FinishLoadingLargeFile(char *pBuffer, int32 index)
 
     memInfo.start = (RwUInt8 *)pBuffer;
     memInfo.length = ms_aInfoForModel[index].GetCdSize() * CDSTREAM_SECTOR_SIZE;
+    // not PC's: ConvertBufferToObject decrypted a .mod
+    ArchiveTexturesFirst texturesFirst(index < RESOURCE_ID_TXD && IsFileFromMesh(index));
 
     RwStream *pStream = _rwStreamInitialize(&gStreamingStream, FALSE, rwSTREAMMEMORY, rwSTREAMREAD, &memInfo);
 
@@ -2302,6 +2443,8 @@ void CStreaming::LoadAllRequestedModels(bool bPriorityRequestsOnly)
         if (ms_channel[0].status == STATUS_IDLE && ms_channel[1].status == STATUS_IDLE)
             break;
 
+        CTxdStore::UpdateArchiveTextures();  // not PC's
+
         ch = 1 - ch;
         numRequests--;
     }
@@ -2648,16 +2791,28 @@ void CStreaming::RemoveUnusedModelsInLoadedList()
 {
 }
 
+// Not PC's: the archives' textures count in the budget too (at most half of it: they can't be let go while a model that
+// uses them stays, so counting more would only empty the streets). The unused ones go first
+static uint32 ArchiveTexturesInBudget(uint32 budget)
+{
+    const uint32 most = budget / 2;
+    const uint32 others = budget - most;
+    const uint32 used = CStreaming::GetMemoryInUse();
+    CTxdStore::RemoveUnusedArchiveTextures(used < others ? budget - used : most);
+    return MIN(CTxdStore::GetArchiveTextureMemory(), most);
+}
+
 void CStreaming::MakeSpaceFor(int32 bytes)
 {
     // never assigned: the DWARF has it constant 0 over the whole function, and the test calls RemoveLeastUsedModel
     bool deleted = false;
 
-    while (ms_memoryUsed >= ms_memoryAvailable - bytes)
+    while (ms_memoryUsed >= ms_memoryAvailable - bytes - ArchiveTexturesInBudget(ms_memoryAvailable - bytes))
     {
         if (!RemoveLeastUsedModel(STRFLAG_LOADSCENE))
         {
-            DeleteRwObjectsBehindCamera(ms_memoryAvailable - bytes);
+            DeleteRwObjectsBehindCamera(ms_memoryAvailable - bytes -
+                                        ArchiveTexturesInBudget(ms_memoryAvailable - bytes));
             return;
         }
     }
@@ -3424,7 +3579,7 @@ void CStreaming::RequestSpecialModel(int32 index, const char *pName, int32 flags
     else
         RemoveModel(index);
 
-    rt = ms_pExtraObjectsDir->FindItem(pName, posn, size);
+    rt = FindExtraObject(pName, posn, size);
 
     // Fix (#5712): a name the extra objects' directory doesn't have (a modded cutscene.img or gta3.img) isn't
     // requested. PC requested what FindItem left in posn and size, uninitialised: an image and a size from the stack
@@ -3471,7 +3626,7 @@ void CStreaming::RequestPlayerSection(int32 index, const char *pName, int32 flag
     RemoveModel(index);
     pModelInfo->SetModelName(pName);
     pModelInfo->SetHasComplexHierarchy(true);
-    rt = ms_pExtraObjectsDir->FindItem(pName, posn, size);
+    rt = FindExtraObject(pName, posn, size);
     // Fix (#5712): as RequestSpecialModel's (above), though nothing calls this
     ClearLoadFailures(index);
     if (!rt)

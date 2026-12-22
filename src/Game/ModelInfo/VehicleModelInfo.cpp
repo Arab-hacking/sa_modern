@@ -632,6 +632,15 @@ RwTexture *CVehicleModelInfo::FindTextureCB(const char *pTexname)
 
     if (pFound == NULL)
     {
+        // Not PC's: a vehicle from mesh/ takes its textures from textures/'s archives first (but the ones vehicle.txd
+        // has from there, above: the game knows its lights' by that TXD's)
+        if (CTxdStore::ms_bArchiveTexturesFirst)
+        {
+            RwTexture *pArchiveTexture = CTxdStore::FindArchiveTexture(pTexname);
+            if (pArchiveTexture)
+                return pArchiveTexture;
+        }
+
         RwTexture *pTexture = RwTexDictionaryFindNamedTexture(RwTexDictionaryGetCurrent(), pTexname);
 
         if (!strncmp(pTexname, "remap", 5))
@@ -647,6 +656,9 @@ RwTexture *CVehicleModelInfo::FindTextureCB(const char *pTexname)
 
             pTexture->name[0] = '#';
         }
+
+        if (pTexture == NULL)
+            return CTxdStore::FindArchiveTexture(pTexname);  // not PC's
 
         return pTexture;
     }

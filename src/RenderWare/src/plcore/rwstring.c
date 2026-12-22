@@ -12,6 +12,9 @@ static const char rcsid[] = "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/plcore/
 /* the string readers' buffers: a streamed string is read and converted this many characters at a time */
 #define rwSTRINGSTREAMBUFFERLENGTH 64  /* real name unknown */
 
+/* the longest streamed string a caller's own buffer takes (not the SDK's: see _rwStringStreamFindAndRead) */
+#define rwSTRINGSTREAMMAXLENGTH 128
+
 /* The SDK's rwstring.obj (rwcore.lib, stamped 48 build 9044) has the same bytes as the game. Android's rwstring.cpp has
    the string vector and its helpers; the string chunk functions come from the asm */
 
@@ -326,6 +329,14 @@ RwChar *_rwStringStreamFindAndRead(RwChar *string, RwStream *stream)
         if (!valid)
         {
             RWERRORCORE((E_RW_BADVERSION));
+            return NULL;
+        }
+
+        /* Fix: a caller's buffer is at most rwSTRINGSTREAMMAXLENGTH long (RwTextureStreamRead's), and the SDK read a
+           longer string, or one without a terminator, over what follows it. That's an error now */
+        if (string && length > rwSTRINGSTREAMMAXLENGTH)
+        {
+            RWERRORCORE((E_RW_NOMEM, length));
             return NULL;
         }
 

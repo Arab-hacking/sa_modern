@@ -155,7 +155,7 @@ RpAtomic *CFileLoader::FindRelatedModelInfoCB(RpAtomic *pAtomic, void *data)
     RpClump *pClump = (RpClump *)data;
     RwFrame *pFrame;
     RwFrame *pNewFrame;
-    char objName[21];
+    char objName[NODE_NAME_SIZE];  // PC: 21, which a 23-character name overran
     int32 index;
     CBaseModelInfo *pModel;
     bool bDamage;
@@ -2305,6 +2305,11 @@ void CStreaming::LoadCdDirectory()
 
     ms_imageSize = GetGTA3ImgSize();
 
+    // Not PC's: mesh/'s models first, as the first image that has a file gives it
+    for (i = 0; i < NUM_STREAMING_FILES && ms_files[i].m_name[0] != '\0'; i++)
+        if (!strcmp(ms_files[i].m_name, MESH_IMAGE_NAME))
+            RegisterMeshFiles(i);
+
     // original bug: the name is read before the bound is tested, so with all eight images in use it reads past
     // ms_files
     i = 0;
@@ -2313,7 +2318,11 @@ void CStreaming::LoadCdDirectory()
     // bound, and so read on past the table with eight images in use. The bound first
     while (i < NUM_STREAMING_FILES && ms_files[i].m_name[0] != '\0')
     {
-        if (ms_files[i].m_bRegister)
+        if (!strcmp(ms_files[i].m_name, MESH_IMAGE_NAME))
+        {
+            // not PC's: done above
+        }
+        else if (ms_files[i].m_bRegister)
             LoadCdDirectory(ms_files[i].m_name, i);
         else
         {

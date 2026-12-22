@@ -61,8 +61,28 @@ public:
     // ours (#5711, #5712): a given-up TXD's stand-in (MissingAssets.h)
     static void CreateStandIn(int32 index);
 
+    // not PC's: a TXD no image has (CStreaming::RequestModel), whose textures are in textures/'s archives
+    static void CreateEmpty(int32 index);
+    static void LinkParent(int32 index);  // to a parent that came after CreateEmpty
+
+    // BTX textures from textures/*.bpc (TxdStore.cpp's end). Not PC's
+    static bool HasTextureArchives();
+    // the archives' texture of that name, or NULL. A texture asked for the first time is made at once with its small
+    // preview (or grey), and gets its picture when a thread has unpacked it (UpdateArchiveTextures)
+    static RwTexture *FindArchiveTexture(const char *pTexname);
+    // each frame, and between the files of a long load: gives the unpacked textures their pictures
+    static void UpdateArchiveTextures();
+    // lets go of textures no model uses, the least recently asked for first, until all of them take at most maxBytes
+    static void RemoveUnusedArchiveTextures(uint32 maxBytes);
+    static uint32 GetArchiveTextureMemory();
+    // ends the threads and destroys the textures, while RenderWare is still there (CGame::ShutdownRenderWare)
+    static void ShutdownArchiveTextures();
+    // while a model from mesh/ loads: its textures are the archives' before its TXD's, as in the game it comes from
+    static bool ms_bArchiveTexturesFirst;
+
 private:
     static void SetTxdParent(RwTexDictionary *pTxd, RwTexDictionary *pParent);
     static RwTexDictionary *GetTxdParent(RwTexDictionary *pTxd);
     static void SetupTxdParent(int32 index);
+    static RwTexture *FindTextureInTxds(const char *pTexname);
 };
