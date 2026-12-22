@@ -29,6 +29,7 @@ const int32 SETTINGS_FILE_VERSION = 6;
 #include "../Effects/fx.h"
 #include "../Maths/Maths.h"
 #include "../Renderer/font.h"
+#include "../Renderer/MenuFont.h"
 #include "hud_colour.h"
 #include "hud.h"  // Display > Interface > Subtitles' settings
 #include "../Renderer/PostEffects.h"
@@ -3037,6 +3038,9 @@ void CMenuManager::UserInput()
 {
     if (DisplayWarningScreenForUserTrackScanning || DisplayWarningScreenForUnboundControls)
         return;
+
+    // the texts the mouse is over are measured in the font DrawFrontEnd draws them with (MenuFont.h; not PC's)
+    CMenuFontScope MenuFont;
 
     // the PlayStation 2 menu style (#5680, Frontend_PS2.cpp): its table, and its tabs and pages' own input
     if (UseMenuStyleTable() && PS2UserInput())

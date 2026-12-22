@@ -35,6 +35,7 @@ int32 AntiAliasingInUse();  // Frontend_PC.cpp's: the Antialiasing row's value i
 #include "hud_colour.h"
 #include "../Renderer/Streaming.h"
 #include "../Renderer/font.h"
+#include "../Renderer/MenuFont.h"
 #include "../Renderer/sprite2d.h"
 #include "../RwStuff/MemoryMgr.h"
 #include "../RwStuff/TxdStore.h"
@@ -414,6 +415,9 @@ void CMenuManager::DrawFrontEnd()
 {
     if (m_bWantsToCloseMenu)
         return;
+
+    // the front end's text is the vector font's, when fonts/ has one (MenuFont.h; not PC's)
+    CMenuFontScope MenuFont;
 
     CFont::SetAlphaFade(255.0f);
     CSprite2d::InitPerFrame();
@@ -3753,6 +3757,8 @@ void CMenuManager::DrawWindowedText(float x, float y, float width, char *Header,
 
 void CMenuManager::MessageScreen(const char *pMsg, bool bClearScreen, bool bLoadingScreen)
 {
+    CMenuFontScope MenuFont;  // the menus' vector font (MenuFont.h; not PC's), from outside DrawFrontEnd too
+
     if (!bLoadingScreen)
     {
         if (!RsCameraBeginUpdate(Scene.camera))
@@ -3785,6 +3791,8 @@ CMenuManager::~CMenuManager()
 
 void CMenuManager::SmallMessageScreen(const char *pMsg)
 {
+    CMenuFontScope MenuFont;  // the menus' vector font (MenuFont.h; not PC's), from outside DrawFrontEnd too
+
     CFont::SetBackground(false, false);
     CFont::SetProportional(true);
     CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);

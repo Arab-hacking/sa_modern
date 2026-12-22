@@ -128,6 +128,20 @@ The release notes list each fix. `data/script/README.txt` and `data/README-data-
   what you expected, your platform and renderer, and a save or a screenshot if it helps. Check first whether it's
   one of PC's own bugs the [wiki's Known issues](https://github.com/Almamu/sa_modern/wiki/Known-issues) lists.
 
+### Your own font in the menus
+
+Make a folder `fonts/` in the game's folder and put a TrueType or OpenType font in it (`.ttf` or `.otf`). The main and
+pause menus, their settings, statistics, briefs, map and legend, and the save and load screens are drawn with it from
+the next start. The HUD, subtitles, area and vehicle names, help boxes and the scripts' shop menus keep the game's
+fonts. Without a font, or with a file that can't be read, the menus keep theirs too (the start's output says why).
+
+- With several fonts, `menu.ttf` or `menu.otf` is taken, else the first by name.
+- The game's texts are not Unicode. The five languages it came with work as they are. A **translation** that put its
+  letters in place of others in `fonts.txd` (the Russian ones do) also needs `fonts/codepage.txt`, or its letters come
+  out wrong. It has either the line `cp1251`, for a text in Windows-1251, or a line for each letter, the text's code
+  and the Unicode letter in hexadecimal (`80 0411`; `#` starts a comment).
+- Use a font from a source you trust: its tables' places are checked, not everything in them.
+
 ## Build it yourself
 
 To get changes that are newer than the latest release. The README's [Building](../README.md#building) section has

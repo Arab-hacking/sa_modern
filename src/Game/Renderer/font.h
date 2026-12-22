@@ -128,6 +128,7 @@ struct CFontRenderState
     bool8 Proportional;  // 0x2a
     int16 Style;  // 0x2c
     Int8 EdgeAmount;  // 0x2e
+    bool8 MenuFont;  // 0x2f, not PC's: printed in the menus' vector font (MenuFont.h)
 };
 
 class CRect;
@@ -203,6 +204,9 @@ public:
     static float GetRenderedCharacterWidth(uint8 Character);
     static float GetCharacterSizeFromScript(uint8 Character);
     static float GetCharacterSize(uint8 Character);
+    // not PC's: the widths of A to Z and a to z at a scale of 1, summed, in a style (CFontDetails' Style and ExtraFont).
+    // The menus' vector font is made no wider (MenuFont.cpp)
+    static float GetLettersWidth(uint8 Style, uint8 ExtraFont);
     static float GetStringWidth(char *pCharacters, bool8 bIncludeSpaces, bool8 bUsingWithScriptValues);
     static float GetHeight()
     {

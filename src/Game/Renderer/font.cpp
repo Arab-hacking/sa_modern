@@ -26,6 +26,7 @@
 
 #include "Sprite.h"
 #include "PadGlyphs.h"
+#include "MenuFont.h"
 
 // The numbers left bare in this file (#4452) are Android's literals too (the font buffer's 52 is twice Android's 26),
 // most explained where they're used: PrintChar's texture insets, the 3-character tokens, the text buffers, the font
@@ -153,6 +154,11 @@ void MakeLowerCase(char *pString)
 
 float CFont::GetRenderedCharacterWidth(uint8 Character)
 {
+    // the menus' vector font (MenuFont.h; not PC's)
+    if (RenderState.MenuFont)
+        return CMenuFont::GetCharacterWidth(Character, RenderState.Style, RenderState.ExtraFont, RenderState.ScaleX,
+                                            RenderState.ScaleY);
+
     if (Character == '?')
         Character = 0;
 
@@ -209,6 +215,13 @@ float CFont::GetCharacterSizeFromScript(uint8 Character)
 
 float CFont::GetCharacterSize(uint8 Character)
 {
+    // the menus' vector font (MenuFont.h; not PC's)
+    if (CMenuFont::IsActive())
+        return (CMenuFont::GetCharacterWidth(Character, Details.Style, Details.ExtraFont, Details.ScaleX,
+                                             Details.ScaleY) +
+                Details.EdgeAmount) *
+               Details.ScaleX;
+
     if (Character == '?')
         Character = 0;
 
@@ -220,6 +233,23 @@ float CFont::GetCharacterSize(uint8 Character)
     if (Details.Proportional)
         return ((float)Size[Details.Style].x[Character] + Details.EdgeAmount) * Details.ScaleX;
     return ((float)Size[Details.Style].NonProportionalWidth + Details.EdgeAmount) * Details.ScaleX;
+}
+
+float CFont::GetLettersWidth(uint8 Style, uint8 ExtraFont)
+{
+    float Width = 0.0f;
+    for (uint8 Letter = 0; Letter < 26; Letter++)
+    {
+        uint8 Capital = 'A' - ' ' + Letter;
+        uint8 Small = 'a' - ' ' + Letter;
+        if (ExtraFont)
+        {
+            Capital = FindSubFontCharacter(Capital, ExtraFont);
+            Small = FindSubFontCharacter(Small, ExtraFont);
+        }
+        Width += Size[Style].x[Capital] + Size[Style].x[Small];
+    }
+    return Width;
 }
 
 void CFont::LoadFontValues()
@@ -296,6 +326,7 @@ void CFont::Shutdown()
     CTxdStore::RemoveTxdSlot(fontTxdId);
 
     CPadGlyphs::Shutdown();  // #5634
+    CMenuFont::Shutdown();
 }
 
 // a button symbol's width at the current scale, as PrintChar draws it and RenderFontBuffer steps past it. Its own
@@ -339,6 +370,9 @@ void CFont::PrintChar(float x, float y, uint8 Character)
         PS2Sprite[PS2Symbol].Draw(rect, CRGBA(255, 255, 255, RenderState.Colour.alpha));
         return;
     }
+    // the menus' vector font (MenuFont.h; not PC's)
+    else if (RenderState.MenuFont)
+        CMenuFont::PrintChar(RenderState, x, y, Character);
     else
     {
         bool8 CharacterIsSpace;
@@ -422,7 +456,11 @@ void CFont::RenderFontBuffer()
     if (pFontBufferPosn == fontBuffer)
         return;
 
-    Sprite[RenderState.Style].SetRenderState();
+    // RenderString draws the buffer before a string in another font is queued, so all of it is in this one
+    if (RenderState.MenuFont)
+        CMenuFont::SetRenderState();
+    else
+        Sprite[RenderState.Style].SetRenderState();
 
     RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
 
@@ -478,7 +516,11 @@ void CFont::RenderFontBuffer()
 
         ThisChar = *pBufferPosn - ' ';
 
-        if (RenderState.ExtraFont)
+        // the menus' vector font takes the text's own codes, not the places of their glyphs in fonts.txd
+        if (RenderState.MenuFont)
+        {
+        }
+        else if (RenderState.ExtraFont)
             ThisChar = FindSubFontCharacter(ThisChar, RenderState.ExtraFont);
         else
             ThisChar = RemapCharacterWithoutGraphic(ThisChar);
@@ -507,7 +549,10 @@ void CFont::RenderFontBuffer()
         if (PS2Symbol)
         {
             PS2Symbol = FO_PS2_NONE;
-            Sprite[RenderState.Style].SetRenderState();
+            if (RenderState.MenuFont)
+                CMenuFont::SetRenderState();
+            else
+                Sprite[RenderState.Style].SetRenderState();
         }
     }
 
@@ -524,10 +569,13 @@ void CFont::RenderString(float x, float y, char *pCharacterStart, char *pCharact
 {
     CRGBA ColourInUse = Details.Color;
 
-    if (RenderState.Style != Details.Style)
+    // MenuFont is the menus' vector font (MenuFont.h; not PC's), another texture as a style is
+    const bool8 InMenuFont = CMenuFont::IsActive();
+    if (RenderState.Style != Details.Style || RenderState.MenuFont != InMenuFont)
     {
         RenderFontBuffer();
         RenderState.Style = Details.Style;
+        RenderState.MenuFont = InMenuFont;
     }
 
     if (Details.DropAmount != 0.0f)
@@ -592,6 +640,9 @@ void CFont::RenderString(float x, float y, char *pCharacterStart, char *pCharact
         Details.Shadow = false;
     }
 
+    if (InMenuFont)
+        CMenuFont::PrepareString(Details, pCharacterStart, pCharacterEnd);
+
     // Android's 26 counts its 16-bit characters: PC's text is 8-bit, and the original keeps 52 bytes free
     if (pFontBufferPosn >= &fontBuffer[FONT_BUFFER_SIZE] - (pCharacterEnd - pCharacterStart + 52))
         RenderFontBuffer();
@@ -611,6 +662,7 @@ void CFont::RenderString(float x, float y, char *pCharacterStart, char *pCharact
     pFontRenderState->Style = Details.Style;
     pFontRenderState->Shadow = Details.Shadow;
     pFontRenderState->EdgeAmount = Details.EdgeSpace;
+    pFontRenderState->MenuFont = InMenuFont;
 
     pFontBufferPosn = (char *)((CFontRenderState *)pFontBufferPosn + 1);
 

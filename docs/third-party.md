@@ -30,6 +30,15 @@ The three open-source libraries are compiled from their upstream release's files
   `tools/vendor-thirdparty.py <tarball>`. It tells the release by its sha256, reads the files out of it as data
   (nothing in it is run) and diffs them with the folder; `--update` writes them over it instead, keeping `VENDOR.md`.
 
+## Compiled into every build: stb_truetype
+
+| Library | Folder | Upstream | Licence |
+|---|---|---|---|
+| stb_truetype 1.28 | `thirdparty/stb` | nothings/stb `21866938` | public domain (Unlicense) or MIT |
+
+One header, compiled into `src/Game/Renderer/MenuFont.cpp` alone: it rasterises the menus' vector font, the player's
+own `.ttf` or `.otf`. `VENDOR.md` has the commit and the files' sha256; they're byte for byte upstream's.
+
 ## Headers for the Windows exes' renderers
 
 The headers the Windows exes' OpenGL and Vulkan renderers compile against (`rwmbr.vcxproj` and the backends' projects, #4713), committed
