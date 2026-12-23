@@ -533,6 +533,7 @@ void psFatalErrorMessage(const RwChar *message)
     OutputDebugStringA("\n");
     if (window)
         ShowWindow(window, SW_MINIMIZE);
+    CrashReportEnd();
     if (!getenv("GTASA_PORT_NO_MESSAGE_BOX"))
         MessageBoxA(NULL, message, "GTA: San Andreas", MB_OK | MB_ICONERROR | MB_TASKMODAL | MB_TOPMOST | MB_SETFOREGROUND);
     ExitProcess(1);
@@ -718,6 +719,7 @@ static RwUInt32 PlayFlipFlags()
 
 void psCameraShowRaster(RwCamera *camera)
 {
+    CrashReportBeat();
     // the limit is kept by WaitForFrameLimit (#4932); the loading screens wait for the refresh as on PC, and play
     // presents as PlayFlipFlags says, never tearing
     if (CLoadingScreen::IsActive())
@@ -4428,6 +4430,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
 
         while (!RsGlobal.quit && !FrontEndMenuManager.m_WantsToRestartGame)
         {
+            CrashReportBeat();
             if (PeekMessageA(&message, NULL, 0, 0, PM_REMOVE | PM_NOYIELD))
             {
                 if (message.message == WM_QUIT)

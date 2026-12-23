@@ -245,6 +245,43 @@ static RwStream *UVAnimWrite(RwStream *stream, RwInt32 binaryLength, const void 
 static RpUVAnimMaterialExtension *_rpUVAnimCreateConsistantMatrices(RpUVAnimMaterialExtension *matExt);
 static RpUVAnim *CreateDummyAnim(const RwChar *name);
 
+/* Not the SDK's: whether RtAnim can play an animation from a file. It trusts the file's key frames: a length of 0, no
+   node, or a frame whose previous one isn't any node's current makes RtAnimInterpolatorAddAnimTime loop for ever, and
+   fewer than two frames a node are read past the end. The game's own files have none of these; a model of another
+   game's (mesh/) may. Below a millisecond a length is as good as 0: the loop that takes it off the time may not end */
+#define rpUVANIMSHORTESTDURATION 0.001f
+
+static RwBool UVAnimCanPlay(const RpUVAnim *anim)
+{
+    const RpUVAnimKeyFrame *frames = (const RpUVAnimKeyFrame *)anim->pFrames;
+    const RpUVAnimKeyFrame *current[RP_UVANIM_MAXSLOTS];
+    RwInt32 numNodes = 0;
+    RwInt32 i, node;
+
+    if (!anim->customData || !(anim->duration >= rpUVANIMSHORTESTDURATION))
+        return FALSE;
+
+    while (numNodes < anim->numFrames && frames[numNodes].prevFrame != frames)
+        numNodes++;
+
+    if (numNodes < 1 || numNodes > RP_UVANIM_MAXSLOTS || anim->numFrames / 2 < numNodes)
+        return FALSE;
+
+    for (node = 0; node < numNodes; node++)
+        current[node] = &frames[numNodes + node];
+
+    for (i = numNodes * 2; i < anim->numFrames; i++)
+    {
+        for (node = 0; node < numNodes && current[node] != frames[i].prevFrame; node++)
+            ;
+        if (node == numNodes)
+            return FALSE;
+        current[node] = &frames[i];
+    }
+
+    return TRUE;
+}
+
 static RwStream *_rwStreamReadSingleUVAnim(RwStream *stream, RpUVAnim **anim)
 {
     RwChar name[RP_UVANIM_MAXNAME];
@@ -259,7 +296,7 @@ static RwStream *_rwStreamReadSingleUVAnim(RwStream *stream, RpUVAnim **anim)
         if (dict)
         {
             *anim = (RpUVAnim *)RtDictFindNamedEntry(dict, name);
-            if (*anim)
+            if (*anim && UVAnimCanPlay(*anim))
                 RpUVAnimAddRef(*anim);
             else
                 *anim = CreateDummyAnim(name);

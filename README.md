@@ -109,8 +109,11 @@ were doing. The `.txt` has the exe, the exception and where it happened, each th
 `gta_sa.pdb` when it's next to the exe, else from `gta_sa.symbols.txt`) and the game's state; nothing personal (your
 profile folder is written `%USERPROFILE%`, and no save is read). The `.dmp` holds the threads' stacks and the list of
 loaded modules, for a debugger. The next start says where the report is, once, with a button that opens the folder.
-`set GTASA_PORT_CRASH_TEST=main` (or `worker`) before starting crashes the game on purpose once it plays, to check
-that a report is written.
+If the game hangs for 30 seconds, it writes `hang-<date>-<time>.txt` and `.dmp` there instead. If it ends with no
+report at all (an error only Windows sees, a graphics driver or the Task Manager ending it), the next start writes a
+`crash-<date>-<time>.txt` with the game's last state, from `running.txt`, and what Windows' event log says of it.
+`set GTASA_PORT_CRASH_TEST=main` (or `worker`, `abort`, `heap`, `hang`, `end`) before starting crashes, hangs or ends
+the game on purpose once it plays, to check that a report is written.
 
 `tools/playtest.py` plays a Windows build under wine with scripted keys, and
 `port/linux/tools/side-by-side.py` plays scenes and saves through the scene hook (`port/linux/tools/scene-hook.patch`)

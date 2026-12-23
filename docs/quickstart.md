@@ -119,8 +119,9 @@ The release notes list each fix. `data/script/README.txt` and `data/README-data-
 ### 4. Crashes and bugs
 
 - **When the game crashes**, it writes `crash-<date>-<time>.txt` in the user folder (on Windows also a
-  `crash-<date>-<time>.dmp`), and the next start says where. If the Linux build hangs, it writes a `hang-*.txt`
-  report there instead ([docs/linux-port.md](linux-port.md#if-the-game-hangs)). Open a
+  `crash-<date>-<time>.dmp`), and the next start says where. If the Linux or Windows build hangs, it writes a
+  `hang-*.txt` report there instead ([docs/linux-port.md](linux-port.md#if-the-game-hangs); on Windows after 30
+  seconds). A Windows game that ends without a report gets one from the next start. Open a
   [Crash report](https://github.com/Almamu/sa_modern/issues/new?template=crash_report.md) issue, attach the file(s)
   and say what you were doing. The reports have nothing personal in them. On Windows, keep `gta_sa.pdb` next
   to `gta_sa.exe` so that the report names the game's functions.

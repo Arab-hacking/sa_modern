@@ -50,6 +50,10 @@ RtAnimAnimation *RpUVAnimKeyFrameStreamRead(RwStream *stream, RtAnimAnimation *p
             return NULL;
 
         /* the stream holds each frame's previous frame as an index */
+        /* Not the SDK's: another game's exporter may write 0 for the first frame, which has none. It would follow itself,
+           and RtAnimAnimationGetNumNodes would count no node */
+        if (i == 0 && temp == 0)
+            temp = -1;
         pFrames[i].prevFrame = &pFrames[temp];
     }
 

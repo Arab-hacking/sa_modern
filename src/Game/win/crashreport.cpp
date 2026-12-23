@@ -15,10 +15,22 @@
 // DbgHelp is loaded at the start; without it the report has the exception and the game's state only. The user's
 // profile folder is written %USERPROFILE%. Then the filter returns what the one before it (or the OS) would, so a
 // debugger and Windows Error Reporting see the crash as before.
+//
+// What an unhandled exception's filter alone misses:
+// - a damaged heap: Windows ends the process without asking the filter. A vectored handler sees that exception first;
+// - a report that fails itself (it allocates and loads the PDB, in a process that may have a damaged heap): the
+//   exception's line and the minidump are written before any of that, and stay if the rest never comes;
+// - a filter replaced by a graphics driver's: set again every second;
+// - a hang: when the main thread gives no sign (CrashReportBeat) for HANG_SECONDS, the reporter writes
+//   hang-<date>-<time>.txt and .dmp, the same report without an exception, once a hang;
+// - an end nothing in the process can see (__fastfail, which a stack buffer overrun's check calls, a driver's
+//   ExitProcess, the Task Manager): running.txt has the game's state, a second old at most, and goes when the game ends
+//   as it should. When a start finds it, it writes a crash-<date>-<time>.txt with it and what Windows' event log says.
 #include <windows.h>
 #include <shellapi.h>
 #include <dbghelp.h>
 #include <tlhelp32.h>
+#include <winevt.h>
 
 #include <signal.h>
 #include <stdio.h>
@@ -38,6 +50,9 @@ namespace {
 const DWORD CRASH_INVALID_PARAMETER = 0xE0000100;
 const DWORD CRASH_PURE_CALL = 0xE0000101;
 const DWORD CRASH_ABORT = 0xE0000102;
+const DWORD CRASH_HEAP_CORRUPTION = 0xC0000374;  // ntstatus.h's STATUS_HEAP_CORRUPTION
+
+const unsigned HANG_SECONDS = 30;
 
 char userFolder[MAX_PATH];
 void (*describeGame)(char *text, unsigned size);
@@ -47,6 +62,14 @@ volatile LONG crashing;
 EXCEPTION_POINTERS *crashPointers;
 DWORD crashThreadId;
 LPTOP_LEVEL_EXCEPTION_FILTER previousFilter;
+
+// the main thread's signs of life, and what running.txt gets
+volatile LONG beats;
+DWORD lastDescribed;
+char gameState[768];
+char startStamp[64];
+bool sessionOff;  // another copy of the game has running.txt, or this one ended as it should
+CRITICAL_SECTION sessionLock;
 
 // ---- DbgHelp, loaded at the start (no LoadLibrary in a crashed process) ----
 
@@ -276,6 +299,7 @@ const char *ExceptionName(DWORD code)
     case CRASH_INVALID_PARAMETER: return "the CRT's invalid parameter handler (a CRT function given a bad argument)";
     case CRASH_PURE_CALL: return "the CRT's pure virtual call handler";
     case CRASH_ABORT: return "abort()";
+    case CRASH_HEAP_CORRUPTION: return "STATUS_HEAP_CORRUPTION (Windows found the heap damaged, maybe long after)";
     default: return "an exception";
     }
 }
@@ -300,6 +324,66 @@ void WriteFileText(const std::string &path, const std::string &text)
     CloseHandle(file);
 }
 
+// a report's file: Windows' line ends, for Notepad
+void WriteReportFile(const std::string &path, const std::string &text)
+{
+    std::string file;
+    for (size_t i = 0; i < text.size(); i++) {
+        if (text[i] == '\n')
+            file += '\r';
+        file += text[i];
+    }
+    WriteFileText(path, file);
+}
+
+// the exception's line by itself, before anything that allocates: the heap may be what's broken
+void WriteFirstLine(const char *path, const EXCEPTION_RECORD *record)
+{
+    static char text[1024];
+    static char modulePath[MAX_PATH];
+    HMODULE module = NULL;
+    const char *name = "no module";
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)record->ExceptionAddress, &module) &&
+        module && GetModuleFileNameA(module, modulePath, sizeof(modulePath))) {
+        const char *slash = strrchr(modulePath, '\\');
+        name = slash ? slash + 1 : modulePath;
+    }
+    _snprintf(text, sizeof(text) - 1,
+              "crash: GTA: San Andreas (sa_modern) crashed: %s (0x%08lx) at 0x%llx %s+0x%llx, thread %lu%s\r\n"
+              "crash: %s\r\n"
+              "crash: the rest of the report couldn't be written\r\n",
+              ExceptionName(record->ExceptionCode), (unsigned long)record->ExceptionCode,
+              (unsigned long long)(UINT_PTR)record->ExceptionAddress, name,
+              (unsigned long long)((UINT_PTR)record->ExceptionAddress - (UINT_PTR)module), crashThreadId,
+              crashThreadId == mainThreadId ? " (main)" : "", gameState[0] ? gameState : "no game state");
+    HANDLE file = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    DWORD written;
+    WriteFile(file, text, (DWORD)strlen(text), &written, NULL);
+    CloseHandle(file);
+}
+
+bool WriteMinidump(const char *path)
+{
+    if (!miniDumpWriteDump)
+        return false;
+    HANDLE file = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    MINIDUMP_EXCEPTION_INFORMATION exception;
+    exception.ThreadId = crashThreadId;
+    exception.ExceptionPointers = crashPointers;
+    exception.ClientPointers = FALSE;
+    bool dumped = miniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, MiniDumpNormal,
+                                    crashPointers ? &exception : NULL, NULL, NULL) != FALSE;
+    CloseHandle(file);
+    if (!dumped)
+        DeleteFileA(path);
+    return dumped;
+}
+
 // the game's state: a fault in it loses only the line (no C++ objects here: __try's function can't unwind them)
 void DescribeGameGuarded(char *text, unsigned size)
 {
@@ -312,12 +396,18 @@ void DescribeGameGuarded(char *text, unsigned size)
     }
 }
 
+// a crash's report, or (no crashPointers) a hang's
 void Report()
 {
-    EXCEPTION_RECORD *record = crashPointers->ExceptionRecord;
+    EXCEPTION_RECORD *record = crashPointers ? crashPointers->ExceptionRecord : NULL;
+    static char textPath[MAX_PATH + 64], dumpPath[MAX_PATH + 64];
     char base[64];
-    LocalStamp(base, sizeof(base), "\\crash-%04u%02u%02u-%02u%02u%02u");
-    std::string stem = std::string(userFolder) + base;
+    LocalStamp(base, sizeof(base), record ? "crash-%04u%02u%02u-%02u%02u%02u" : "hang-%04u%02u%02u-%02u%02u%02u");
+    _snprintf(textPath, sizeof(textPath) - 1, "%s\\%s.txt", userFolder, base);
+    _snprintf(dumpPath, sizeof(dumpPath) - 1, "%s\\%s.dmp", userFolder, base);
+    if (record)
+        WriteFirstLine(textPath, record);
+    bool dumped = WriteMinidump(dumpPath);
 
     // DbgHelp's symbols: the PDBs next to the exe (gta_sa.pdb), loaded as each frame asks
     if (symInitialize && !symbolsReady) {
@@ -328,15 +418,20 @@ void Report()
             symSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES | SYMOPT_FAIL_CRITICAL_ERRORS);
         symbolsReady = symInitialize(GetCurrentProcess(), folder.c_str(), TRUE) != FALSE;
     }
-    LoadSymbolsFile();
+    if (symbols.empty())
+        LoadSymbolsFile();
 
     std::string out;
     char stamp[64];
     LocalStamp(stamp, sizeof(stamp), "%04u-%02u-%02u %02u:%02u:%02u");
-    out += Format("crash: GTA: San Andreas (sa_modern) crashed: %s (0x%08lx) at %s (%s)\n",
-                  ExceptionName(record->ExceptionCode), (unsigned long)record->ExceptionCode,
-                  Describe((unsigned long long)(UINT_PTR)record->ExceptionAddress, true).c_str(), stamp);
-    if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2)
+    if (!record)
+        out += Format("hang: GTA: San Andreas (sa_modern): the main thread gave no sign for %u s (%s)\n", HANG_SECONDS,
+                      stamp);
+    else
+        out += Format("crash: GTA: San Andreas (sa_modern) crashed: %s (0x%08lx) at %s (%s)\n",
+                      ExceptionName(record->ExceptionCode), (unsigned long)record->ExceptionCode,
+                      Describe((unsigned long long)(UINT_PTR)record->ExceptionAddress, true).c_str(), stamp);
+    if (record && record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2)
         out += Format("crash: %s address 0x%llx\n",
                       record->ExceptionInformation[0] == 0   ? "reading the"
                       : record->ExceptionInformation[0] == 8 ? "executing at the"
@@ -368,22 +463,24 @@ void Report()
                   symbols.empty() ? "no symbols file" : "the symbols file", (unsigned)symbols.size());
 
     // the crashed thread, from its exception context
-    HANDLE crashed = OpenThread(THREAD_ALL_ACCESS, FALSE, crashThreadId);
-    out += Format("thread %lu%s%s crashed:\n", crashThreadId, crashed ? ThreadName(crashed).c_str() : "",
-                  crashThreadId == mainThreadId ? " (main)" : "");
-    Walk(out, crashed ? crashed : GetCurrentThread(), *crashPointers->ContextRecord);
-    if (crashed)
-        CloseHandle(crashed);
+    if (record) {
+        HANDLE crashed = OpenThread(THREAD_ALL_ACCESS, FALSE, crashThreadId);
+        out += Format("thread %lu%s%s crashed:\n", crashThreadId, crashed ? ThreadName(crashed).c_str() : "",
+                      crashThreadId == mainThreadId ? " (main)" : "");
+        Walk(out, crashed ? crashed : GetCurrentThread(), *crashPointers->ContextRecord);
+        if (crashed)
+            CloseHandle(crashed);
+    }
 
     // the others, from their context now: each is stopped only for its context, then walked (a thread that runs on
     // meanwhile may have a backtrace that's partly stale)
-    out += "the other threads:\n";
+    out += record ? "the other threads:\n" : "the threads:\n";
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
     if (snapshot != INVALID_HANDLE_VALUE) {
         THREADENTRY32 entry;
         entry.dwSize = sizeof(entry);
         for (BOOL more = Thread32First(snapshot, &entry); more; more = Thread32Next(snapshot, &entry)) {
-            if (entry.th32OwnerProcessID != GetCurrentProcessId() || entry.th32ThreadID == crashThreadId)
+            if (entry.th32OwnerProcessID != GetCurrentProcessId() || (record && entry.th32ThreadID == crashThreadId))
                 continue;
             if (entry.th32ThreadID == reporterId) {
                 out += Format("thread %lu (the crash reporter)\n", entry.th32ThreadID);
@@ -416,34 +513,10 @@ void Report()
         CloseHandle(snapshot);
     }
 
-    // the minidump
-    bool dumped = false;
-    if (miniDumpWriteDump) {
-        HANDLE file =
-            CreateFileA((stem + ".dmp").c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-        if (file != INVALID_HANDLE_VALUE) {
-            MINIDUMP_EXCEPTION_INFORMATION exception;
-            exception.ThreadId = crashThreadId;
-            exception.ExceptionPointers = crashPointers;
-            exception.ClientPointers = FALSE;
-            dumped = miniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, MiniDumpNormal, &exception,
-                                       NULL, NULL) != FALSE;
-            CloseHandle(file);
-            if (!dumped)
-                DeleteFileA((stem + ".dmp").c_str());
-        }
-    }
-    out += Format("crash: the minidump: %s\n", dumped ? (stem + ".dmp").c_str() : "none");
+    out += Format("crash: the minidump: %s\n", dumped ? dumpPath : "none");
     out += "crash: end of the report\n";
     std::string text = Private(out);
-    // the file's lines with Windows' line ends, for Notepad
-    std::string file;
-    for (size_t i = 0; i < text.size(); i++) {
-        if (text[i] == '\n')
-            file += '\r';
-        file += text[i];
-    }
-    WriteFileText(stem + ".txt", file);
+    WriteReportFile(textPath, text);
     OutputDebugStringA(text.c_str());
 }
 
@@ -456,10 +529,132 @@ void ReportGuarded()
     }
 }
 
+// ---- running.txt: the game's state while it runs, for the next start ----
+
+void SessionPath(char *path, unsigned size)
+{
+    _snprintf(path, size - 1, "%s\\running.txt", userFolder);
+    path[size - 1] = '\0';
+}
+
+void WriteSession()
+{
+    char path[MAX_PATH + 64], stamp[64], text[1280];
+    SessionPath(path, sizeof(path));
+    LocalStamp(stamp, sizeof(stamp), "%04u-%02u-%02u %02u:%02u:%02u");
+    _snprintf(text, sizeof(text) - 1, "%lu\nstarted %s, last sign of life %s\n%s\n", GetCurrentProcessId(),
+              startStamp, stamp, gameState);
+    text[sizeof(text) - 1] = '\0';
+    EnterCriticalSection(&sessionLock);
+    if (!sessionOff)
+        WriteFileText(path, text);
+    LeaveCriticalSection(&sessionLock);
+}
+
+// the last errors and hangs of this exe in Windows' event log, as its XML: the exception's code, module and offset
+std::string WindowsEvents()
+{
+    typedef EVT_HANDLE(WINAPI * EvtQueryFn)(EVT_HANDLE, LPCWSTR, LPCWSTR, DWORD);
+    typedef BOOL(WINAPI * EvtNextFn)(EVT_HANDLE, DWORD, EVT_HANDLE *, DWORD, DWORD, PDWORD);
+    typedef BOOL(WINAPI * EvtRenderFn)(EVT_HANDLE, EVT_HANDLE, DWORD, DWORD, PVOID, PDWORD, PDWORD);
+    typedef BOOL(WINAPI * EvtCloseFn)(EVT_HANDLE);
+    HMODULE library = LoadLibraryA("wevtapi.dll");
+    if (!library)
+        return "  (no wevtapi.dll)\n";
+    EvtQueryFn evtQuery = (EvtQueryFn)GetProcAddress(library, "EvtQuery");
+    EvtNextFn evtNext = (EvtNextFn)GetProcAddress(library, "EvtNext");
+    EvtRenderFn evtRender = (EvtRenderFn)GetProcAddress(library, "EvtRender");
+    EvtCloseFn evtClose = (EvtCloseFn)GetProcAddress(library, "EvtClose");
+    std::string out;
+    if (evtQuery && evtNext && evtRender && evtClose) {
+        // of the last day (in ms)
+        std::string query = "*[System[Provider[@Name='Application Error' or @Name='Application Hang'] and "
+                            "TimeCreated[timediff(@SystemTime) <= 86400000]]] and *[EventData[Data='" +
+                            BaseName(ExePath().c_str()) + "']]";
+        std::wstring wide(query.begin(), query.end());
+        EVT_HANDLE results =
+            evtQuery(NULL, L"Application", wide.c_str(), EvtQueryChannelPath | EvtQueryReverseDirection);
+        EVT_HANDLE event;
+        DWORD got;
+        for (int i = 0; results && i < 3 && evtNext(results, 1, &event, 1000, 0, &got) && got == 1; i++) {
+            std::vector<wchar_t> xml(16384);
+            DWORD used, properties;
+            if (evtRender(NULL, event, EvtRenderEventXml, (DWORD)(xml.size() * sizeof(wchar_t)), &xml[0], &used,
+                          &properties)) {
+                std::vector<char> narrow(xml.size() * 3);
+                if (WideCharToMultiByte(CP_UTF8, 0, &xml[0], -1, &narrow[0], (int)narrow.size(), NULL, NULL) > 0)
+                    out += std::string("  ") + &narrow[0] + "\n";
+            }
+            evtClose(event);
+        }
+        if (results)
+            evtClose(results);
+    }
+    FreeLibrary(library);
+    return out.empty() ? "  none\n" : out;
+}
+
+bool IsGameRunning(DWORD id)
+{
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+    if (!process)
+        return false;
+    char path[MAX_PATH];
+    DWORD size = sizeof(path), code = 0;
+    bool running = GetExitCodeProcess(process, &code) && code == STILL_ACTIVE &&
+                   QueryFullProcessImageNameA(process, 0, path, &size) &&
+                   _stricmp(BaseName(path).c_str(), BaseName(ExePath().c_str()).c_str()) == 0;
+    CloseHandle(process);
+    return running;
+}
+
+// a running.txt the last start left
+void ReportLastSession()
+{
+    char path[MAX_PATH + 64];
+    SessionPath(path, sizeof(path));
+    FILE *file = fopen(path, "r");
+    if (!file)
+        return;
+    char text[1280];
+    size_t length = fread(text, 1, sizeof(text) - 1, file);
+    fclose(file);
+    text[length] = '\0';
+    char *state = strchr(text, '\n');
+    DWORD id = strtoul(text, NULL, 10);
+    if (id != GetCurrentProcessId() && IsGameRunning(id)) {
+        sessionOff = true;
+        return;
+    }
+    char base[64];
+    LocalStamp(base, sizeof(base), "\\crash-%04u%02u%02u-%02u%02u%02u.txt");
+    std::string out = "crash: GTA: San Andreas (sa_modern): the last start ended with no report of its own: an error "
+                      "only Windows sees, a driver or the Task Manager ended it, or Windows closed\ncrash: ";
+    out += state ? state + 1 : "no game state\n";
+    out += "Windows' event log, the newest first:\n" + WindowsEvents() + "crash: end of the report\n";
+    WriteReportFile(std::string(userFolder) + base, Private(out));
+    DeleteFileA(path);
+}
+
 DWORD WINAPI ReporterMain(void *)
 {
-    WaitForSingleObject(requestEvent, INFINITE);
+    // a second's waits, not a clock's time: a sleeping computer isn't a hang
+    LONG seen = 0;
+    unsigned still = 0;
+    while (WaitForSingleObject(requestEvent, 1000) == WAIT_TIMEOUT) {
+        LONG now = beats;
+        if (now != seen) {
+            seen = now;
+            still = 0;
+            WriteSession();
+        } else if (now != 0 && ++still == HANG_SECONDS && !sessionOff && !IsDebuggerPresent())
+            ReportGuarded();
+    }
     ReportGuarded();
+    char path[MAX_PATH + 64];
+    SessionPath(path, sizeof(path));
+    if (!sessionOff)
+        DeleteFileA(path);
     SetEvent(doneEvent);
     // the crashed thread ends the game
     for (;;)
@@ -481,6 +676,14 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS *pointers)
         WaitForSingleObject(doneEvent, 30000);
     }
     return previousFilter ? previousFilter(pointers) : EXCEPTION_CONTINUE_SEARCH;
+}
+
+// Windows doesn't give a damaged heap's exception to the filter
+LONG CALLBACK HeapCorruptionHandler(EXCEPTION_POINTERS *pointers)
+{
+    if (pointers->ExceptionRecord->ExceptionCode == CRASH_HEAP_CORRUPTION)
+        CrashFilter(pointers);
+    return EXCEPTION_CONTINUE_SEARCH;
 }
 
 void __cdecl InvalidParameter(const wchar_t *, const wchar_t *, const wchar_t *, unsigned int, uintptr_t)
@@ -630,6 +833,10 @@ void CrashReportInstall(const char *folder, void (*describe)(char *text, unsigne
     }
     getThreadDescription =
         (GetThreadDescriptionFn)GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetThreadDescription");
+    InitializeCriticalSection(&sessionLock);
+    LocalStamp(startStamp, sizeof(startStamp), "%04u-%02u-%02u %02u:%02u:%02u");
+    ReportLastSession();
+    atexit(CrashReportEnd);
     requestEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
     doneEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
     HANDLE reporter = CreateThread(NULL, 256 * 1024, ReporterMain, NULL, 0, &reporterId);
@@ -639,9 +846,37 @@ void CrashReportInstall(const char *folder, void (*describe)(char *text, unsigne
     ULONG guarantee = 32 * 1024;
     SetThreadStackGuarantee(&guarantee);
     previousFilter = SetUnhandledExceptionFilter(CrashFilter);
+    AddVectoredExceptionHandler(1, HeapCorruptionHandler);
     _set_invalid_parameter_handler(InvalidParameter);
     _set_purecall_handler(PureCall);
     signal(SIGABRT, AbortSignal);
+}
+
+void CrashReportBeat()
+{
+    if (!requestEvent)
+        return;
+    DWORD now = GetTickCount();
+    if (beats == 0 || now - lastDescribed >= 1000) {
+        lastDescribed = now;
+        DescribeGameGuarded(gameState, sizeof(gameState));
+        // a graphics driver may have set its own
+        SetUnhandledExceptionFilter(CrashFilter);
+    }
+    InterlockedIncrement(&beats);
+}
+
+void CrashReportEnd()
+{
+    if (!requestEvent)
+        return;
+    char path[MAX_PATH + 64];
+    SessionPath(path, sizeof(path));
+    EnterCriticalSection(&sessionLock);
+    if (!sessionOff)
+        DeleteFileA(path);
+    sessionOff = true;
+    LeaveCriticalSection(&sessionLock);
 }
 
 void CrashReportTest(const char *which)
@@ -654,4 +889,10 @@ void CrashReportTest(const char *which)
             CloseHandle(thread);
     } else if (strcmp(which, "abort") == 0)
         abort();
+    else if (strcmp(which, "heap") == 0)
+        RaiseException(CRASH_HEAP_CORRUPTION, EXCEPTION_NONCONTINUABLE, 0, NULL);
+    else if (strcmp(which, "hang") == 0)
+        Sleep(INFINITE);
+    else if (strcmp(which, "end") == 0)
+        TerminateProcess(GetCurrentProcess(), 3);
 }

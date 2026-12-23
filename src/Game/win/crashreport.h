@@ -7,6 +7,13 @@
 // the reporter's thread while the crashed one waits, and a fault in it only loses that line
 void CrashReportInstall(const char *userFolder, void (*describe)(char *text, unsigned size));
 
+// The main thread's sign of life, each turn of the main loop and each frame shown. 30 s without one is a hang, and
+// writes hang-<date>-<time>.txt and .dmp; nothing is watched before the first
+void CrashReportBeat();
+
+// The game ends as it should, or says why itself: the next start has nothing to report. At exit() by itself
+void CrashReportEnd();
+
 // At the start, before any window: a crash report newer than the last one the player was told about (sa.ini's
 // CrashReportShown) is said once, with where it is and where to send it, in a message box with "Open folder"
 // (ShellExecute's open of the folder) and "OK". $GTASA_PORT_NO_MESSAGE_BOX or $GTASA_HEADLESS_FRAMES: no box, nothing
@@ -17,5 +24,6 @@ bool CrashReportNotice(const char *userFolder);
 int CrashReportsNewerThan(const char *folder, const char *shown, char *newest, unsigned size);
 
 // $GTASA_PORT_CRASH_TEST=main or worker: a null pointer written through on the main thread, or on a thread of its own
-// (named CrashTest), to check the report. Test only
+// (named CrashTest), to check the report; heap: a damaged heap's exception; hang: the main thread stops; end: the
+// process ends with no report, for the next start's. Test only
 void CrashReportTest(const char *which);
