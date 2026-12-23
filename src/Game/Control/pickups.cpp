@@ -1759,6 +1759,10 @@ void CPickup::GiveUsAPickUpObject(CObject **ppObject, Int32 ForcedObjectIndex)
     if (CCutsceneMgr::IsCutsceneLoaded())
         return;
 
+    // Not PC's, which crashed: -1, from a script's object name that no IDE has (UpdateObjectIndices), or an id of none
+    if (MI < 0 || MI >= NUM_MODEL_INFOS || CModelInfo::GetModelInfo(MI) == NULL)
+        return;
+
     if (CModelInfo::GetModelInfo(MI)->GetModelType() == MI_TYPE_WEAPON)
     {
         CWeaponInfo *pWeaponInfo = CWeaponInfo::GetWeaponInfo(

@@ -99,6 +99,11 @@ static const char *ModelTxdName(const char *pTxdName, const char *pSharedName)
         return pSharedName;
     return pTxdName;
 }
+// Not PC's: the index for the model of an IDE line. Real name unknown
+static int32 GetIndexForLine(int32 id, const char *pName, int32 type)
+{
+    return gbReadingCommonFile ? CModelInfo::GetCommonIndexFromLine(id, pName, type) : CModelInfo::GetIndexFromId(id);
+}
 #define COMMON_TXD_NAME "common_bpc"  // real name unknown
 #define COMMON_VEHICLE_TXD_NAME "common_bpc_vehicle"  // real name unknown: with vehicle.txd as its parent
 
@@ -536,7 +541,7 @@ int32 CFileLoader::LoadObject(const char *pLine)
         }
     }
 
-    modelIndex = CModelInfo::GetIndexFromId(modelIndex);
+    modelIndex = GetIndexForLine(modelIndex, name, MI_TYPE_ATOMIC);
     if (modelIndex == -1)
         return -1;
 
@@ -590,7 +595,7 @@ int32 CFileLoader::LoadTimeObject(const char *pLine)
         }
     }
 
-    modelIndex = CModelInfo::GetIndexFromId(modelIndex);
+    modelIndex = GetIndexForLine(modelIndex, name, MI_TYPE_TIME);
     if (modelIndex == -1)
         return -1;
 
@@ -605,7 +610,7 @@ int32 CFileLoader::LoadTimeObject(const char *pLine)
 
     SetAtomicModelInfoFlags(pModelInfo, flags);
 
-    CTimeInfo *pOtherTimeInfo = pTimeInfo->FindOtherTimeModel(name);
+    CTimeInfo *pOtherTimeInfo = pTimeInfo->FindOtherTimeModel(name, modelIndex);
     if (pOtherTimeInfo)
         pOtherTimeInfo->SetOtherTimeModel(modelIndex);
 
@@ -625,7 +630,7 @@ int32 CFileLoader::LoadWeaponObject(const char *pLine)
     if (sscanf(pLine, "%d %63s %63s %15s %d %f", &index, name, txdName, animFileName, &numLods, &lodDist) != 6)
         return -1;
 
-    index = CModelInfo::GetIndexFromId(index);
+    index = GetIndexForLine(index, name, MI_TYPE_WEAPON);
     if (index == -1)
         return -1;
 
@@ -650,7 +655,7 @@ int32 CFileLoader::LoadClumpObject(const char *pLine)
     if (sscanf(pLine, "%d %63s %63s", &id, name, txdname) != 3)
         return -1;
 
-    id = CModelInfo::GetIndexFromId(id);
+    id = GetIndexForLine(id, name, MI_TYPE_CLUMP);
     if (id == -1)
         return -1;
 
@@ -674,7 +679,7 @@ int32 CFileLoader::LoadAnimatedClumpObject(const char *pLine)
     if (sscanf(pLine, "%d %63s %63s %15s %f %d", &id, name, txdname, animFileName, &lodDistance, &flags) != 6)
         return -1;
 
-    id = CModelInfo::GetIndexFromId(id);
+    id = GetIndexForLine(id, name, MI_TYPE_CLUMP);
     if (id == -1)
         return -1;
 
@@ -1159,10 +1164,10 @@ bool CFileLoader::LoadCollisionFileFirstTime(uint8 *pBuffer, uint32 size, uint16
             pModel = CModelInfo::GetModelInfo(index);
 
         if (pModel == NULL || pModel->GetHashKey() != CKeyGen::GetUppercaseKey(colModelName))
-            // Fix: the lowest id of the name, where PC took the next after the last one found. LoadCollisionFile, when
-            // the file is loaded again, takes the first from the slot's lowest id on: with a name two models have (none
-            // of PC's own, but common.bpc's can have one of the game's) that was another model, whose bounds changed
-            // with its instances in the world's lists (see TakeOutInstancesThatCanChange)
+            // Fix: the same model that LoadCollisionFile finds when the file is loaded again, where PC took the next of
+            // the name after the last one found. With a name two models have (none of PC's own, but common.bpc's can
+            // have one of the game's) that was another model, whose bounds changed with its instances in the world's
+            // lists (see TakeOutInstancesThatCanChange)
             pModel = CModelInfo::GetModelInfoFromHashKey(CKeyGen::GetUppercaseKey(colModelName), &index);
 
         if (pModel)
@@ -1709,7 +1714,7 @@ int32 CFileLoader::LoadVehicleObject(const char *pLine)
                typeString, handlingString, gameName, animFileName, rating, &freq, &flags, &rules, &wheelId, &wheelScale,
                &wheelScaleRear, &wheelClass);
 
-    vehicleId = CModelInfo::GetIndexFromId(vehicleId);
+    vehicleId = GetIndexForLine(vehicleId, name, MI_TYPE_VEHICLE);
     if (vehicleId == -1)
         return -1;
 
@@ -1853,7 +1858,7 @@ int32 CFileLoader::LoadPedObject(const char *pLine)
     if (gbReadingCommonFile && num < 11)
         return -1;
 
-    id = CModelInfo::GetIndexFromId(id);
+    id = GetIndexForLine(id, name, MI_TYPE_PED);
     if (id == -1)
         return -1;
 
@@ -3186,7 +3191,8 @@ static bool IsCommonFileRead(const char *pPath)
 }
 
 // Not PC's: common.bpc (CFileMgr::OpenCommonFile) has a list of its own, as gta.dat's. LoadLevel reads its IDEs after
-// the game's, so that a model of the same id is common.bpc's, and its IPLs after the game's IPLs
+// the game's, so that a model both have is common.bpc's (CModelInfo::GetCommonIndexFromLine), and its IPLs after the
+// game's IPLs
 void CFileLoader::LoadCommonFiles(bool bIpls)
 {
     char *pLine;
@@ -3196,6 +3202,8 @@ void CFileLoader::LoadCommonFiles(bool bIpls)
     s_native fd = CFileMgr::OpenCommonFile("data/config.dat");
     if (fd == 0)
         return;
+    if (!bIpls)
+        CModelInfo::KeepGameModels();
 
     while ((pLine = LoadLine(fd)) != NULL)
     {

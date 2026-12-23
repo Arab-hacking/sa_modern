@@ -201,8 +201,9 @@ private:
     // :194, private): left out, as no libGTASA unit defines them and PC has no copy (a count payment, wid)
 public:
     static CEntity *LoadObjectInstance(const char *pLine);
-    // *pScale: the size of each axis, for common.bpc's (not PC's)
-    static CEntity *LoadObjectInstance(CFileObjectInstance *pObject, const char *pName, const CVector *pScale = NULL);
+    // not PC's: *pScale, the size of each axis, and bCommon, an instance of common.bpc's, whose id is its own model's
+    static CEntity *LoadObjectInstance(CFileObjectInstance *pObject, const char *pName, const CVector *pScale = NULL,
+                                       bool bCommon = false);
     static CEntity *LoadCommonObjectInstance(const char *pLine);  // real name unknown: a line of common.bpc's
     static void LoadZone(const char *pLine);
     static void LoadPickup(const char *pLine);

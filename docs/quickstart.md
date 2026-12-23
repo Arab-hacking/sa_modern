@@ -166,7 +166,9 @@ from it, and nothing else yet:
 - `data/handling.cfg`: over the game's. A name the game has gets the archive's numbers, a new one is added. Cranes' lines
   (`&`) are left out.
 - `data/vehicles.ide`, `data/peds.ide` and the `IDE` and `IPL` files under `data/maps/`, those that the archive's
-  `data/config.dat` lists, in its order. They're read after the game's, so an id both have is the archive's.
+  `data/config.dat` lists, in its order. They're read after the game's: a car or a ped with the id of one of the game's
+  replaces it. Any other model replaces the game's only if both the id and the name are the same. If only the id is,
+  both stay: the archive's map shows the archive's model, and the game's map, scripts and pickups keep the game's.
 - From an IPL file only `inst` (with a scale, if the line has one) and `occl`. The archive's LODs (`data/lods.info`)
   aren't read, so a building is seen only as far as its own draw distance.
 - Its peds have no voices: one with the id of a ped of the game's keeps that one's, another is silent.
@@ -175,9 +177,9 @@ Its models and textures come from `mesh/` and `textures/`, above. As `.cls` coll
 a map can be stood on**.
 
 **The game's own map** can be switched off: Display > Other > GTA SA Map, or `SAMap=0` in sa.ini's `[Game]`. It counts
-from the next start. With both maps on they stand in the same place, and the game's buildings with an id the archive has
-too show the archive's model. With the game's off, its roads' traffic and passers-by, trains, entrances, garages, stunt
-jumps and parked cars stop too; its zone names, radar picture, water and missions stay.
+from the next start. With both maps on they stand in the same place. With the game's off, its roads' traffic and
+passers-by, trains, entrances, garages, stunt jumps and parked cars stop too; its zone names, radar picture, water and
+missions stay.
 
 ## Build it yourself
 

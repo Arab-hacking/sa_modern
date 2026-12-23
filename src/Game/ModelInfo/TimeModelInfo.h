@@ -20,7 +20,8 @@ public:
     }
     int32 GetTimeOn() { return m_on; }
     int32 GetTimeOff() { return m_off; }
-    CTimeInfo *FindOtherTimeModel(const char *pName);
+    // index: the model's own, not PC's: one of common.bpc's isn't the other of one of the game's
+    CTimeInfo *FindOtherTimeModel(const char *pName, int32 index);
     void SetOtherTimeModel(int32 index) { m_otherModel = index; }
     int32 GetOtherTimeModel() { return m_otherModel; }
 };

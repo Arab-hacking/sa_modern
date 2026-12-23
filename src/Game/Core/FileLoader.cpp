@@ -490,8 +490,8 @@ bool CFileLoader::LoadCollisionFile(uint8 *pBuffer, uint32 size, uint16 level)
             pModel = CModelInfo::GetModelInfo(index);
 
         if (pModel == NULL || pModel->GetHashKey() != CKeyGen::GetUppercaseKey(colModelName))
-            pModel =
-                CModelInfo::GetModelInfo(colModelName, CColStore::GetFirstModel(level), CColStore::GetLastModel(level));
+            // PC looked from the slot's first model to its last, which is where LoadCollisionFileFirstTime's one is
+            pModel = CModelInfo::GetModelInfoFromHashKey(CKeyGen::GetUppercaseKey(colModelName), NULL);
 
         if (pModel)
         {
@@ -1076,7 +1076,7 @@ CEntity *CFileLoader::LoadCommonObjectInstance(const char *pLine)
 
     objectInstance.lodIndex = -1;
     const bool bScaled = num == 13 && (scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f);
-    return LoadObjectInstance(&objectInstance, name, bScaled ? &scale : NULL);
+    return LoadObjectInstance(&objectInstance, name, bScaled ? &scale : NULL, true);
 }
 
 void CFileLoader::LoadCarGenerator(CFileCarGenerator *pFileCarGen, int32 level)
@@ -1118,9 +1118,11 @@ static void LogInstanceLeftOut(const CFileObjectInstance *pObject, const char *p
 
 // NULL for an instance whose model no IDE has, or with no room left for it. PC returned NULL for the first alone, which
 // its callers didn't test, and crashed with a full pool
-CEntity *CFileLoader::LoadObjectInstance(CFileObjectInstance *pObject, const char *pName, const CVector *pScale)
+CEntity *CFileLoader::LoadObjectInstance(CFileObjectInstance *pObject, const char *pName, const CVector *pScale,
+                                         bool bCommon)
 {
-    pObject->instanceIndex = CModelInfo::GetIndexFromId(pObject->instanceIndex);
+    pObject->instanceIndex = bCommon ? CModelInfo::GetCommonIndexFromId(pObject->instanceIndex)
+                                     : CModelInfo::GetIndexFromId(pObject->instanceIndex);
     CBaseModelInfo *pModel = pObject->instanceIndex == -1 ? NULL : CModelInfo::GetModelInfo(pObject->instanceIndex);
 
     if (pModel == NULL)

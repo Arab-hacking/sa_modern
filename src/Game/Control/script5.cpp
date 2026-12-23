@@ -656,7 +656,10 @@ void CTheScripts::UpdateObjectIndices()
     for (ObjectLoop = 1; ObjectLoop < NumberOfUsedObjects; ObjectLoop++)
     {
         UsedObjectArray[ObjectLoop].Index = -1;
-        CModelInfo::GetModelInfo(UsedObjectArray[ObjectLoop].Name, &UsedObjectArray[ObjectLoop].Index);
+        // Not PC's: the message. The script's commands get -1 for the model
+        if (CModelInfo::GetModelInfo(UsedObjectArray[ObjectLoop].Name, &UsedObjectArray[ObjectLoop].Index) == NULL)
+            fprintf(stderr, "script: no IDE has its object %.*s\n", USED_OBJECT_NAME_LENGTH,
+                    UsedObjectArray[ObjectLoop].Name);
     }
 }
 

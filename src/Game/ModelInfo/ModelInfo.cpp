@@ -12,6 +12,7 @@
 #include "VehicleModelInfo.h"
 #include <map>
 #include <stdio.h>
+#include <vector>
 
 static CStore<CAtomicModelInfo, NUM_ATOMIC_MODEL_INFOS> ms_atomicModelStore;
 static CStore<CDamageAtomicModelInfo, NUM_DAMAGE_ATOMIC_MODEL_INFOS> ms_damageAtomicModelStore;
@@ -170,10 +171,30 @@ int32 CModelInfo::FindKey(uint32 key, int32 from)
 #define SKIPPED_MODEL_INDEX 0x30000  // real name unknown
 static_assert(NUM_MODEL_INFOS <= 0x40000 && MAX_DIRECT_MODEL_ID < SKIPPED_MODEL_INDEX, "SKIPPED_MODEL_INDEX's place");
 
+// one of the indices from MAX_DIRECT_MODEL_ID up, or -1 with none left. Real name unknown
+static int32 GetNewModelIndex()
+{
+    static int32 numGiven = 0;
+    static bool bSaidFull = false;
+
+    if (numGiven >= NUM_MODEL_INFOS - MAX_DIRECT_MODEL_ID - 1)
+    {
+        if (!bSaidFull)
+            fprintf(stderr, "models: more than %d with an id over %d or of another model, the rest are left out\n",
+                    NUM_MODEL_INFOS - MAX_DIRECT_MODEL_ID - 1, MAX_DIRECT_MODEL_ID - 1);
+        bSaidFull = true;
+        return -1;
+    }
+    int32 index = MAX_DIRECT_MODEL_ID + numGiven++;
+    // the index whose low 16 bits are 0 isn't given either, and the ones after it go one further
+    if (index >= SKIPPED_MODEL_INDEX)
+        index++;
+    return index;
+}
+
 int32 CModelInfo::GetIndexFromId(int32 id)
 {
     static std::map<int32, int32> LargeIds;
-    static bool bSaidFull = false;
 
     if (id < 0)
         return -1;
@@ -184,27 +205,71 @@ int32 CModelInfo::GetIndexFromId(int32 id)
     std::map<int32, int32>::iterator it = LargeIds.find(id);
     if (it != LargeIds.end())
         return it->second;
-    if (LargeIds.size() >= NUM_MODEL_INFOS - MAX_DIRECT_MODEL_ID - 1)
-    {
-        if (!bSaidFull)
-            fprintf(stderr, "models: more than %d model ids over %d, the rest are left out\n",
-                    NUM_MODEL_INFOS - MAX_DIRECT_MODEL_ID, MAX_DIRECT_MODEL_ID - 1);
-        bSaidFull = true;
-        return -1;
-    }
-    int32 index = MAX_DIRECT_MODEL_ID + (int32)LargeIds.size();
-    // the index whose low 16 bits are 0 isn't given either, and the ids after it go one further
-    if (index >= SKIPPED_MODEL_INDEX)
-        index++;
-    LargeIds[id] = index;
+    int32 index = GetNewModelIndex();
+    if (index != -1)
+        LargeIds[id] = index;
     return index;
+}
+
+// common.bpc's models beside the game's (ModelInfo.h). Empty without it. Real names unknown
+static std::vector<bool> IsGameModelIndex;
+static std::map<uint32, int32> GameModelsByKey;
+static std::map<int32, int32> CommonIds;  // the ids whose model has an index of its own
+
+void CModelInfo::KeepGameModels()
+{
+    IsGameModelIndex.assign(NUM_MODEL_INFOS, false);
+    GameModelsByKey.clear();
+    CommonIds.clear();
+    for (int32 i = NUM_MODEL_INFOS - 1; i >= 0; i--)  // the first of a name last, as it's the one that stays
+    {
+        if (ms_modelInfoPtrs[i] == NULL)
+            continue;
+        IsGameModelIndex[i] = true;
+        GameModelsByKey[ms_modelInfoPtrs[i]->GetHashKey()] = i;
+    }
+}
+
+bool CModelInfo::IsGameModel(int32 index)
+{
+    return !IsGameModelIndex.empty() && IsGameModelIndex[index];
+}
+
+int32 CModelInfo::GetCommonIndexFromLine(int32 id, const char *pName, int32 type)
+{
+    int32 index = GetCommonIndexFromId(id);
+    if (index == -1 || !IsGameModel(index))
+        return index;
+
+    // the code takes the type of these three from the id
+    const int32 gameType = ms_modelInfoPtrs[index]->GetModelType();
+    if (type == MI_TYPE_VEHICLE || type == MI_TYPE_PED || type == MI_TYPE_WEAPON || gameType == MI_TYPE_VEHICLE ||
+        gameType == MI_TYPE_PED || gameType == MI_TYPE_WEAPON)
+    {
+        if (gameType == type)
+            return index;
+    }
+    else if (ms_modelInfoPtrs[index]->GetHashKey() == CKeyGen::GetUppercaseKey(pName))
+        return index;
+
+    index = GetNewModelIndex();
+    if (index != -1)
+        CommonIds[id] = index;
+    return index;
+}
+
+int32 CModelInfo::GetCommonIndexFromId(int32 id)
+{
+    std::map<int32, int32>::iterator it = CommonIds.find(id);
+    return it != CommonIds.end() ? it->second : GetIndexFromId(id);
 }
 
 CBaseModelInfo *CModelInfo::GetModelInfo(const char *pName, int32 *pIndex)
 {
     uint32 hashKey = CKeyGen::GetUppercaseKey(pName);
 
-    int32 i = FindKey(hashKey, ms_lastPositionSearched);
+    std::map<uint32, int32>::iterator it = GameModelsByKey.find(hashKey);
+    int32 i = it != GameModelsByKey.end() ? it->second : FindKey(hashKey, ms_lastPositionSearched);
     if (i == -1)
         return NULL;
 
@@ -217,7 +282,8 @@ CBaseModelInfo *CModelInfo::GetModelInfo(const char *pName, int32 *pIndex)
 
 CBaseModelInfo *CModelInfo::GetModelInfoFromHashKey(uint32 key, int32 *pIndex)
 {
-    int32 i = FindKey(key, 0);
+    std::map<uint32, int32>::iterator it = GameModelsByKey.find(key);
+    int32 i = it != GameModelsByKey.end() ? it->second : FindKey(key, 0);
     if (i == -1)
         return NULL;
 

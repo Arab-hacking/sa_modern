@@ -84,6 +84,17 @@ public:
     // not PC's: a data file's model id as the model's index, or -1 for one that can't be used: negative, or a large one
     // with no index left for it
     static int32 GetIndexFromId(int32 id);
+    // not PC's, for common.bpc's models, whose ids many of the game's other models have. KeepGameModels, before its
+    // IDEs are read, takes down the game's models and their names: a name the game has is always its own model's from
+    // then on, for the scripts, the code (MatchAllModelStrings) and the game's own files. GetCommonIndexFromLine is
+    // the index for the model of an IDE line, of ModelInfoType `type`: a car, a ped or a weapon goes over the game's
+    // of its id, any other over one of the same name only. If the id is another model's of the game's, it gets an
+    // index of its own, which GetCommonIndexFromId gives for that id in an IPL. All of them give -1 as GetIndexFromId.
+    // Real names unknown
+    static void KeepGameModels();
+    static bool IsGameModel(int32 index);
+    static int32 GetCommonIndexFromLine(int32 id, const char *pName, int32 type);
+    static int32 GetCommonIndexFromId(int32 id);
     // not PC's: the model with the key at the first index from `from` up, or else the last one below it, or -1: what
     // PC's loops over every model found
     static int32 FindKey(uint32 key, int32 from);
