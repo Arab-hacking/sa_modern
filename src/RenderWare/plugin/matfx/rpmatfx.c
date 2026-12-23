@@ -1711,12 +1711,20 @@ const RpMaterial *RpMatFXMaterialGetDualBlendModes(const RpMaterial *material, R
 RpMaterial *RpMatFXMaterialSetUVTransformMatrices(RpMaterial *material, RwMatrix *baseTransform,
                                                   RwMatrix *dualTransform)
 {
-    MatFXUVAnimData *uvAnimData;
+    MatFXEffectUnion *effect;
 
-    uvAnimData = &MatFXGetData(material, rpMATFXEFFECTUVTRANSFORM)->uvAnim;
+    /* Not the SDK's, whose code writes through NULL here: a model of another game's exporter (mesh/) can have a UV
+       animation on a material without this effect (MatFXMaterialStreamRead's 7 to 10 among them) or without any MatFX
+       data, and RpMaterialUVAnimApplyUpdate calls this for each. Nothing would draw the matrices: they aren't kept */
+    if (*MATFXMATERIALGETDATA(material) == NULL)
+        return material;
 
-    uvAnimData->baseTransform = baseTransform;
-    uvAnimData->dualTransform = dualTransform;
+    effect = MatFXGetData(material, rpMATFXEFFECTUVTRANSFORM);
+    if (effect == NULL)
+        return material;
+
+    effect->uvAnim.baseTransform = baseTransform;
+    effect->uvAnim.dualTransform = dualTransform;
 
     return material;
 }
