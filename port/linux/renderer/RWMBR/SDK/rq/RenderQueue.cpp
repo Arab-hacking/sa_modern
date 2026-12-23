@@ -174,6 +174,34 @@ void RenderQueue::Flush()
         Reset();
 }
 
+// PC: a larger queue, for a command of `size` bytes. The flush before it left the queue empty, and the client-side
+// buffers no longer point into it (SetSafe), so nothing in the old one is needed. It stays at the new size
+void RenderQueue::Grow(unsigned int size)
+{
+    const size_t newSize = (size_t)(queueEnd - queueStart) + size;
+    char *newStart = (char *)malloc(newSize);
+    if (newStart == NULL)
+    {
+        fprintf(stderr, "rq: no memory for a queue of %u KB\n", (unsigned int)(newSize >> 10));
+        abort();
+    }
+
+    if (useMutex)
+        OS_MutexObtain(commandMutex);
+    char *oldStart = queueStart;
+    queueStart = newStart;
+    queueEnd = newStart + newSize;
+    mainWorkPointer = newStart;
+    // the queue's thread looks at these two without the mutex before it sleeps (GraphicsThreadHasWork). Whichever of
+    // them it sees changed, it finds no command there: Process looks again, with the mutex
+    __atomic_store_n(&mainPointer, newStart, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&renderPointer, newStart, __ATOMIC_SEQ_CST);
+    if (useMutex)
+        OS_MutexRelease(commandMutex);
+    free(oldStart);
+    fprintf(stderr, "rq: a command of %u KB, the queue has %u KB now\n", size >> 10, (unsigned int)(newSize >> 10));
+}
+
 void RenderQueue::Finish()
 {
     if (multiThread)

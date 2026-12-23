@@ -108,6 +108,7 @@ struct RenderQueue
     void Reset();
     void Flush();
     void Finish();
+    void Grow(unsigned int size);  // PC: see PrepareFor. Only after a flush, with nothing queued since
     void ApplyQueued()
     {
         if (useMutex)
@@ -153,6 +154,10 @@ struct RenderQueue
     {
         if (!HasFree(size))
             Flush();
+        // PC: Android's models all fit. A large one of a mod's doesn't in the whole queue (over 1 MB of vertices), and
+        // was written over what's after it
+        if (!HasFree(size))
+            Grow(size);
     }
     bool HasFree(unsigned int size) { return mainPointer + size + RQ_ALIGN_MASK <= queueEnd; }
     static void Initialize();

@@ -735,6 +735,19 @@ if(TARGET gtasa_renderer AND GL_BACKEND_FOUND)
   add_test(NAME skin_reinstance COMMAND skin_reinstance_test)
 endif()
 
+# The render queue with a command larger than all of it: RenderQueue.cpp and RQBuffer.cpp as they are, with a backend
+# that checks the bytes. Its semaphores are POSIX's unnamed ones, which macOS hasn't
+if(NOT APPLE)
+  add_executable(render_queue_test tests/render_queue.cpp
+                 ${CMAKE_CURRENT_SOURCE_DIR}/renderer/RWMBR/SDK/rq/RenderQueue.cpp
+                 ${CMAKE_CURRENT_SOURCE_DIR}/renderer/RWMBR/SDK/rq/RQBuffer.cpp)
+  set_property(SOURCE tests/render_queue.cpp PROPERTY COMPILE_OPTIONS "-std=gnu++11;-w")
+  target_link_libraries(render_queue_test PRIVATE gtasa_port_flags pthread)
+  target_include_directories(render_queue_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/renderer ${ROOT}/src/Game
+                             ${ROOT}/src/RenderWare)
+  add_test(NAME render_queue COMMAND render_queue_test)
+endif()
+
 # #5726: context replacement/failure and the desktop GL shader-source compatibility path, without a GPU.
 add_executable(gl_loader_test tests/gl_loader.cpp)
 target_link_libraries(gl_loader_test PRIVATE gtasa_glad)
