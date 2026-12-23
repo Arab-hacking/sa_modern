@@ -803,6 +803,16 @@ static void PutPcEnvTexture(CustomEnvMapPipeMaterialDiskData *pDiskData)
 static_assert(sizeof(CustomEnvMapPipeMaterialDiskData) == 24, "PC's layout");
 #endif
 
+// Fix: the chunk's length is the file's, and one longer than the data was read over the stack: the rest is skipped, and
+// what a shorter one doesn't have is 0
+static void ReadMaterialData(RwStream *stream, void *data, RwInt32 room, RwInt32 length)
+{
+    memset(data, 0, room);
+    RwStreamRead(stream, data, length < room ? length : room);
+    if (length > room)
+        RwStreamSkip(stream, length - room);
+}
+
 // Android's text, without its tempDiskData.pEnvTexture = NULL before the read on 32-bit (PC reads the file's stale
 // word there). With 64-bit pointers (#4659) the file's 24 bytes end before the pointer, at 24 as on arm64, so it is
 // Android's: NULL, or the rest of the stack
@@ -814,7 +824,7 @@ RwStream *CCustomCarEnvMapPipeline::pluginEnvMatStreamReadCB(RwStream *stream, R
 #if defined(__LP64__) || defined(_WIN64)
     tempDiskData.pEnvTexture = NULL;
 #endif
-    RwStreamRead(stream, &tempDiskData, binaryLength);
+    ReadMaterialData(stream, &tempDiskData, 24, binaryLength);  // PC's size (the pointer's after it in 64-bit)
 
     CustomEnvMapPipeMaterialData **ppData = (CustomEnvMapPipeMaterialData **)((uint8 *)object + offsetInObject);
 
@@ -1037,7 +1047,8 @@ RwStream *CCustomCarEnvMapPipeline::pluginSpecMatStreamReadCB(RwStream *pStream,
     CustomSpecMapPipeMaterialData *pExtData;
 
     CustomSpecMapPipeMaterialDiskData diskData;
-    RwStreamRead(pStream, &diskData, len);
+    ReadMaterialData(pStream, &diskData, sizeof(diskData), len);
+    diskData.cName[sizeof(diskData.cName) - 1] = '\0';
 
     if (diskData.fSpecularity != 0.0f)
     {

@@ -23,14 +23,18 @@
 // - a filter replaced by a graphics driver's: set again every second;
 // - a hang: when the main thread gives no sign (CrashReportBeat) for HANG_SECONDS, the reporter writes
 //   hang-<date>-<time>.txt and .dmp, the same report without an exception, once a hang;
-// - an end nothing in the process can see (__fastfail, which a stack buffer overrun's check calls, a driver's
-//   ExitProcess, the Task Manager): running.txt has the game's state, a second old at most, and goes when the game ends
-//   as it should. When a start finds it, it writes a crash-<date>-<time>.txt with it and what Windows' event log says.
+// - __fastfail, which the CRT ends the process with when a function's check finds its stack buffer overrun (/GS), and
+//   no handler sees: the CRT asks IsProcessorFeaturePresent for it first, and the exe's import of that is
+//   FastFailAsked, which reports before it answers, with the overrun function in the backtrace;
+// - an end nothing in the process can see (another module's __fastfail, a driver's ExitProcess, the Task Manager):
+//   running.txt has the game's state, a second old at most, and goes when the game ends as it should.
+//   When a start finds it, it writes a crash-<date>-<time>.txt with it and what Windows' event log says.
 #include <windows.h>
 #include <shellapi.h>
 #include <dbghelp.h>
 #include <tlhelp32.h>
 #include <winevt.h>
+#include <intrin.h>
 
 #include <signal.h>
 #include <stdio.h>
@@ -50,6 +54,7 @@ namespace {
 const DWORD CRASH_INVALID_PARAMETER = 0xE0000100;
 const DWORD CRASH_PURE_CALL = 0xE0000101;
 const DWORD CRASH_ABORT = 0xE0000102;
+const DWORD CRASH_FAST_FAIL = 0xC0000409;  // STATUS_STACK_BUFFER_OVERRUN, what Windows gives every __fastfail
 const DWORD CRASH_HEAP_CORRUPTION = 0xC0000374;  // ntstatus.h's STATUS_HEAP_CORRUPTION
 
 const unsigned HANG_SECONDS = 30;
@@ -299,6 +304,9 @@ const char *ExceptionName(DWORD code)
     case CRASH_INVALID_PARAMETER: return "the CRT's invalid parameter handler (a CRT function given a bad argument)";
     case CRASH_PURE_CALL: return "the CRT's pure virtual call handler";
     case CRASH_ABORT: return "abort()";
+    case CRASH_FAST_FAIL:
+        return "STATUS_STACK_BUFFER_OVERRUN (the function that called __report_gsfailure or __security_check_cookie "
+               "below wrote past a local array)";
     case CRASH_HEAP_CORRUPTION: return "STATUS_HEAP_CORRUPTION (Windows found the heap damaged, maybe long after)";
     default: return "an exception";
     }
@@ -661,13 +669,14 @@ DWORD WINAPI ReporterMain(void *)
         Sleep(INFINITE);
 }
 
-LONG WINAPI CrashFilter(EXCEPTION_POINTERS *pointers)
+// the crashed thread's wait for its report
+void WakeReporter(EXCEPTION_POINTERS *pointers)
 {
     if (InterlockedCompareExchange(&crashing, 1, 0) != 0) {
         // a second crash while the first is reported: it waits for the first's report, unless it's the reporter's
         if (GetCurrentThreadId() != reporterId)
             WaitForSingleObject(doneEvent, 30000);
-        return previousFilter ? previousFilter(pointers) : EXCEPTION_CONTINUE_SEARCH;
+        return;
     }
     crashPointers = pointers;
     crashThreadId = GetCurrentThreadId();
@@ -675,6 +684,11 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS *pointers)
         SetEvent(requestEvent);
         WaitForSingleObject(doneEvent, 30000);
     }
+}
+
+LONG WINAPI CrashFilter(EXCEPTION_POINTERS *pointers)
+{
+    WakeReporter(pointers);
     return previousFilter ? previousFilter(pointers) : EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -682,8 +696,66 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS *pointers)
 LONG CALLBACK HeapCorruptionHandler(EXCEPTION_POINTERS *pointers)
 {
     if (pointers->ExceptionRecord->ExceptionCode == CRASH_HEAP_CORRUPTION)
-        CrashFilter(pointers);
+        WakeReporter(pointers);
     return EXCEPTION_CONTINUE_SEARCH;
+}
+
+typedef BOOL(WINAPI *IsProcessorFeaturePresentFn)(DWORD);
+IsProcessorFeaturePresentFn isProcessorFeaturePresent;
+
+const DWORD FAST_FAIL_AVAILABLE = 23;  // winnt.h's PF_FASTFAIL_AVAILABLE
+
+// The exe's IsProcessorFeaturePresent. The CRT asks for __fastfail only to end the process with it
+__declspec(noinline) BOOL WINAPI FastFailAsked(DWORD feature)
+{
+    if (feature == FAST_FAIL_AVAILABLE) {
+        // static: the stack is what's broken
+        static CONTEXT context;
+        static EXCEPTION_RECORD record;
+        static EXCEPTION_POINTERS pointers = {&record, &context};
+        static volatile LONG asked;
+        if (InterlockedCompareExchange(&asked, 1, 0) == 0) {
+            RtlCaptureContext(&context);
+            record.ExceptionCode = CRASH_FAST_FAIL;
+            record.ExceptionFlags = EXCEPTION_NONCONTINUABLE;
+            record.ExceptionAddress = _ReturnAddress();
+            WakeReporter(&pointers);
+        }
+    }
+    return isProcessorFeaturePresent(feature);
+}
+
+// puts FastFailAsked in the exe's import table. Without it such an end is the next start's to report
+void WatchFastFail()
+{
+    __try {
+        BYTE *exe = (BYTE *)GetModuleHandleA(NULL);
+        IMAGE_NT_HEADERS *headers = (IMAGE_NT_HEADERS *)(exe + ((IMAGE_DOS_HEADER *)exe)->e_lfanew);
+        const IMAGE_DATA_DIRECTORY &imports = headers->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+        if (!imports.VirtualAddress)
+            return;
+        IMAGE_IMPORT_DESCRIPTOR *library = (IMAGE_IMPORT_DESCRIPTOR *)(exe + imports.VirtualAddress);
+        for (; library->Name; library++) {
+            if (!library->OriginalFirstThunk)
+                continue;
+            IMAGE_THUNK_DATA *name = (IMAGE_THUNK_DATA *)(exe + library->OriginalFirstThunk);
+            IMAGE_THUNK_DATA *address = (IMAGE_THUNK_DATA *)(exe + library->FirstThunk);
+            for (; name->u1.AddressOfData; name++, address++) {
+                if (IMAGE_SNAP_BY_ORDINAL(name->u1.Ordinal) ||
+                    strcmp((const char *)((IMAGE_IMPORT_BY_NAME *)(exe + name->u1.AddressOfData))->Name,
+                           "IsProcessorFeaturePresent") != 0)
+                    continue;
+                DWORD protection;
+                if (!VirtualProtect(address, sizeof(*address), PAGE_READWRITE, &protection))
+                    return;
+                isProcessorFeaturePresent = (IsProcessorFeaturePresentFn)address->u1.Function;
+                address->u1.Function = (ULONG_PTR)FastFailAsked;
+                VirtualProtect(address, sizeof(*address), protection, &protection);
+                return;
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
 }
 
 void __cdecl InvalidParameter(const wchar_t *, const wchar_t *, const wchar_t *, unsigned int, uintptr_t)
@@ -698,6 +770,15 @@ void __cdecl AbortSignal(int) { RaiseException(CRASH_ABORT, EXCEPTION_NONCONTINU
 int *volatile crashTestNull;
 
 __declspec(noinline) void CrashTestOnMainThread() { *crashTestNull = 1; }
+
+volatile unsigned crashTestLength = 64;
+
+__declspec(noinline) void CrashTestStack()
+{
+    char text[16];
+    for (unsigned i = 0; i < crashTestLength; i++)
+        ((volatile char *)text)[i] = (char)i;
+}
 
 __declspec(noinline) DWORD WINAPI CrashTestWorker(void *)
 {
@@ -847,6 +928,7 @@ void CrashReportInstall(const char *folder, void (*describe)(char *text, unsigne
     SetThreadStackGuarantee(&guarantee);
     previousFilter = SetUnhandledExceptionFilter(CrashFilter);
     AddVectoredExceptionHandler(1, HeapCorruptionHandler);
+    WatchFastFail();
     _set_invalid_parameter_handler(InvalidParameter);
     _set_purecall_handler(PureCall);
     signal(SIGABRT, AbortSignal);
@@ -891,6 +973,8 @@ void CrashReportTest(const char *which)
         abort();
     else if (strcmp(which, "heap") == 0)
         RaiseException(CRASH_HEAP_CORRUPTION, EXCEPTION_NONCONTINUABLE, 0, NULL);
+    else if (strcmp(which, "stack") == 0)
+        CrashTestStack();
     else if (strcmp(which, "hang") == 0)
         Sleep(INFINITE);
     else if (strcmp(which, "end") == 0)

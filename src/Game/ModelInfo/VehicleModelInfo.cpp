@@ -547,7 +547,16 @@ static int32 wheelIds[4] = {CAR_WHEEL_LF, CAR_WHEEL_LR, CAR_WHEEL_RF, CAR_WHEEL_
      *(*(pp))++ = sizeof(*(pValue)) == sizeof(u_native) ? *(u_native *)(pValue) : *(uint32 *)(pValue))
 #define MATERIAL_WORD u_native
 
-static u_native gStoredMaterials[768];
+// Fix: PC's 768 words had no test, and a car with more materials to change wrote past them. The materials that don't
+// fit keep their own colours
+#define MAX_MATERIAL_SAVES 6  // SetEditableMaterialsCB's most for one material
+static u_native gStoredMaterials[8 * 768];
+
+static bool HasRoomForMaterial(const MATERIAL_WORD *pData)
+{
+    // with the 0 that ends them
+    return pData + MAX_MATERIAL_SAVES * 3 < gStoredMaterials + sizeof(gStoredMaterials) / sizeof(gStoredMaterials[0]);
+}
 
 // Android's, which its FindEditableMaterialList keeps the most of; PC's doesn't, so nothing reads them, but the original
 // has their five dwords (b4e6a4-b4e6b8) in the zero-initialised run, between gDefaultFindCB and pMatFxIdentityFrame as
@@ -1565,6 +1574,9 @@ RpMaterial *CVehicleModelInfo::SetEditableMaterialsCB(RpMaterial *pMat, void *pD
     int32 index;
     uint32 matCol = *(uint32 *)RpMaterialGetColor(pMat) & VEHICLE_MATCOL_MASK;
 
+    if (!HasRoomForMaterial(*ppData))
+        return pMat;
+
     if (ms_pRemapTexture && RpMaterialGetTexture(pMat) && RpMaterialGetTexture(pMat)->name[0] == '#')
     {
         STORE_MATERIAL_VALUE(ppData, &pMat->texture);
@@ -1628,7 +1640,7 @@ RpMaterial *RemoveWindowAlphaCB(RpMaterial *pMat, void *pData)
 {
     MATERIAL_WORD **ppData = (MATERIAL_WORD **)pData;
 
-    if (RpMaterialGetColor(pMat)->alpha < 255)
+    if (RpMaterialGetColor(pMat)->alpha < 255 && HasRoomForMaterial(*ppData))
     {
         STORE_MATERIAL_VALUE(ppData, RpMaterialGetColor(pMat));
         *(uint32 *)RpMaterialGetColor(pMat) = 0;

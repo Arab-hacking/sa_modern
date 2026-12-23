@@ -424,14 +424,17 @@ RpAtomic *CVisibilityPlugins::RenderObjNormalAtomic(RpAtomic *pAtomic)
 // PC's: Android's fades with a shader's alpha modulation, and this lowers the materials' alpha around the render
 void CVisibilityPlugins::RenderAtomicWithAlpha(RpAtomic *pAtomic, int32 alpha)
 {
-    uint8 materialAlphas[152];
+    uint8 fewAlphas[152];
     RpGeometry *pGeometry = RpAtomicGetGeometry(pAtomic);
+    // Fix: PC had only the array, and a model with more materials wrote past its end, over the stack
+    const int32 numMaterials = RpGeometryGetNumMaterials(pGeometry);
+    uint8 *materialAlphas = numMaterials > (int32)sizeof(fewAlphas) ? new uint8[numMaterials] : fewAlphas;
     uint32 oldFlags = RpGeometryGetFlags(pGeometry);
     int32 i;
 
     RpGeometrySetFlags(pGeometry, oldFlags | rpGEOMETRYMODULATEMATERIALCOLOR);
 
-    for (i = 0; i < RpGeometryGetNumMaterials(pGeometry); i++)
+    for (i = 0; i < numMaterials; i++)
     {
         RwRGBA *pColor = (RwRGBA *)RpMaterialGetColor(RpGeometryGetMaterial(pGeometry, i));
         materialAlphas[i] = pColor->alpha;
@@ -443,6 +446,9 @@ void CVisibilityPlugins::RenderAtomicWithAlpha(RpAtomic *pAtomic, int32 alpha)
 
     while (i--)
         ((RwRGBA *)RpMaterialGetColor(RpGeometryGetMaterial(pGeometry, i)))->alpha = materialAlphas[i];
+
+    if (materialAlphas != fewAlphas)
+        delete[] materialAlphas;
 
     RpGeometrySetFlags(pGeometry, oldFlags);
 }

@@ -24,6 +24,6 @@ bool CrashReportNotice(const char *userFolder);
 int CrashReportsNewerThan(const char *folder, const char *shown, char *newest, unsigned size);
 
 // $GTASA_PORT_CRASH_TEST=main or worker: a null pointer written through on the main thread, or on a thread of its own
-// (named CrashTest), to check the report; heap: a damaged heap's exception; hang: the main thread stops; end: the
-// process ends with no report, for the next start's. Test only
+// (named CrashTest), to check the report; heap: a damaged heap's exception; stack: a local array overrun; hang: the
+// main thread stops; end: the process ends with no report, for the next start's. Test only
 void CrashReportTest(const char *which);
