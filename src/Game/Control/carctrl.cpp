@@ -1763,7 +1763,8 @@ int32 CCarCtrl::ChooseModel(int32 *CarRating)
         {
             while (true)
             {
-                Int32 R = CGeneral::GetRandomNumberInRange(0, MAX_CARS_IN_CAR_GROUP);
+                // PC drew from all of the group's 23 slots until it met a car: the cars come first in it
+                Int32 R = CGeneral::GetRandomNumberInRange(0, CPopulation::GetNumCarsInGroup(Gang + POPCYCLE_TYPEGROUPS));
                 if (!CPopulation::GetCarGroupCarIsEmpty(Gang + POPCYCLE_TYPEGROUPS, R))
                 {
                     MI = CPopulation::GetCarGroupCar(Gang + POPCYCLE_TYPEGROUPS, R);

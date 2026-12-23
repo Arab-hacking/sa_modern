@@ -220,6 +220,12 @@ static bool bLoadVehiclesWhenLoadingScene = true;
 #define STREAMING_BOATS_CHECK_PHASE (106 * STREAMING_FRAME_MS)  // real name unknown
 #define STREAMING_NEW_CAR_CHECK_PERIOD (64 * STREAMING_FRAME_MS)  // real name unknown
 
+static_assert(RESOURCE_ID_TXD == NUM_MODEL_INFOS, "a streaming id for each model");
+static_assert(RESOURCE_ID_COL - RESOURCE_ID_TXD == TXDSTORE_SIZE, "a streaming id for each TXD slot");
+static_assert(RESOURCE_ID_IPL - RESOURCE_ID_COL >= NUM_COL_SLOTS, "a streaming id for each collision slot");
+static_assert(RESOURCE_ID_DAT - RESOURCE_ID_IPL == IPLSTORE_SIZE, "a streaming id for each IPL slot");
+static_assert(RESOURCE_ID_RRR - RESOURCE_ID_IFP == NUM_ANIM_BLOCKS, "a streaming id for each animation file");
+
 // Load failures (#5711, #5712), not PC's. PC requested a file again whenever its conversion failed (a corrupt or
 // truncated entry), so it was read again on every sweep for as long as it was wanted (240 reads in 13 s in smeas2's
 // measurement on #5711), and it read any entry into the streaming buffer whatever its size (#5712: a heap overflow
@@ -617,7 +623,8 @@ int32 CStreaming::AddImageToList(const char *pImageName, bool bRegisterFiles)
     {
         if (ms_files[i].m_name[0] == '\0')
         {
-            strcpy(ms_files[i].m_name, pImageName);
+            strncpy(ms_files[i].m_name, pImageName, sizeof(ms_files[i].m_name) - 1);
+            ms_files[i].m_name[sizeof(ms_files[i].m_name) - 1] = '\0';
             ms_files[i].m_lsn = CdStreamOpen(pImageName, false);
             // Fix (#5713): an image that can't be opened is an error. PC kept the failure (Windows' invalid handle,
             // the port's image 0) as the image, so its files were read from another image or not at all, and a read
@@ -632,9 +639,9 @@ int32 CStreaming::AddImageToList(const char *pImageName, bool bRegisterFiles)
             return i;
         }
     }
-    // Fix (#5713): with all NUM_STREAMING_FILES (8) in use PC returned 0, so the image's files were read from gta3.img's
+    // Fix (#5713): with all NUM_STREAMING_FILES (8 on PC) in use PC returned 0, so the image's files were read from gta3.img's
     // offsets (smeas2's case on #5713: player.img's torso TXD from inside a gta3.img model, then a crash at a new game)
-    ImageFailed(pImageName, "can't be used: gta.dat lists too many images (the game takes 8 with its own)");
+    ImageFailed(pImageName, "can't be used: gta.dat lists too many images (the game takes 100 with its own)");
     return 0;
 }
 
@@ -2215,7 +2222,7 @@ void CStreaming::ChooseMemoryBudget()
 // vehicle models at once (the zone's car groups, the gangs', the car generators in range and what's in the world:
 // veh1's measurements on #5705), so PC's 22 let car generators' models go while they waited for them, two generators in
 // range could take each other's model every few frames, and parked cars and boats came and went. 100 (the default)
-// holds what is wanted, for about 22 MB of IMG data at most; all 212 vehicle models are 45 MB. stream.ini's vehicles
+// holds what is wanted, for about 22 MB of IMG data at most; all 212 vehicle models of 1.0 are 45 MB. stream.ini's vehicles
 // line no longer counts: sa.ini's setting is the limit, 22 (PC's) to NUM_VEHICLE_MODEL_INFOS (every model).
 // UserSettings.cpp's NamedKeys has the same numbers
 #define STREAMING_VEHICLE_MODELS_DEFAULT 100
@@ -2594,8 +2601,8 @@ void CStreaming::DeleteAllRwObjects()
 
     cameraPosn = TheCamera.GetPosition();
     // the camera's sector, written out: WORLD_TO_SECTOR's brackets (World.h) change 5 bytes of this function's code
-    posnSectorX = floor(cameraPosn.x / 50.0f + 60.0f);
-    posnSectorY = floor(cameraPosn.y / 50.0f + 60.0f);
+    posnSectorX = floor(cameraPosn.x / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2);
+    posnSectorY = floor(cameraPosn.y / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2);
 
     for (i = 0; i < NUM_SECTORS_X; i++)
     {
@@ -2773,9 +2780,10 @@ void CStreaming::RemoveAllUnusedModels()
 {
     bool bOnHardDrive = false;  // unused: libGTASA's DWARF (3881, const 0)
 
-    // PC tried 50 times; the vehicle limit can keep more than 50 in now (#5778)
-    for (int32 i = 0; i < MAX_LOADED_CAR_GROUP_MEMBERS; i++)
-        RemoveLoadedVehicle();
+    // PC tried 50 times; the vehicle limit can keep more than 50 in now (#5778). Each call goes through all the loaded
+    // ones, so it stops at the first that finds none to let go
+    for (int32 i = 0; i < MAX_LOADED_CAR_GROUP_MEMBERS && RemoveLoadedVehicle(); i++)
+        ;
 
     for (int32 i = 1000; i < RESOURCE_ID_TXD; i++)
     {
@@ -3325,8 +3333,8 @@ bool CStreaming::RemoveUnusedTxds(int32 memory)
 // the same one when the model stops waiting
 static uint16 TxdPendingUsers[TXDSTORE_SIZE];
 static uint16 AnimPendingUsers[NUM_ANIM_BLOCKS];
-static int16 PendingModelTxd[NUM_RESOURCE_IDS];
-static int16 PendingModelAnims[NUM_RESOURCE_IDS];
+static int32 PendingModelTxd[NUM_RESOURCE_IDS];
+static int32 PendingModelAnims[NUM_RESOURCE_IDS];
 
 void CStreaming::CountPendingModel(int32 index, bool bPending)
 {
@@ -3349,8 +3357,8 @@ void CStreaming::CountPendingModel(int32 index, bool bPending)
             txd = -1;
         if (anims < 0 || anims >= NUM_ANIM_BLOCKS)
             anims = -1;
-        PendingModelTxd[index] = (int16)txd;
-        PendingModelAnims[index] = (int16)anims;
+        PendingModelTxd[index] = txd;
+        PendingModelAnims[index] = anims;
         if (txd != -1)
             TxdPendingUsers[txd]++;
         if (anims != -1)

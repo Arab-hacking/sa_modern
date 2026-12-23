@@ -31,7 +31,7 @@ public:
 
 typedef class CPool<CStuntJump, CStuntJump> CStuntJumpPool;
 
-#define NUM_STUNT_JUMPS (256)
+#define NUM_STUNT_JUMPS (1000)  // 256 on PC
 
 // CStuntJumpManager::Update's tuning: the speed a jump needs (in units a second, the move speed times Timer.h's
 // TIMER_STEPS_PER_SECOND), its slow motion, its timings (ms) and the reward for

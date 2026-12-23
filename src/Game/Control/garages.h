@@ -31,7 +31,7 @@ class CVehicle;
 // FindSafeHouseIndexForGarageType) of 4 stored cars, of which an impound uses 3 and the first hideout 2, the 4
 // collected car types, a garage's name (7 characters and the terminator) and the message's text key. Real names
 // unknown: Android has the literals
-#define MAX_NUM_GARAGES 50  // real name unknown
+#define MAX_NUM_GARAGES 200  // real name unknown; 50 on PC
 #define NUM_SAFEHOUSES 20  // real name unknown
 #define MAX_STORED_CARS_IN_SAFEHOUSE 4  // real name unknown
 #define MAX_STORED_CARS_IN_IMPOUND 3  // real name unknown
@@ -130,6 +130,9 @@ class CVehicle;
 #define GARAGE_MESSAGE_Y 155.0f  // real name unknown
 #define GARAGE_MESSAGE_REPEAT_AGE 500  // real name unknown
 
+// CStoredCar::Bits: the model's bits 16 on, over the STOREDCAR_* flags. Real name unknown: not PC's
+#define STOREDCAR_MODEL_SHIFT 12
+
 // 0x40 bytes
 class CStoredCar
 {
@@ -139,7 +142,7 @@ public:
     float CoorZ;
     UInt32 FlagsLocal;
     UInt16 Bits;
-    UInt16 ModelIndex;
+    UInt16 ModelIndex;  // 0 for no car. The save has the class as it is, so what a UInt16 doesn't hold is in Bits
     int16 CarMods[15];  // #4452: Vehicle.h's NUM_VEHICLE_UPGRADES, which this header doesn't include
     UInt8 Colour1;
     UInt8 Colour2;
@@ -154,6 +157,7 @@ public:
     Int8 iFrontX;
     Int8 iFrontY;
     Int8 iFrontZ;
+    Int32 GetModel() { return ModelIndex | (Bits >> STOREDCAR_MODEL_SHIFT) << 16; }  // not PC's
     void StoreCar(CVehicle *pCar);
     CVehicle *RestoreCar();
 };

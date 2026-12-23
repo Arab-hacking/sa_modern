@@ -12,7 +12,7 @@
 #define NUM_PATH_MAP_AREAS (NUM_PATH_MAP_AREA_X * NUM_PATH_MAP_AREA_Y)
 #define NUM_PATH_INTERIOR_AREAS 8
 #define PATH_MAP_AREA_SIZE 750.0f
-#define PATH_MAP_HALF_WIDTH 3000.0f  // Android's name; same as WORLD_HALF_SIZE (World.h)
+#define PATH_MAP_HALF_WIDTH 3000.0f  // Android's name; same as MAP_HALF_SIZE (World.h)
 
 // DoPathSearch's hash table of open nodes, by distance to the target modulo its size
 #define PF_HASH_TABLE_SIZE 512

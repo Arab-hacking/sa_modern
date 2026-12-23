@@ -5,7 +5,9 @@
 #include "../../Core/dma.h"
 
 // names ours, not the original's (unconfirmed)
-#define MAX_CDIMAGES 32  // image files open at once
+// PC has 32. A position has the image in its top 8 bits, and it's signed in places, so 127 is the most
+#define MAX_CDIMAGES 127  // image files open at once
+#define CDIMAGE_NAME_LENGTH 128  // real name unknown: an image's path; PC 64
 #define CDSTREAM_SECTOR_SIZE 2048  // the unit of a stream position and size
 // a stream position holds the image in its top 8 bits and the sector in the rest
 #define CDSTREAM_IMAGE_SHIFT 24
@@ -20,7 +22,7 @@
 // which must be open), whose sectors the readers get from gMeshArchives.ReadSectors
 #define MESH_IMAGE_NAME "MESH"
 
-extern char gCdImageNames[MAX_CDIMAGES][64];  // #4452: an image name's 64 bytes, as Android has them
+extern char gCdImageNames[MAX_CDIMAGES][CDIMAGE_NAME_LENGTH];
 
 // PC only: the first image's size
 int32 GetGTA3ImgSize();

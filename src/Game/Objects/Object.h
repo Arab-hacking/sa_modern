@@ -158,7 +158,7 @@ public:
     Int8 m_Garage;  // 0x147
     int8 LastDamagedWeaponType;  // 0x148
     uint8 m_storedCollisionLighting;  // 0x149
-    int16 m_nParentModelIndex;  // 0x14a
+    int32 m_nParentModelIndex;  // 0x14a
     uint8 m_colour1;  // 0x14c
     uint8 m_colour2;  // 0x14d
     uint8 m_colour3;  // 0x14e
@@ -170,7 +170,7 @@ public:
     CObjectInfo *m_pObjectInfo;  // 0x160
     CFire *m_pFire;  // 0x164
     Int16 StreamedScriptBrainToLoad;  // 0x168
-    int16 m_remapTxdIndex;  // 0x16a: a name in Android's, an index here (SetRemapTexture)
+    int32 m_remapTxdIndex;  // 0x16a: a name in Android's, an index here (SetRemapTexture)
 private:
     RwTexture *m_pRemapTexture;  // 0x16c
     CDummyObject *m_pRelatedDummy;  // 0x170

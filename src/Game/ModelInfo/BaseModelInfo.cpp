@@ -136,7 +136,7 @@ C2dEffect *CBaseModelInfo::Get2dEffect(int32 i)
     if (i >= num2dEffects)
         return RpGeometryGet2dEffect(pGeom, i - num2dEffects);
 
-    C2dEffect *pEff = &CModelInfo::Get2dEffectStore().FirstElement()[m_n2dEffects + i];
+    C2dEffect *pEff = &CModelInfo::Get2dEffectStore()[m_n2dEffects + i];
     return pEff;
 }
 
@@ -144,7 +144,8 @@ void CBaseModelInfo::Add2dEffect(C2dEffect *pEffect)
 {
     if (m_n2dEffects < 0)
     {
-        m_n2dEffects = pEffect - CModelInfo::Get2dEffectStore().FirstElement();
+        // the store's last item: LoadExtraObjectInstance's caller has just taken it. PC subtracted the store's start
+        m_n2dEffects = CModelInfo::Get2dEffectStore().GetItemsUsed() - 1;
         m_num2dEffects = 1;
     }
     else

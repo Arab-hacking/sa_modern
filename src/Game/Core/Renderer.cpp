@@ -68,7 +68,7 @@ struct EntityInfo
 // A LOD sector's lower edge in world units. The original's line table has its int subtraction, conversion and multiply
 // at one column, a macro's, with the `+ 100.0f` after it at a column of its own. Name ours, not the original's
 // (unconfirmed).
-#define LOD_SECTOR_TO_WORLD(n) (((n) - 15) * 200.0f)
+#define LOD_SECTOR_TO_WORLD(n) (((n) - NUM_LOD_SECTORS_X / 2) * WORLD_LOD_SECTOR_SIZE)
 // WORLD_TO_SECTOR and WORLD_TO_LOD_SECTOR, the frustum triangles' conversions, are in World.h.
 // The frustum scans' points (Android has the literals): 0 is the camera, 1 to 4 the far plane's corners (top left, top
 // right, bottom right, bottom left), 5, 6, 9 and 10 the same corners at SECTOR_SCAN_DIST, and 7, 8, 11 and 12 those
@@ -1578,8 +1578,8 @@ void CRenderer::ScanSectorList(Int32 BlockX, Int32 BlockY)
     bool bPrioritySector = false;
 
     // WORLD_TO_SECTOR backwards, and half a sector on: the sector's centre
-    float sectorCentreX = (BlockX - 60) * 50.0f + 25.0f;
-    float sectorCentreY = (BlockY - 60) * 50.0f + 25.0f;
+    float sectorCentreX = (BlockX - NUM_SECTORS_X / 2) * WORLD_SECTOR_SIZE + 25.0f;
+    float sectorCentreY = (BlockY - NUM_SECTORS_Y / 2) * WORLD_SECTOR_SIZE + 25.0f;
     float diffX = sectorCentreX - ms_vecCameraPosition.x;
     float diffY = sectorCentreY - ms_vecCameraPosition.y;
     float distSqr = diffX * diffX + diffY * diffY;

@@ -34,7 +34,7 @@
 
 // the water block a world coordinate is in, from -3000 in blocks of 500 (placeholder name). Its parentheses are what
 // ScanThroughBlocks needs (#1679), and every other block lookup here matches with it too
-#define WATER_BLOCK_COORD(a) (((a) / WATER_BLOCK_SIZE_F) + 6.0f)
+#define WATER_BLOCK_COORD(a) (((a) / WATER_BLOCK_SIZE_F) + CWaterLevel::ms_fHalfNumBlocks)
 
 extern "C"
 {
@@ -176,8 +176,11 @@ Int32 CWaterLevel::m_nNumOfWaterQuads;
 Int32 CWaterLevel::m_nNumOfWaterTriangles;
 CWaterTriangle CWaterLevel::m_aTriangles[NUM_WATER_TRIANGLES];
 CWaterQuad CWaterLevel::m_aQuads[NUM_WATER_QUADS];
-UInt16 CWaterLevel::m_QuadsAndTrianglesInEachBlock[NUM_WATER_BLOCKS_X][NUM_WATER_BLOCKS_Y];
-UInt16 CWaterLevel::m_QuadsAndTrianglesList[WATER_QUADSTRIS_LIST_SIZE];
+UInt32 CWaterLevel::m_QuadsAndTrianglesInEachBlock[NUM_WATER_BLOCKS_X][NUM_WATER_BLOCKS_Y];
+Int32 CWaterLevel::ms_nNumBlocks = PC_WATER_BLOCKS;
+float CWaterLevel::ms_fHalfNumBlocks = PC_WATER_BLOCKS * 0.5f;
+float CWaterLevel::ms_fMapHalfSize = MAP_HALF_SIZE;
+UInt32 CWaterLevel::m_QuadsAndTrianglesList[WATER_QUADSTRIS_LIST_SIZE];
 Int32 CWaterLevel::m_ElementsOnQuadsAndTrianglesList;
 Int32 CWaterLevel::m_NumBlocksOutsideWorldToBeRendered;
 Int16 CWaterLevel::m_BlocksToBeRenderedOutsideWorldX[MAX_WATER_BLOCKS_OUTSIDE_WORLD];
@@ -224,6 +227,50 @@ extern "C"
 // the depth tests and the wakes' fades and slices (#4452). What's left of the floats is one-off tuning: the wakes'
 // widths, alphas and heights, the triangle's centre and bounding radius, and the far-off sentinel distances.
 
+// Not PC's: sets the size of the water's map from water.dat's places: PC's 3000 units each way from 0, or more when the
+// file has places past that (PC moved those to its edge). Outside it is the sea, at 0, as on PC
+void CWaterLevel::SetMapSize(s_native FileID)
+{
+    float Furthest = MAP_HALF_SIZE;
+    char *pLine;
+
+    while ((pLine = CFileLoader::LoadLine(FileID)))
+    {
+        if (*pLine == ';' || *pLine == '\0' || *pLine == '*' || *pLine == 'p')
+            continue;
+
+        // each corner is x, y and 5 more numbers
+        float Value;
+        Int32 Field = 0, Length;
+        while (Field < WATER_QUAD_VERTICES * 7 && sscanf(pLine, "%f%n", &Value, &Length) == 1)
+        {
+            if (Field % 7 < 2 && ABS(Value) > Furthest)
+                Furthest = ABS(Value);
+            Field++;
+            pLine += Length;
+        }
+    }
+
+    ms_nNumBlocks = 2 * (Int32)CMaths::Ceil(MIN(Furthest, WORLD_HALF_SIZE) / WATER_BLOCK_SIZE_F);
+    if (ms_nNumBlocks > NUM_WATER_BLOCKS_X)
+        ms_nNumBlocks = NUM_WATER_BLOCKS_X;
+    ms_fHalfNumBlocks = ms_nNumBlocks * 0.5f;
+    ms_fMapHalfSize = ms_fHalfNumBlocks * WATER_BLOCK_SIZE_F;
+}
+
+// Not PC's, whose arrays had no test: says once that water.dat has more than fits
+static bool IsWaterFull(Int32 Num, Int32 Max, const char *pWhat)
+{
+    static bool bSaid = false;
+
+    if (Num < Max)
+        return false;
+    if (!bSaid)
+        fprintf(stderr, "water.dat: more than %d %s, the rest is left out\n", Max, pWhat);
+    bSaid = true;
+    return true;
+}
+
 // unlike Android's, PC's retries opening the file until it succeeds, and keeps each texture's raster
 void CWaterLevel::WaterLevelInitialise()
 {
@@ -259,6 +306,9 @@ void CWaterLevel::WaterLevelInitialise()
     {
         FileID = CFileMgr::OpenFile(FileName, "rb");
     } while (FileID < 0);
+
+    SetMapSize(FileID);
+    CFileMgr::Seek(FileID, 0, SEEK_SET);
 
     m_nNumOfWaterTriangles = 0;
     m_nNumOfWaterQuads = 0;
@@ -391,13 +441,13 @@ void CWaterLevel::FillQuadsAndTrianglesList()
 {
     float CoorsXMin, CoorsXMax, CoorsYMin, CoorsYMax;
 
-    for (Int32 BlockX = 0; BlockX < NUM_WATER_BLOCKS_X; BlockX++)
+    for (Int32 BlockX = 0; BlockX < ms_nNumBlocks; BlockX++)
     {
-        for (Int32 BlockY = 0; BlockY < NUM_WATER_BLOCKS_Y; BlockY++)
+        for (Int32 BlockY = 0; BlockY < ms_nNumBlocks; BlockY++)
         {
-            CoorsXMin = BlockX * WATER_BLOCK_SIZE + -WORLD_HALF_SIZE;
+            CoorsXMin = BlockX * WATER_BLOCK_SIZE + -ms_fMapHalfSize;
             CoorsXMax = CoorsXMin + WATER_BLOCK_SIZE_F;
-            CoorsYMin = BlockY * WATER_BLOCK_SIZE + -WORLD_HALF_SIZE;
+            CoorsYMin = BlockY * WATER_BLOCK_SIZE + -ms_fMapHalfSize;
             CoorsYMax = CoorsYMin + WATER_BLOCK_SIZE_F;
 
             for (Int32 Quad = 0; Quad < m_nNumOfWaterQuads; Quad++)
@@ -433,6 +483,8 @@ void CWaterLevel::FillQuadsAndTrianglesList()
 
 void CWaterLevel::AddToQuadsAndTrianglesList(Int32 BlockX, Int32 BlockY, Int32 Element, UInt32 Type)
 {
+    if (IsWaterFull(m_ElementsOnQuadsAndTrianglesList + 2, WATER_QUADSTRIS_LIST_SIZE, "quads and triangles in its blocks"))
+        return;
     if ((m_QuadsAndTrianglesInEachBlock[BlockX][BlockY] >> QUADSTRIS_TYPE_SHIFT) == QUADSTRIS_EMPTY)
     {
         m_QuadsAndTrianglesInEachBlock[BlockX][BlockY] = Element | (Type << QUADSTRIS_TYPE_SHIFT);
@@ -459,7 +511,7 @@ void CWaterLevel::AddToQuadsAndTrianglesList(Int32 BlockX, Int32 BlockY, Int32 E
 // libGTASA can't tell them apart, and cl 13 needs ours (Android's order is 4 bytes off from +6a) (fmv, #3403)
 void CWaterLevel::MarkQuadsAndPolysToBeRendered(Int32 BlockX, Int32 BlockY, bool bInInterior)
 {
-    UInt16 Value = m_QuadsAndTrianglesInEachBlock[BlockX][BlockY];
+    UInt32 Value = m_QuadsAndTrianglesInEachBlock[BlockX][BlockY];
     Int32 Index;
     bool bWaterInInterior;
 
@@ -563,6 +615,9 @@ void CWaterLevel::Shutdown()
 void CWaterLevel::AddWaterLevelTriangle(Int32 X1, Int32 Y1, CRenPar P1, Int32 X2, Int32 Y2, CRenPar P2, Int32 X3,
                                         Int32 Y3, CRenPar P3, UInt32 Flags)
 {
+    if (IsWaterFull(m_nNumOfWaterTriangles, NUM_WATER_TRIANGLES, "triangles") ||
+        IsWaterFull(m_nNumOfWaterVertices + WATER_TRI_VERTICES - 1, NUM_WATER_VERTICES, "vertices"))
+        return;
     if (X1 == X2 && X1 == X3)
         return;
     if (Y1 == Y2 && Y1 == Y3)
@@ -646,6 +701,9 @@ void CWaterLevel::AddWaterLevelTriangle(Int32 X1, Int32 Y1, CRenPar P1, Int32 X2
 void CWaterLevel::AddWaterLevelQuad(Int32 X1, Int32 Y1, CRenPar P1, Int32 X2, Int32 Y2, CRenPar P2, Int32 X3, Int32 Y3,
                                     CRenPar P3, Int32 X4, Int32 Y4, CRenPar P4, UInt32 Flags)
 {
+    if (IsWaterFull(m_nNumOfWaterQuads, NUM_WATER_QUADS, "quads") ||
+        IsWaterFull(m_nNumOfWaterVertices + WATER_QUAD_VERTICES - 1, NUM_WATER_VERTICES, "vertices"))
+        return;
     if (X1 == X2 && X1 == X3 && X1 == X4)
         return;
     if (Y1 == Y2 && Y1 == Y3 && Y1 == Y4)
@@ -657,7 +715,8 @@ void CWaterLevel::AddWaterLevelQuad(Int32 X1, Int32 Y1, CRenPar P1, Int32 X2, In
     Vtces[2] = AddWaterLevelVertex(X3, Y3, P3);
     Vtces[3] = AddWaterLevelVertex(X4, Y4, P4);
 
-    Int32 Indices[4], OfMin = 0, OfMax = 0;
+    // 6: a quad that's not a rectangle can have more than 2 corners past the lowest y, and PC wrote past the array
+    Int32 Indices[6], OfMin = 0, OfMax = 0;
 
 #define VY(n) m_aVertices[Vtces[n]].m_Y
     Int16 MinY = (VY(0) < VY(1) ? VY(0) : VY(1)) < (VY(2) < VY(3) ? VY(2) : VY(3)) ? (VY(0) < VY(1) ? VY(0) : VY(1))
@@ -679,13 +738,13 @@ void CWaterLevel::AddWaterLevelQuad(Int32 X1, Int32 Y1, CRenPar P1, Int32 X2, In
 
     if (m_aVertices[Indices[0]].m_X > m_aVertices[Indices[1]].m_X)
     {
-        Int16 Temp = Indices[0];
+        Int32 Temp = Indices[0];
         Indices[0] = Indices[1];
         Indices[1] = Temp;
     }
     if (m_aVertices[Indices[2]].m_X > m_aVertices[Indices[3]].m_X)
     {
-        Int16 Temp = Indices[2];
+        Int32 Temp = Indices[2];
         Indices[2] = Indices[3];
         Indices[3] = Temp;
     }
@@ -716,24 +775,24 @@ void CWaterLevel::AddWaterLevelQuad(Int32 X1, Int32 Y1, CRenPar P1, Int32 X2, In
 
 Int32 CWaterLevel::AddWaterLevelVertex(Int32 X, Int32 Y, CRenPar P)
 {
-    if (X <= -WORLD_HALF_SIZE)
+    if (X <= -ms_fMapHalfSize)
     {
-        X = -WATER_WORLD_EDGE;
+        X = -(Int32)ms_fMapHalfSize;
         P.SetOutSideWorldValues();
     }
-    if (X >= WORLD_HALF_SIZE)
+    if (X >= ms_fMapHalfSize)
     {
-        X = WATER_WORLD_EDGE;
+        X = (Int32)ms_fMapHalfSize;
         P.SetOutSideWorldValues();
     }
-    if (Y <= -WORLD_HALF_SIZE)
+    if (Y <= -ms_fMapHalfSize)
     {
-        Y = -WATER_WORLD_EDGE;
+        Y = -(Int32)ms_fMapHalfSize;
         P.SetOutSideWorldValues();
     }
-    if (Y >= WORLD_HALF_SIZE)
+    if (Y >= ms_fMapHalfSize)
     {
-        Y = WATER_WORLD_EDGE;
+        Y = (Int32)ms_fMapHalfSize;
         P.SetOutSideWorldValues();
     }
 
@@ -833,7 +892,7 @@ bool CWaterLevel::GetWaterLevelNoWaves(float x, float y, float z, float *pWaterZ
     Int32 BlockX = CMaths::Floor(WATER_BLOCK_COORD(x));
     Int32 BlockY = CMaths::Floor(WATER_BLOCK_COORD(y));
 
-    if (BlockX < 0 || BlockX >= NUM_WATER_BLOCKS_X || BlockY < 0 || BlockY >= NUM_WATER_BLOCKS_Y)
+    if (BlockX < 0 || BlockX >= ms_nNumBlocks || BlockY < 0 || BlockY >= ms_nNumBlocks)
     {
         *pWaterZ = 0.0f;
         if (pBigWaves)
@@ -843,7 +902,7 @@ bool CWaterLevel::GetWaterLevelNoWaves(float x, float y, float z, float *pWaterZ
         return true;
     }
 
-    UInt16 Value = m_QuadsAndTrianglesInEachBlock[BlockX][BlockY];
+    UInt32 Value = m_QuadsAndTrianglesInEachBlock[BlockX][BlockY];
     Int32 Index;
 
     // as in MarkQuadsAndPolysToBeRendered, anything else than the four kinds would walk the list from wherever Index is
@@ -1070,7 +1129,7 @@ bool CWaterLevel::TestLineAgainstWater(CVector StartCoors, CVector EndCoors, CVe
     {
         for (Int32 BlockY = BlockMinY; BlockY <= BlockMaxY; BlockY++)
         {
-            if (BlockX < 0 || BlockX >= NUM_WATER_BLOCKS_X || BlockY < 0 || BlockY >= NUM_WATER_BLOCKS_Y)
+            if (BlockX < 0 || BlockX >= ms_nNumBlocks || BlockY < 0 || BlockY >= ms_nNumBlocks)
             {
                 if (MinCoors.z < 0.0f && MaxCoors.z > 0.0f)
                 {
@@ -1088,7 +1147,7 @@ bool CWaterLevel::TestLineAgainstWater(CVector StartCoors, CVector EndCoors, CVe
             }
             else
             {
-                UInt16 Value = m_QuadsAndTrianglesInEachBlock[BlockX][BlockY];
+                UInt32 Value = m_QuadsAndTrianglesInEachBlock[BlockX][BlockY];
                 Int32 Index = -1;
 
                 switch (Value >> QUADSTRIS_TYPE_SHIFT)
@@ -1217,32 +1276,32 @@ void CWaterLevel::RenderSeaBedSegment(Int32 BlockX, Int32 BlockY, float MinX, fl
     RwIm3DVertexSetU(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0], MinX * WATER_SEABED_TEXTURE_SCALE);
     RwIm3DVertexSetV(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0], MinY * WATER_SEABED_TEXTURE_SCALE);
     RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0],
-                       (BlockX + MinX) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE,
-                       (BlockY + MinY) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE, -WATER_SEABED_DEPTH);
+                       (BlockX + MinX) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize,
+                       (BlockY + MinY) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize, -WATER_SEABED_DEPTH);
     RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0], WATER_SEABED_GREY, WATER_SEABED_GREY,
                         WATER_SEABED_GREY, 255);
 
     RwIm3DVertexSetU(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 1], MinX * WATER_SEABED_TEXTURE_SCALE);
     RwIm3DVertexSetV(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 1], MaxY * WATER_SEABED_TEXTURE_SCALE);
     RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 1],
-                       (BlockX + MinX) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE,
-                       (BlockY + MaxY) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE, -WATER_SEABED_DEPTH);
+                       (BlockX + MinX) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize,
+                       (BlockY + MaxY) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize, -WATER_SEABED_DEPTH);
     RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 1], WATER_SEABED_GREY, WATER_SEABED_GREY,
                         WATER_SEABED_GREY, 255);
 
     RwIm3DVertexSetU(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 2], MaxX * WATER_SEABED_TEXTURE_SCALE);
     RwIm3DVertexSetV(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 2], MinY * WATER_SEABED_TEXTURE_SCALE);
     RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 2],
-                       (BlockX + MaxX) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE,
-                       (BlockY + MinY) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE, -WATER_SEABED_DEPTH);
+                       (BlockX + MaxX) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize,
+                       (BlockY + MinY) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize, -WATER_SEABED_DEPTH);
     RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 2], WATER_SEABED_GREY, WATER_SEABED_GREY,
                         WATER_SEABED_GREY, 255);
 
     RwIm3DVertexSetU(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 3], MaxX * WATER_SEABED_TEXTURE_SCALE);
     RwIm3DVertexSetV(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 3], MaxY * WATER_SEABED_TEXTURE_SCALE);
     RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 3],
-                       (BlockX + MaxX) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE,
-                       (BlockY + MaxY) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE, -WATER_SEABED_DEPTH);
+                       (BlockX + MaxX) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize,
+                       (BlockY + MaxY) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize, -WATER_SEABED_DEPTH);
     RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 3], WATER_SEABED_GREY, WATER_SEABED_GREY,
                         WATER_SEABED_GREY, 255);
 
@@ -1275,32 +1334,32 @@ void CWaterLevel::RenderDetailedSeaBedSegment(Int32 BlockX, Int32 BlockY, float 
             RwIm3DVertexSetU(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0], LMinX * WATER_SEABED_TEXTURE_SCALE);
             RwIm3DVertexSetV(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0], LMinY * WATER_SEABED_TEXTURE_SCALE);
             RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0],
-                               (BlockX + LMinX) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE,
-                               (BlockY + LMinY) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE, -WATER_SEABED_DEPTH);
+                               (BlockX + LMinX) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize,
+                               (BlockY + LMinY) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize, -WATER_SEABED_DEPTH);
             RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0], WATER_SEABED_GREY,
                                 WATER_SEABED_GREY, WATER_SEABED_GREY, 255);
 
             RwIm3DVertexSetU(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 1], LMinX * WATER_SEABED_TEXTURE_SCALE);
             RwIm3DVertexSetV(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 1], LMaxY * WATER_SEABED_TEXTURE_SCALE);
             RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 1],
-                               (BlockX + LMinX) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE,
-                               (BlockY + LMaxY) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE, -WATER_SEABED_DEPTH);
+                               (BlockX + LMinX) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize,
+                               (BlockY + LMaxY) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize, -WATER_SEABED_DEPTH);
             RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 1], WATER_SEABED_GREY,
                                 WATER_SEABED_GREY, WATER_SEABED_GREY, 255);
 
             RwIm3DVertexSetU(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 2], LMaxX * WATER_SEABED_TEXTURE_SCALE);
             RwIm3DVertexSetV(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 2], LMinY * WATER_SEABED_TEXTURE_SCALE);
             RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 2],
-                               (BlockX + LMaxX) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE,
-                               (BlockY + LMinY) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE, -WATER_SEABED_DEPTH);
+                               (BlockX + LMaxX) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize,
+                               (BlockY + LMinY) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize, -WATER_SEABED_DEPTH);
             RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 2], WATER_SEABED_GREY,
                                 WATER_SEABED_GREY, WATER_SEABED_GREY, 255);
 
             RwIm3DVertexSetU(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 3], LMaxX * WATER_SEABED_TEXTURE_SCALE);
             RwIm3DVertexSetV(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 3], LMaxY * WATER_SEABED_TEXTURE_SCALE);
             RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 3],
-                               (BlockX + LMaxX) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE,
-                               (BlockY + LMaxY) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE, -WATER_SEABED_DEPTH);
+                               (BlockX + LMaxX) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize,
+                               (BlockY + LMaxY) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize, -WATER_SEABED_DEPTH);
             RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 3], WATER_SEABED_GREY,
                                 WATER_SEABED_GREY, WATER_SEABED_GREY, 255);
 
@@ -1347,8 +1406,8 @@ void CWaterLevel::RenderWater()
         // before Arg's, which has a location, so they are statics (TweakDist's line 2142 is inside this loop)
         static float TweakDist;
         bool bDetailed = (TheCamera.GetPosition() -
-                          CVector((BlockX + 0.5f) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE,
-                                  (BlockY + 0.5f) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE, 0.0f))
+                          CVector((BlockX + 0.5f) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize,
+                                  (BlockY + 0.5f) * WATER_BLOCK_SIZE_F - ms_fMapHalfSize, 0.0f))
                              .Magnitude2D() < fDetailedSeaBedDist;
         bool bBlockOne = true;
         bool bBlockTwo = false;
@@ -1357,7 +1416,7 @@ void CWaterLevel::RenderWater()
         float BlockTwoXMin = 0.0f, BlockTwoXMax = 1.0f;
         float BlockTwoYMin = 0.0f, BlockTwoYMax = 1.0f;
 
-        if (BlockX >= 0 && BlockY >= 0 && BlockX < NUM_WATER_BLOCKS_X && BlockY < NUM_WATER_BLOCKS_Y)
+        if (BlockX >= 0 && BlockY >= 0 && BlockX < ms_nNumBlocks && BlockY < ms_nNumBlocks)
         {
             bBlockOne = false;
             bBlockTwo = false;
@@ -1366,7 +1425,7 @@ void CWaterLevel::RenderWater()
                 bBlockOne = true;
                 BlockOneXMax = 0.04f;
             }
-            else if (BlockX == NUM_WATER_BLOCKS_X - 1)
+            else if (BlockX == ms_nNumBlocks - 1)
             {
                 bBlockOne = true;
                 BlockOneXMin = 0.96f;
@@ -1377,7 +1436,7 @@ void CWaterLevel::RenderWater()
                 bBlockTwo = true;
                 BlockTwoYMax = 0.04f;
             }
-            else if (BlockY == NUM_WATER_BLOCKS_Y - 1)
+            else if (BlockY == ms_nNumBlocks - 1)
             {
                 bBlockTwo = true;
                 BlockTwoYMin = 0.96f;
@@ -1498,13 +1557,13 @@ void CWaterLevel::RenderWater()
 
     for (Int32 Block = 0; Block < m_NumBlocksOutsideWorldToBeRendered; Block++)
     {
-        if (m_BlocksToBeRenderedOutsideWorldX[Block] < 0 || m_BlocksToBeRenderedOutsideWorldX[Block] >= NUM_WATER_BLOCKS_X ||
-            m_BlocksToBeRenderedOutsideWorldY[Block] < 0 || m_BlocksToBeRenderedOutsideWorldY[Block] >= NUM_WATER_BLOCKS_Y)
+        if (m_BlocksToBeRenderedOutsideWorldX[Block] < 0 || m_BlocksToBeRenderedOutsideWorldX[Block] >= ms_nNumBlocks ||
+            m_BlocksToBeRenderedOutsideWorldY[Block] < 0 || m_BlocksToBeRenderedOutsideWorldY[Block] >= ms_nNumBlocks)
         {
-            RenderWaterRectangle(m_BlocksToBeRenderedOutsideWorldX[Block] * WATER_BLOCK_SIZE - WORLD_HALF_SIZE,
-                                 (m_BlocksToBeRenderedOutsideWorldX[Block] + 1) * WATER_BLOCK_SIZE - WORLD_HALF_SIZE,
-                                 m_BlocksToBeRenderedOutsideWorldY[Block] * WATER_BLOCK_SIZE - WORLD_HALF_SIZE,
-                                 (m_BlocksToBeRenderedOutsideWorldY[Block] + 1) * WATER_BLOCK_SIZE - WORLD_HALF_SIZE,
+            RenderWaterRectangle(m_BlocksToBeRenderedOutsideWorldX[Block] * WATER_BLOCK_SIZE - ms_fMapHalfSize,
+                                 (m_BlocksToBeRenderedOutsideWorldX[Block] + 1) * WATER_BLOCK_SIZE - ms_fMapHalfSize,
+                                 m_BlocksToBeRenderedOutsideWorldY[Block] * WATER_BLOCK_SIZE - ms_fMapHalfSize,
+                                 (m_BlocksToBeRenderedOutsideWorldY[Block] + 1) * WATER_BLOCK_SIZE - ms_fMapHalfSize,
                                  CRenPar(0.0f, 1.0f, 0.0f, 0.0f, 0.0f), CRenPar(0.0f, 1.0f, 0.0f, 0.0f, 0.0f),
                                  CRenPar(0.0f, 1.0f, 0.0f, 0.0f, 0.0f), CRenPar(0.0f, 1.0f, 0.0f, 0.0f, 0.0f));
         }
@@ -1519,12 +1578,12 @@ void CWaterLevel::RenderWater()
 
 void CWaterLevel::BlockHit(Int32 BlockX, Int32 BlockY)
 {
-    if (BlockX >= 0 && BlockY >= 0 && BlockX < NUM_WATER_BLOCKS_X && BlockY < NUM_WATER_BLOCKS_Y)
+    if (BlockX >= 0 && BlockY >= 0 && BlockX < ms_nNumBlocks && BlockY < ms_nNumBlocks)
     {
         MarkQuadsAndPolysToBeRendered(BlockX, BlockY, CGame::currArea != AREA_MAIN_MAP);
     }
 
-    if (BlockX <= 0 || BlockY <= 0 || BlockX >= NUM_WATER_BLOCKS_X - 1 || BlockY >= NUM_WATER_BLOCKS_Y - 1)
+    if (BlockX <= 0 || BlockY <= 0 || BlockX >= ms_nNumBlocks - 1 || BlockY >= ms_nNumBlocks - 1)
     {
         if (m_NumBlocksOutsideWorldToBeRendered < MAX_WATER_BLOCKS_OUTSIDE_WORLD)
         {
@@ -2549,8 +2608,8 @@ void CWaterLevel::FindNearestWaterAndItsFlow()
     float HeightOfNearestWaterIgnoringFlatWater = 0.0f;
     float XDist, YDist, Distance;
 
-    if (TestX <= -WORLD_HALF_SIZE || TestX >= WORLD_HALF_SIZE || TestY <= -WORLD_HALF_SIZE ||
-        TestY >= WORLD_HALF_SIZE)
+    if (TestX <= -ms_fMapHalfSize || TestX >= ms_fMapHalfSize || TestY <= -ms_fMapHalfSize ||
+        TestY >= ms_fMapHalfSize)
     {
         // A (U) form (was FAKEMATCH #3818, a `HeightOfNearestWater = DistanceToWater = 0.0f` chain): libGTASA's rows
         // show one store a line, DistanceToWater's first (4293:29, the two merged into one strd), and no row for
@@ -3240,7 +3299,7 @@ CObject *CWaterLevel::CreateBeachToy(const CVector &pos, eBeachToy beachToy)
     if (CObject::nNoTempObjects >= MAX_TEMP_OBJECTS)
         return NULL;
 
-    UInt16 ModelIndex = MI_BEACHBALL;
+    Int32 ModelIndex = MI_BEACHBALL;
     bool bObjectStatic = false;
 
     switch (beachToy)

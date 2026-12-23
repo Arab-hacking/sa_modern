@@ -178,6 +178,9 @@ enum ePedStats
 #define PEDSTAT_FLAG_COWERS 0x80  // real name unknown
 #define PED_STAT_NAME_SIZE 24  // real name unknown: a ped stat's name in pedstats.dat, its terminator included
 
+// PEDSTATS.DAT's lines: PC's array has PEDSTAT_NUM. Real name unknown: not PC's
+#define MAX_PED_STATS 500
+
 class CPedStats
 {
 public:

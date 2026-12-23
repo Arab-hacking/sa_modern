@@ -10,14 +10,15 @@
 typedef struct
 {
     RwTexDictionary *pTxd;
-    int16 refCount;
-    int16 parentId;
+    int32 refCount;  // int16s on PC
+    int32 parentId;
     uint32 m_hashKey;
 } TxdDef;
 
 // the texture dictionary slots (RESOURCE_ID_COL - RESOURCE_ID_TXD); Android's name, which its text marks as its own
 // and not confirmed
-#define TXDSTORE_SIZE 5000
+// PC has 5000
+#define TXDSTORE_SIZE 20000
 // the "*" slots Initialise adds for GetSpecialTxdSlot. Real name unknown: Android has the literal
 #define NUM_TXD_SPECIAL_SLOTS 4  // real name unknown
 

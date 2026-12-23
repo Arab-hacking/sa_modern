@@ -173,7 +173,11 @@ public:
     // libGTASA's DWARF declares this (VehicleAnimGroupData.h:194); no libGTASA unit defines it
     CVehicleAnimGroupData();
     static CVehicleAnimGroup m_vehicleAnimGroups[NUM_VEHICLE_ANIM_GROUPS];
-    static void Set(const int groupIndex, const CVehicleAnimGroup &a) { m_vehicleAnimGroups[groupIndex] = a; }
+    static void Set(const int groupIndex, const CVehicleAnimGroup &a)
+    {
+        if (groupIndex >= 0 && groupIndex < NUM_VEHICLE_ANIM_GROUPS)  // PC had no test
+            m_vehicleAnimGroups[groupIndex] = a;
+    }
     static int GetAnimGroup(const int groupIndex, const int animIndex)
     {
         return m_vehicleAnimGroups[groupIndex].GetGroup(animIndex);

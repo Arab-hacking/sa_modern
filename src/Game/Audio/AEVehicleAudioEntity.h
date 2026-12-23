@@ -261,7 +261,7 @@ private:
     Bool8 CopHeli();
     void GetAccelAndBrake(cVehicleParams &vp);
     Bool8 JustFinishedAccelerationLoop();
-    tVehicleAudioSettings GetVehicleAudioSettings(Int16 ModelId);
+    tVehicleAudioSettings GetVehicleAudioSettings(Int32 ModelId);
     float GetFreqForPlayerEngineSound(cVehicleParams &vp, Int16 SoundType);
     float GetFreqForIdle(float fRatio);
     float GetVolForPlayerEngineSound(cVehicleParams &vp, Int16 SoundType);

@@ -7,7 +7,9 @@
 #include "../Maths/Vector2D.h"
 #include "../Templates/Pool.h"
 
-#define NUM_QUADTREE_NODES 400  // real name unknown: the node pool's size (Android has the literal)
+// the node pool's size: 400 on PC. A tree of depth 5 has 1365 nodes at most, and there are three. Real name unknown
+// (Android has the literal)
+#define NUM_QUADTREE_NODES 4100
 
 class CQuadTreeNode
 {

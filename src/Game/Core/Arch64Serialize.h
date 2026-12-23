@@ -86,6 +86,10 @@ public:
     UInt8 bHelpMessageDisplayed : 1;
     UInt8 bIsPickupNearby : 1;
     UInt8 TextIndex : 3;
+    // PC's padding, 0 in its saves: what the 16 bits of MI, CoorsX and CoorsY don't hold (0 when they hold it all)
+    UInt16 MIHigh : 4;
+    Int16 CoorsXHigh : 6;
+    Int16 CoorsYHigh : 6;
 };
 
 // CRunningScript as saved. Its list pointers are put back after a load and its PC and stack from the offsets saved after

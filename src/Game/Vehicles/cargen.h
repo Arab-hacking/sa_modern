@@ -59,13 +59,10 @@ public:
 #define CARGEN_RANGE 160.0f  // real name unknown
 #define CARGEN_LOW_PRIORITY_MARGIN 20.0f  // real name unknown
 // DoInternalProcessing: a tractor or combine by day drives off along the nearest road node within this distance, at
-// this cruise speed; CheckForBlockage looks at this many objects; CreateCarGenerator takes the vehicle models from
-// MODEL_LANDSTAL to this one, past the last (the 630 of VehicleModelInfo.h's VEHICLE_REMAP_SEARCH_LAST_MODEL). Real
-// names unknown: Android has the literals
+// this cruise speed; CheckForBlockage looks at this many objects. Real names unknown: Android has the literals
 #define CARGEN_FARM_VEHICLE_NODE_RANGE 20.0f  // real name unknown
 #define CARGEN_FARM_VEHICLE_CRUISE_SPEED 7  // real name unknown
 #define CARGEN_MAX_BLOCKING_OBJECTS 8  // real name unknown
-#define CARGEN_LAST_VEHICLE_MODEL 630  // real name unknown
 // CheckForBlockage's room around each vehicle's collision box, in units: the fix of #5743's own
 #define CARGEN_BLOCKING_BOX_MARGIN 0.25f
 
@@ -73,12 +70,14 @@ class CCarGenerator
 {
     friend class CTheCarGenerators;
 
-    Int16 VisibleModel;
+    // the model, the place, LatestCarID and m_level are wider than PC's (Int16s, and a uint8 m_level). A save has them as
+    // PC's (savegame_overlay.cpp's CCarGeneratorSaved)
+    int32 VisibleModel;
     uint8 car_remap1;
     uint8 car_remap2;
-    Int16 nX;
-    Int16 nY;
-    Int16 nZ;
+    int32 nX;
+    int32 nY;
+    int32 nZ;
     UInt8 rot;
     UInt8 ChanceOfCarAlarm;
     UInt8 ChanceOfCarLocked;
@@ -90,15 +89,19 @@ class CCarGenerator
     UInt16 MinDelay;
     UInt16 MaxDelay;
     UInt32 NextGen;
-    Int16 LatestCarID;
+    int32 LatestCarID;
     UInt16 GenerateCount;
-    uint8 m_level;
+    uint16 m_level;
     uint8 m_used;
     UInt32 CalcNextGen();
     Bool8 CheckForBlockage(int32 CarModel);
     Bool8 CheckIfWithinRangeOfAnyPlayers();
 
 public:
+    // not PC's: what of it a save has in PC's layout, and whether that holds all of it (savegame_overlay.cpp)
+    void ToSaved(struct CCarGeneratorSaved *pSaved) const;
+    void FromSaved(const struct CCarGeneratorSaved *pSaved);
+    bool FitsSaved() const;
     float GetRot() { return rot * ((2.0f * PI) / CARGEN_ROT_STEPS); }
     // PC's has no while (Radians < 0) loop: 6f2c30 is only the multiply
     // the ports (#4427, ubG): PC's low bits of __ftol2's 64-bit integer (dma.h's ClFtol); a negative heading (down to
@@ -107,13 +110,13 @@ public:
     float GetX() { return (nX / CARGEN_COORD_SCALE); }
     float GetY() { return (nY / CARGEN_COORD_SCALE); }
     float GetZ() { return (nZ / CARGEN_COORD_SCALE); }
-    void SetX(float Crs) { nX = (Int16)(Crs * CARGEN_COORD_SCALE); }
-    void SetY(float Crs) { nY = (Int16)(Crs * CARGEN_COORD_SCALE); }
-    void SetZ(float Crs) { nZ = (Int16)(Crs * CARGEN_COORD_SCALE); }
+    void SetX(float Crs) { nX = (int32)(Crs * CARGEN_COORD_SCALE); }
+    void SetY(float Crs) { nY = (int32)(Crs * CARGEN_COORD_SCALE); }
+    void SetZ(float Crs) { nZ = (int32)(Crs * CARGEN_COORD_SCALE); }
     void Setup(const float ix, const float iy, const float iz, const float new_rot, const int visible_model,
                const Int16 remap1_for_car, const Int16 remap2_for_car, const Bool8 high_priority,
                const UInt8 alarm_likelihood, const UInt8 locked_likelihood, const UInt16 imin_delay,
-               const UInt16 imax_delay, const uint8 level, const Bool8 ignore_population_limit);
+               const UInt16 imax_delay, const uint16 level, const Bool8 ignore_population_limit);
     void SwitchOff();
     void SwitchOn();
     void GenerateNumber(UInt16 number_of_cars_to_generate)
@@ -131,8 +134,8 @@ public:
     bool IsUsed(uint8);
 };
 
-// CTheCarGenerators::CarGeneratorArray's size. Real name unknown: Android has the literal
-#define NUM_CAR_GENERATORS 500  // real name unknown
+// CTheCarGenerators::CarGeneratorArray's size: 500 on PC. Real name unknown: Android has the literal
+#define NUM_CAR_GENERATORS 5000  // real name unknown
 // CTheCarGenerators::Process runs one in this many generators a frame. Real name unknown: Android has the literal
 #define CARGEN_PROCESS_STEPS 4  // real name unknown
 
@@ -152,8 +155,8 @@ public:
     static Int32 CreateCarGenerator(const float x, const float y, const float z, const float rot, const int VisMod,
                                     const Int16 car_rmap1, const Int16 car_rmap2, const Bool8 high_priority,
                                     const UInt8 chance_of_alarm, const UInt8 chance_of_locked, const UInt16 imin_delay,
-                                    const UInt16 imax_delay, const uint8 level, const Bool8 ignore_population_limit);
-    static void RemoveCarGenerators(uint8 level);
+                                    const UInt16 imax_delay, const uint16 level, const Bool8 ignore_population_limit);
+    static void RemoveCarGenerators(uint16 level);
     static void Process();
     static bool Save();
     static bool Load();

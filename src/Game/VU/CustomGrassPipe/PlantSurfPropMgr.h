@@ -16,7 +16,7 @@
 
 struct CPlantSurfPropPlantData
 {
-    uint16 m_nModelID;
+    int32 m_nModelID;
     uint16 m_nTextureID;
     RwRGBA m_rgbaColor;
     uint8 m_nIntensity;

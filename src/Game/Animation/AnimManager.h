@@ -18,9 +18,9 @@ class CAnimBlendStaticAssociation;
 struct RpClump;
 
 // CAnimManager's tables. Real names unknown: Android has the literals
-#define NUM_ANIMATIONS 2500  // real name unknown: ms_aAnimations, every loaded animation hierarchy
-#define NUM_ANIM_BLOCKS 180  // real name unknown: ms_aAnimBlocks, one per animation file (ped.ifp and the .ifp blocks)
-#define NUM_ANIM_ASSOC_DEFINITIONS 145  // real name unknown: ms_aAnimAssocDefinitions, animgrp.dat's groups
+#define NUM_ANIMATIONS 10000  // real name unknown: ms_aAnimations, every loaded animation hierarchy
+#define NUM_ANIM_BLOCKS 1024  // real name unknown: ms_aAnimBlocks, one per animation file (ped.ifp and the .ifp blocks)
+#define NUM_ANIM_ASSOC_DEFINITIONS 500  // real name unknown; PC 145: ms_aAnimAssocDefinitions, animgrp.dat's groups
 #define ANIM_NAME_LENGTH 24  // real name unknown: an .ifp file's block, animation and node names
 #define ANIM_BLOCK_NAME_LENGTH 16  // real name unknown: CAnimBlock::m_name and a definition's block name
 #define ANIM_GROUP_NAME_LENGTH 16  // real name unknown: a definition's group name
@@ -44,7 +44,7 @@ public:
         m_numRefs = 0;
     }
     // inline (AnimManager.h:54), from its inlined copies (CAnimManager::RegisterAnimBlock)
-    void SetName(const char *pName) { strncpy(m_name, pName, ANIM_BLOCK_NAME_LENGTH); }
+    void SetName(const char *pName) { strncpy(m_name, pName, ANIM_BLOCK_NAME_LENGTH - 1); m_name[ANIM_BLOCK_NAME_LENGTH - 1] = '\0'; }
 };
 
 class CAnimManager

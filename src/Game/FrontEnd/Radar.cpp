@@ -207,8 +207,8 @@ void CRadar::DrawRadarMask()
 
 void CRadar::StreamRadarSections(const CVector &posn)
 {
-    int32 tileX = CMaths::Floor((posn.x + WORLD_HALF_SIZE) / RADAR_TILE_SIZE);
-    int32 tileY = CMaths::Ceil((RADAR_NUM_TILES - 1) - (posn.y + WORLD_HALF_SIZE) / RADAR_TILE_SIZE);
+    int32 tileX = CMaths::Floor((posn.x + MAP_HALF_SIZE) / RADAR_TILE_SIZE);
+    int32 tileY = CMaths::Ceil((RADAR_NUM_TILES - 1) - (posn.y + MAP_HALF_SIZE) / RADAR_TILE_SIZE);
 
     if (!CStreaming::IsStreamingDisabled())
         StreamRadarSections(tileX, tileY);
@@ -710,8 +710,8 @@ void CRadar::TransformRadarPointToRealWorldSpace(CVector2D &worldPt, const CVect
 
 void CRadar::TransformRealWorldToTexCoordSpace(CVector2D &texCoord, const CVector2D &worldPt, int32 tileX, int32 tileY)
 {
-    texCoord.x = worldPt.x - (tileX * RADAR_TILE_SIZE - WORLD_HALF_SIZE);
-    texCoord.y = worldPt.y - ((RADAR_NUM_TILES - tileY) * RADAR_TILE_SIZE - WORLD_HALF_SIZE);
+    texCoord.x = worldPt.x - (tileX * RADAR_TILE_SIZE - MAP_HALF_SIZE);
+    texCoord.y = worldPt.y - ((RADAR_NUM_TILES - tileY) * RADAR_TILE_SIZE - MAP_HALF_SIZE);
     texCoord.y = -texCoord.y;
     texCoord /= RADAR_TILE_SIZE;
 }

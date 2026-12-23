@@ -225,7 +225,7 @@ void CCarGenerator::DoInternalProcessing()
     if (CarModelToUse == MODEL_HOTDOG && VisibleModel == MODEL_HOTDOG && !CStreaming::HasModelLoaded(MODEL_BMOCHIL))
         return;
 
-    // A fix of PC's own (#4427, fixB): PC made the vehicle below with no free slot test. With all 110 of the vehicle
+    // A fix of PC's own (#4427, fixB): PC made the vehicle below with no free slot test. With all of the vehicle
     // pool's slots in use, CPool::New gives NULL, and the generator used the vehicle it didn't get: a crash, on PC as on
     // the ports (soakC reached it with the pool full of left and mission vehicles). The generator now waits as it does
     // for its model above, its count and next time left as they are, so it makes its car on a later pass once a slot
@@ -478,7 +478,7 @@ void CCarGenerator::Process()
 void CCarGenerator::Setup(const float ix, const float iy, const float iz, const float new_rot, const int visible_model,
                           const Int16 remap1_for_car, const Int16 remap2_for_car, const Bool8 high_priority,
                           const UInt8 alarm_likelihood, const UInt8 locked_likelihood, const UInt16 imin_delay,
-                          const UInt16 imax_delay, const uint8 level, const Bool8 ignore_population_limit)
+                          const UInt16 imax_delay, const uint16 level, const Bool8 ignore_population_limit)
 {
     SetX(ix);
     SetY(iy);
@@ -724,7 +724,7 @@ void CTheCarGenerators::Process()
     }
 }
 
-// -1 when the model isn't a car generator's or all 500 are taken. A fix of PC's own out-of-bounds write (#4427, the
+// -1 when the model isn't a car generator's or all the slots are taken. A fix of PC's own out-of-bounds write (#4427, the
 // wiki's Fixes page): CFileLoader::LoadCarGenerator tests for it, but the script commands hand the -1 to the script,
 // and PC, as Android, then took it as a generator's index in SWITCH_CAR_GENERATOR and
 // SET_HAS_BEEN_OWNED_FOR_CAR_GENERATOR: GetCarGenerator's UInt16 made it 65535, 2 MB past the array and outside
@@ -734,11 +734,18 @@ Int32 CTheCarGenerators::CreateCarGenerator(const float x, const float y, const 
                                             const int VisMod, const Int16 car_rmap1, const Int16 car_rmap2,
                                             const Bool8 high_priority, const UInt8 chance_of_alarm,
                                             const UInt8 chance_of_locked, const UInt16 imin_delay,
-                                            const UInt16 imax_delay, const uint8 level,
+                                            const UInt16 imax_delay, const uint16 level,
                                             const Bool8 ignore_population_limit)
 {
-    if (VisMod != -1 && (VisMod < MODEL_LANDSTAL || VisMod > CARGEN_LAST_VEHICLE_MODEL))
-        return -1;
+    // PC took the models from MODEL_LANDSTAL to 630
+    if (VisMod != -1)
+    {
+        if (VisMod < MODEL_LANDSTAL || VisMod >= NUM_MODEL_INFOS)
+            return -1;
+        CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(VisMod);
+        if (pModelInfo == NULL || pModelInfo->GetModelType() != MI_TYPE_VEHICLE)
+            return -1;
+    }
 
     int32 i;
 
@@ -756,7 +763,7 @@ Int32 CTheCarGenerators::CreateCarGenerator(const float x, const float y, const 
     return -1;
 }
 
-void CTheCarGenerators::RemoveCarGenerators(uint8 level)
+void CTheCarGenerators::RemoveCarGenerators(uint16 level)
 {
     int32 i;
 

@@ -516,7 +516,7 @@ RwTexture *CVehicleModelInfo::ms_pLightsTexture = NULL;
 RwTexture *CVehicleModelInfo::ms_pLightsOnTexture = NULL;
 // the labels of these two, and of GetNumWheelUpgrades and GetWheelUpgrade, are the wrong way round: the 120 bytes are the wheels
 int16 CVehicleModelInfo::ms_numWheelUpgrades[NUM_WHEEL_UPGRADE_CLASSES];
-int16 CVehicleModelInfo::ms_upgradeWheels[NUM_WHEEL_UPGRADE_CLASSES][MAX_WHEEL_UPGRADES];
+int32 CVehicleModelInfo::ms_upgradeWheels[NUM_WHEEL_UPGRADE_CLASSES][MAX_WHEEL_UPGRADES];
 int8 CVehicleModelInfo::ms_compsUsed[2];
 uint8 CVehicleModelInfo::ms_currentCol[NUM_VEHICLE_COLOUR_SLOTS];
 RwTexture *CVehicleModelInfo::ms_pRemapTexture;
@@ -604,14 +604,16 @@ void CVehicleModelInfo::ShutdownLightTexture()
     }
 }
 
-void CVehicleModelInfo::CLinkedUpgradeList::AddUpgradeLink(int16 m1, int16 m2)
+void CVehicleModelInfo::CLinkedUpgradeList::AddUpgradeLink(int32 m1, int32 m2)
 {
+    if (m_number == MAX_LINKED_UPGRADES)
+        return;  // PC wrote past the arrays
     m_model1[m_number] = m1;
     m_model2[m_number] = m2;
     m_number++;
 }
 
-int16 CVehicleModelInfo::CLinkedUpgradeList::FindOtherUpgrade(int16 modelId) const
+int32 CVehicleModelInfo::CLinkedUpgradeList::FindOtherUpgrade(int32 modelId) const
 {
     int32 i = m_number;
 
@@ -1327,14 +1329,14 @@ void CVehicleModelInfo::PreprocessHierarchy()
 // Takes a txd's name and slot: a txd named after a vehicle with digits on the end is one of its remaps. LoadCdDirectory calls it.
 void AddVehicleRemapTxd(const char *pName, int32 txdIndex)
 {
-    char modelName[24];
+    char modelName[64];  // 24 on PC
     int32 length = (int32)strlen(pName);
 
-    if (isdigit(pName[length - 1]))
+    if (length > 1 && length < (int32)sizeof(modelName) && isdigit(pName[length - 1]))
     {
         int32 i = length - 2;
 
-        while (isdigit(pName[i]))
+        while (i >= 0 && isdigit(pName[i]))  // PC had no test of i: a name of digits alone
             i--;
 
         i++;
@@ -1342,7 +1344,7 @@ void AddVehicleRemapTxd(const char *pName, int32 txdIndex)
         modelName[i] = 0;
 
         CBaseModelInfo *pModelInfo =
-            CModelInfo::GetModelInfo(modelName, MODEL_LANDSTAL, VEHICLE_REMAP_SEARCH_LAST_MODEL);
+            CModelInfo::GetModelInfo(modelName, MODEL_LANDSTAL, NUM_MODEL_INFOS - 1);
 
         if (pModelInfo && pModelInfo->GetModelType() == MI_TYPE_VEHICLE)
             ((CVehicleModelInfo *)pModelInfo)->AddRemap(txdIndex);
@@ -1792,14 +1794,18 @@ int32 CVehicleModelInfo::GetNumRemaps()
     return count;
 }
 
-void CVehicleModelInfo::AddRemap(int16 txdIndex)
+void CVehicleModelInfo::AddRemap(int32 txdIndex)
 {
     int32 index = GetNumRemaps();
+    if (index == NUM_VEHICLE_REMAPS)
+        return;  // PC wrote past the array
     m_remaps[index] = txdIndex;
 }
 
 void CVehicleModelInfo::AddWheelUpgrade(int32 wheelClass, int32 model)
 {
+    if (wheelClass < 0 || wheelClass >= NUM_WHEEL_UPGRADE_CLASSES || ms_numWheelUpgrades[wheelClass] == MAX_WHEEL_UPGRADES)
+        return;  // PC wrote past the array
     ms_upgradeWheels[wheelClass][ms_numWheelUpgrades[wheelClass]] = model;
     ms_numWheelUpgrades[wheelClass]++;
 }

@@ -12,26 +12,33 @@
 // in ScanWorld, GetObjectsInFrustum and RequestObjectsInFrustum. Names ours (#2596; Android has none). The body's
 // brackets are its #615 scheduler nodes: ScanWorld's last block needs them to put its second CWorldScan::ScanWorld's
 // pushes among the first stores. CEntity::Add and Remove convert a big building's rect with WORLD_TO_LOD_SECTOR too.
-#define WORLD_TO_SECTOR(x) (((x) / 50.0f) + 60.0f)
-#define WORLD_TO_LOD_SECTOR(x) (((x) / 200.0f) + 15.0f)
+// PC's add 60 and 15, half of its 120 and 30 sectors; the grids are larger here (below)
+#define WORLD_TO_SECTOR(x) (((x) / WORLD_SECTOR_SIZE) + NUM_SECTORS_X / 2)
+#define WORLD_TO_LOD_SECTOR(x) (((x) / WORLD_LOD_SECTOR_SIZE) + NUM_LOD_SECTORS_X / 2)
 // The sector a world coordinate is in, before clamping. Android's (its Entity.cpp, where the name is marked as its own,
 // unconfirmed): wherever the original wrote `CMaths::Floor(x / 50.0f + 60.0f)` into an int, libGTASA has the load,
 // divide, add and conversion all at the column where the right-hand side starts, so the line went through a macro.
 // Android's parameter is `f`, which cl 13's preprocessor also replaces inside `50.0f` and `60.0f` (C2059 'bad suffix on
 // number'), so the parameter is `x` here.
-#define SECTOR_FROM_COORD(x) CMaths::Floor((x) / 50.0f + 60.0f)
-// the sector grids' sizes: 120 x 120 sectors of 50 units, 30 x 30 LOD sectors of 200, and the 16 x 16 repeating ones.
-// Real names unknown: Android has the literals
-#define NUM_SECTORS_X 120  // real name unknown
-#define NUM_SECTORS_Y 120  // real name unknown
-#define NUM_LOD_SECTORS_X 30  // real name unknown
-#define NUM_LOD_SECTORS_Y 30  // real name unknown
+#define SECTOR_FROM_COORD(x) CMaths::Floor((x) / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2)
+// the sector grids' sizes: 400 x 400 sectors of 50 units, 100 x 100 LOD sectors of 200, and the 16 x 16 repeating ones.
+// PC has 120 x 120 and 30 x 30, a world from -3000 to 3000. The two axes have to be the same size (the conversions
+// above serve both), and NUM_SECTORS_X * 50 and NUM_LOD_SECTORS_X * 200 both WORLD_HALF_SIZE * 2. Real names unknown:
+// Android has the literals
+#define WORLD_SECTOR_SIZE 50.0f  // real name unknown
+#define WORLD_LOD_SECTOR_SIZE 200.0f  // real name unknown
+#define NUM_SECTORS_X 400  // real name unknown; PC 120
+#define NUM_SECTORS_Y 400  // real name unknown; PC 120
+#define NUM_LOD_SECTORS_X 100  // real name unknown; PC 30
+#define NUM_LOD_SECTORS_Y 100  // real name unknown; PC 30
 #define NUM_REPEAT_SECTORS_X 16  // real name unknown
 #define NUM_REPEAT_SECTORS_Y 16  // real name unknown
-// the map's half width: the sector grid covers -3000 to 3000 on both axes (CEntity::Add and Remove clip to it), and so
-// do the collision and entry-exit quad trees, the water blocks, the radar's tiles and gridref's squares and a bullet's
-// flight
-#define WORLD_HALF_SIZE 3000.0f  // real name unknown
+// the world's half width: the sector grid covers -10000 to 10000 on both axes (CEntity::Add and Remove clip to it), and
+// so do the collision, IPL and entry-exit quad trees, the water blocks, the whole map's zones and a bullet's flight. PC's
+// is 3000, which the radar's tiles, gridref's squares, the visited squares and the path regions still have: those are
+// the game's own files and saves (MAP_HALF_SIZE)
+#define WORLD_HALF_SIZE 10000.0f  // real name unknown; PC 3000
+#define MAP_HALF_SIZE 3000.0f  // real name unknown: PC's map
 // the height above which a place is an interior's (the interiors are built high above the map): the player, a car
 // generator, a water quad or the camera up there is inside one
 #define WORLD_INTERIOR_MIN_Z 950.0f  // real name unknown

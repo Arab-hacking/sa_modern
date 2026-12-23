@@ -48,6 +48,7 @@
 #include <initguid.h>
 #include "../FrontEnd/Frontend.h"
 
+#include <stdio.h>
 #include <string.h>
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
@@ -90,9 +91,11 @@ CQuadTreeNode *CIplStore::ms_pQuadTree;
 
 static CVector gIplPosn;
 static bool gCheckIplPosn;
-static CEntity **ppEntityIndexArray[40];
+static CEntity **ppEntityIndexArray[IPLSTORE_SIZE];  // PC has 40
+static int32 EntityIndexArraySizes[IPLSTORE_SIZE];  // not PC's
 static int32 numEntityIndexArrays;
 static CEntity **ppEntityArrayToUpdate;
+static CEntity **ppEntityArrayToUpdateEnd;  // not PC's
 static int32 entityAreaCode;
 
 void CIplStore::Initialise()
@@ -105,7 +108,7 @@ void CIplStore::Initialise()
 
     AddIplSlot("generic");
 
-    ms_pQuadTree = new CQuadTreeNode(worldBB, 3);
+    ms_pQuadTree = new CQuadTreeNode(worldBB, 5)  /* 3 on PC, whose world is smaller */;
 
     numEntityIndexArrays = 0;
     ppEntityArrayToUpdate = NULL;
@@ -156,18 +159,21 @@ void CIplStore::Shutdown()
 int32 CIplStore::AddIplSlot(const char *pName)
 {
     IplDef *pIplDef = ms_pPool->New();
+    if (pIplDef == NULL)
+        return -1;  // PC crashed
 
     pIplDef->loaded = false;
     pIplDef->required = false;
     pIplDef->bb.Init();
-    pIplDef->firstBuilding = 32767;
-    pIplDef->lastBuilding = -32768;
-    pIplDef->firstDummy = 32767;
-    pIplDef->lastDummy = -32768;
+    pIplDef->firstBuilding = 0x7fffffff;  // the empty ranges: int16s' highest and lowest on PC
+    pIplDef->lastBuilding = -1;
+    pIplDef->firstDummy = 0x7fffffff;
+    pIplDef->lastDummy = -1;
     pIplDef->staticIplIndex = -1;
     pIplDef->interior = false;
     pIplDef->largeIpl = false;
-    strcpy(pIplDef->name, pName);
+    strncpy(pIplDef->name, pName, IPLDEF_NAME_LENGTH - 1);
+    pIplDef->name[IPLDEF_NAME_LENGTH - 1] = '\0';
     pIplDef->ignoreWhenDeleted = false;
     pIplDef->ignore = true;
 
@@ -212,6 +218,15 @@ int32 CIplStore::FindIplSlot(const char *pName)
     return -1;
 }
 
+// Not PC's: the LOD of a streamed IPL's instance: the lodIndex-th instance of its text file, or NULL with none or with one
+// that isn't there (PC read past the file's array, or through no array)
+static CEntity *GetStaticIplLod(int32 staticIpl, int32 lodIndex)
+{
+    if (staticIpl == -1 || lodIndex < 0 || lodIndex >= EntityIndexArraySizes[staticIpl])
+        return NULL;
+    return ppEntityIndexArray[staticIpl][lodIndex];
+}
+
 bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
 {
     IplDef *pIplDef = ms_pPool->GetSlot(index);
@@ -245,11 +260,7 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
 
     char *pLine;
     IPLLoadingStatus status = LOADING_NOTHING;
-    CEntity **pEntityArray = NULL;
     CEntity *pEntity;
-
-    if (pIplDef->staticIplIndex != -1)
-        pEntityArray = GetIplEntityIndexArray(pIplDef->staticIplIndex);
 
     if (strncmp((char *)pData, "bnry", 4) == 0)
     {
@@ -281,11 +292,13 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
             for (UInt32 i = 0; i < p_Header->iNumObjectInstance; i++)
             {
                 pEntity = CFileLoader::LoadObjectInstance(&p_Header->pObjectInstances[i], NULL);
+                if (pEntity == NULL)
+                    continue;  // left out: PC crashed
                 pEntity->SetIplIndex(index);
 
-                if (pEntity->GetLodIndex() != -1)
+                CEntity *pLod = GetStaticIplLod(pIplDef->staticIplIndex, pEntity->GetLodIndex());
+                if (pLod)
                 {
-                    CEntity *pLod = pEntityArray[pEntity->GetLodIndex()];
                     pEntity->SetLod(pLod);
                     pLod->AddLodChild();
                 }
@@ -331,11 +344,13 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
                     {
                     case LOADING_INSTANCES:
                         pEntity = CFileLoader::LoadObjectInstance(pLine);
+                        if (pEntity == NULL)
+                            break;  // left out: PC crashed
                         pEntity->SetIplIndex(index);
 
-                        if (pEntity->GetLodIndex() != -1)
+                        CEntity *pLod = GetStaticIplLod(pIplDef->staticIplIndex, pEntity->GetLodIndex());
+                        if (pLod)
                         {
-                            CEntity *pLod = pEntityArray[pEntity->GetLodIndex()];
                             pEntity->SetLod(pLod);
                             pLod->AddLodChild();
                         }
@@ -374,12 +389,8 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size)
     };
 
     char *pLine;
-    CEntity **pEntityArray = NULL;
     IPLLoadingStatus status = LOADING_NOTHING;
     CBaseModelInfo *pModelInfo;
-
-    if (pIplDef->staticIplIndex != -1)
-        pEntityArray = GetIplEntityIndexArray(pIplDef->staticIplIndex);
 
     if (strncmp((char *)pData, "bnry", 4) == 0)
     {
@@ -394,15 +405,17 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size)
             for (UInt32 i = 0; i < p_Header->iNumObjectInstance; i++)
             {
                 pEntity = CFileLoader::LoadObjectInstance(&p_Header->pObjectInstances[i], NULL);
+                if (pEntity == NULL)
+                    continue;  // left out: PC crashed
                 pEntity->SetIplIndex(index);
 
-                if (pEntity->GetLodIndex() != -1)
+                CEntity *pLod = GetStaticIplLod(pIplDef->staticIplIndex, pEntity->GetLodIndex());
+                if (pLod)
                 {
-                    CEntity *pLod = pEntityArray[pEntity->GetLodIndex()];
                     pEntity->SetLod(pLod);
                     pLod->AddLodChild();
 
-                    if (ppEntityArrayToUpdate)
+                    if (ppEntityArrayToUpdate && ppEntityArrayToUpdate < ppEntityArrayToUpdateEnd)
                     {
                         *ppEntityArrayToUpdate = pEntity;
                         ppEntityArrayToUpdate++;
@@ -448,15 +461,17 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size)
                     {
                     case LOADING_INSTANCES:
                         pEntity = CFileLoader::LoadObjectInstance(pLine);
+                        if (pEntity == NULL)
+                            break;  // left out: PC crashed
                         pEntity->SetIplIndex(index);
 
-                        if (pEntity->GetLodIndex() != -1)
+                        CEntity *pLod = GetStaticIplLod(pIplDef->staticIplIndex, pEntity->GetLodIndex());
+                        if (pLod)
                         {
-                            CEntity *pLod = pEntityArray[pEntity->GetLodIndex()];
                             pEntity->SetLod(pLod);
                             pLod->AddLodChild();
 
-                            if (ppEntityArrayToUpdate)
+                            if (ppEntityArrayToUpdate && ppEntityArrayToUpdate < ppEntityArrayToUpdateEnd)
                             {
                                 *ppEntityArrayToUpdate = pEntity;
                                 ppEntityArrayToUpdate++;
@@ -582,7 +597,7 @@ void CIplStore::EnableDynamicStreaming(int32 index, bool bEnable)
 int32 CIplStore::FindRelatedIplSlot(const char *pFilename)
 {
     const char *pName = strrchr(pFilename, '\\');
-    char name[32];
+    char name[64];  // 32 on PC
 
     if (pName == NULL)
         return -1;
@@ -593,17 +608,18 @@ int32 CIplStore::FindRelatedIplSlot(const char *pFilename)
 
     pName++;
     int32 i = 0;
-    while (pName != pDot)
+    while (pName != pDot && i < (int32)(sizeof(name) - sizeof("_stream")))
         name[i++] = *pName++;
     strcpy(&name[i], "_stream");
     return FindIplSlot(name);
 }
 
-int32 CIplStore::SetupRelatedIpls(const char *pFilename, int32 index, CEntity **ppLoadedBuildingsArray)
+int32 CIplStore::SetupRelatedIpls(const char *pFilename, int32 index, CEntity **ppLoadedBuildingsArray,
+                                  CEntity **ppLoadedBuildingsEnd)
 {
     bool bInterior = false;
     const char *pName = strrchr(pFilename, '\\');
-    char name[32];
+    char name[64];  // 32 on PC
 
     if (pName == NULL)
         return 0;
@@ -614,7 +630,7 @@ int32 CIplStore::SetupRelatedIpls(const char *pFilename, int32 index, CEntity **
 
     pName++;
     int32 i = 0;
-    while (pName != pDot)
+    while (pName != pDot && i < (int32)(sizeof(name) - sizeof("_stream")))
         name[i++] = *pName++;
     name[i] = '\0';
 
@@ -628,6 +644,7 @@ int32 CIplStore::SetupRelatedIpls(const char *pFilename, int32 index, CEntity **
     strcpy(&name[i], "_stream");
 
     ppEntityArrayToUpdate = ppLoadedBuildingsArray;
+    ppEntityArrayToUpdateEnd = ppLoadedBuildingsEnd;
 
     if (CColAccel::isCacheLoading())
     {
@@ -719,15 +736,15 @@ static float gfIplLoadMargin;
 
 static const char *const IplPoolNames[NUM_IPL_POOLS] = {"buildings", "dummies", "PtrNode singles", "PtrNode doubles",
                                                          "matrices"};
-#define NUM_MATRICES_KNOWN 16000      // Placeable.cpp's NUM_MATRICES, for the log
+#define NUM_MATRICES_KNOWN 60000      // Placeable.cpp's NUM_MATRICES, for the log
 static int32 IplPoolFree(int32 pool)
 {
     switch (pool)
     {
     case IPL_POOL_BUILDINGS: return CPools::GetBuildingPool().GetNoOfFreeSpaces();
     case IPL_POOL_DUMMIES: return CPools::GetDummyPool().GetNoOfFreeSpaces();
-    case IPL_POOL_PTRNODE_SINGLES: return CPools::GetPtrNodeSingleLinkPool().GetNoOfFreeSpaces();
-    case IPL_POOL_PTRNODE_DOUBLES: return CPools::GetPtrNodeDoubleLinkPool().GetNoOfFreeSpaces();
+    case IPL_POOL_PTRNODE_SINGLES:
+    case IPL_POOL_PTRNODE_DOUBLES: return 0x7fffffff;  // the heap gives those past the pools' room (PtrList.cpp)
     default: return gMatrixList.GetNumFree();
     }
 }
@@ -800,7 +817,7 @@ static bool IplRoomForFurther()
         return room;
     sinceCheck = 0;
     // what a few large IPLs loading at once take at most, with room to spare
-    static const int32 need[NUM_IPL_POOLS] = {4000, 2000, 30000, 3000, 2000};
+    static const int32 need[NUM_IPL_POOLS] = {8000, 4000, 60000, 6000, 4000};
     int32 pool = IplPoolShort(need);
     if (pool >= 0 && room)
         LogIplSkip(pool, "further", "(any further out than PC's range)", 0, -1, TheCamera.GetPosition());
@@ -1128,7 +1145,14 @@ void CIplStore::RemoveIplWhenFarAway(int32 index)
 
 int32 CIplStore::GetNewIplEntityIndexArray(int32 size)
 {
+    if (numEntityIndexArrays == IPLSTORE_SIZE)  // PC wrote past the array
+    {
+        fprintf(stderr, "streaming: more than %d IPL files have instances, the rest have no LODs of their own\n",
+                IPLSTORE_SIZE);
+        return -1;
+    }
     ppEntityIndexArray[numEntityIndexArrays] = new CEntity *[size];
+    EntityIndexArraySizes[numEntityIndexArrays] = size;
     numEntityIndexArrays++;
     return numEntityIndexArrays - 1;
 }

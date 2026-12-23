@@ -77,8 +77,8 @@
 // (docs/symptoms/2026-11-20-1342-*), then the header constants and the three CVectors. These are Android's, with the
 // groups' arrays first. Android has no initialisers on them; the `= 0`s stand for what the PC binary shows and neither
 // binary can spell out. Android's bZoneChangeHasHappened has no place in it.
-UInt16 CPopulation::m_PedGroups[NUM_PED_GROUPS][MAX_PEDS_IN_PED_GROUP];
-UInt16 CPopulation::m_CarGroups[NUM_CAR_GROUPS][MAX_CARS_IN_CAR_GROUP];
+Int32 CPopulation::m_PedGroups[NUM_PED_GROUPS][MAX_PEDS_IN_PED_GROUP];
+Int32 CPopulation::m_CarGroups[NUM_CAR_GROUPS][MAX_CARS_IN_CAR_GROUP];
 Int16 CPopulation::m_nNumPedsInGroup[NUM_PED_GROUPS];
 Int16 CPopulation::m_nNumCarsInGroup[NUM_CAR_GROUPS];
 Int32 CPopulation::ms_nNumCivMale;
@@ -723,12 +723,12 @@ bool CPopulation::TestRoomForDummyObject(CObject *pObject)
 bool CPopulation::TestSafeForRealObject(CDummyObject *pDummy)
 {
     CColModel &cCol = CModelInfo::GetColModel(pDummy->GetModelIndex());
-    int32 nLeft = MAX((Int32)CMaths::Floor((pDummy->GetPosition().x - cCol.GetBoundRadius()) / 50.0f + 60.0f), 0);
-    int32 nBottom = MAX((Int32)CMaths::Floor((pDummy->GetPosition().y - cCol.GetBoundRadius()) / 50.0f + 60.0f), 0);
+    int32 nLeft = MAX((Int32)CMaths::Floor((pDummy->GetPosition().x - cCol.GetBoundRadius()) / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), 0);
+    int32 nBottom = MAX((Int32)CMaths::Floor((pDummy->GetPosition().y - cCol.GetBoundRadius()) / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), 0);
     int32 nRight =
-        MIN((Int32)CMaths::Floor((pDummy->GetPosition().x + cCol.GetBoundRadius()) / 50.0f + 60.0f), NUM_SECTORS_X);
+        MIN((Int32)CMaths::Floor((pDummy->GetPosition().x + cCol.GetBoundRadius()) / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), NUM_SECTORS_X);
     int32 nTop =
-        MIN((Int32)CMaths::Floor((pDummy->GetPosition().y + cCol.GetBoundRadius()) / 50.0f + 60.0f), NUM_SECTORS_Y);
+        MIN((Int32)CMaths::Floor((pDummy->GetPosition().y + cCol.GetBoundRadius()) / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), NUM_SECTORS_Y);
 
     CVector centre;
     float radius = pDummy->GetBoundRadius();
@@ -2696,8 +2696,8 @@ Int32 CPopulation::PickRiotRoadBlockCar()
         // test the source lacks (docs/decompiling.md, "Statements the asm shows"). Two lines without rows sit between
         // MI's and the test's in libGTASA's line table, where clang drops it, as C is never negative. (fmb,
         // 2026-11-20) Was FAKEMATCH #1082, now a note
-        if (C < 0)
-            continue;
+        if (MI < 0)
+            break;  // the members come first; PC, whose test was of C, looked the empty ones up
         if (((CVehicleModelInfo *)CModelInfo::GetModelInfo(MI))->GetVehicleList() != CARRATING_BIG &&
             ((CVehicleModelInfo *)CModelInfo::GetModelInfo(MI))->GetVehicleList() != CARRATING_MOPED &&
             ((CVehicleModelInfo *)CModelInfo::GetModelInfo(MI))->GetVehicleList() != CARRATING_MOTORBIKE)
@@ -2711,8 +2711,8 @@ Int32 CPopulation::PickRiotRoadBlockCar()
         // test the source lacks (docs/decompiling.md, "Statements the asm shows"). Two lines without rows sit between
         // MI's and the test's in libGTASA's line table, where clang drops it, as C is never negative. (fmb,
         // 2026-11-20) Was FAKEMATCH #1082, now a note
-        if (C < 0)
-            continue;
+        if (MI < 0)
+            break;  // the members come first; PC, whose test was of C, looked the empty ones up
         if (((CVehicleModelInfo *)CModelInfo::GetModelInfo(MI))->GetVehicleList() != CARRATING_BIG &&
             ((CVehicleModelInfo *)CModelInfo::GetModelInfo(MI))->GetVehicleList() != CARRATING_MOPED &&
             ((CVehicleModelInfo *)CModelInfo::GetModelInfo(MI))->GetVehicleList() != CARRATING_MOTORBIKE)
@@ -2734,6 +2734,44 @@ float CPopulation::FindPedMultiplierMotorway()
     if (m_bMoreCarsAndFewerPeds)
         return 1.0f;
     return 1.0f;
+}
+
+// A group the file doesn't have, or none of whose peds the IDEs have, gets the ped that's always loaded. The game picks
+// from every group, and divided by an empty one's number. Real names unknown: neither is PC's
+void CPopulation::FillEmptyPedGroups()
+{
+    for (Int32 Group = 0; Group < NUM_PED_GROUPS; Group++)
+    {
+        if (m_nNumPedsInGroup[Group] > 0)
+            continue;
+        SetNumPedsInGroup(Group, 1);
+        SetPedGroupPed(Group, 0, MODEL_MALE01);
+        for (Int32 C = 1; C < MAX_PEDS_IN_PED_GROUP; C++)
+            SetPedGroupPedIsEmpty(Group, C);
+    }
+}
+
+// And one with no car the first model that's a car
+void CPopulation::FillEmptyCarGroups()
+{
+    Int32 FirstCar;
+    for (FirstCar = 0; FirstCar < NUM_MODEL_INFOS; FirstCar++)
+    {
+        CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(FirstCar);
+        if (pModelInfo && pModelInfo->GetModelType() == MI_TYPE_VEHICLE &&
+            ((CVehicleModelInfo *)pModelInfo)->GetVehicleClass() == VEHICLE_TYPE_CAR)
+            break;
+    }
+
+    for (Int32 Group = 0; Group < NUM_CAR_GROUPS && FirstCar < NUM_MODEL_INFOS; Group++)
+    {
+        if (m_nNumCarsInGroup[Group] > 0)
+            continue;
+        SetNumCarsInGroup(Group, 1);
+        SetCarGroupCar(Group, 0, FirstCar);
+        for (Int32 C = 1; C < MAX_CARS_IN_CAR_GROUP; C++)
+            SetCarGroupCarIsEmpty(Group, C);
+    }
 }
 
 // #5778: a group holds every vehicle model (population.h), so AddMember never drops one
@@ -2800,7 +2838,7 @@ Int32 CLoadedCarGroup::PickRandomCar(bool bNotTooMany, const bool bOnlyPickNorma
 
     Int32 TotalFreq = 0;
     Int32 C;
-    Int16 aNormalMembers[MAX_LOADED_CAR_GROUP_MEMBERS];
+    Int32 aNormalMembers[MAX_LOADED_CAR_GROUP_MEMBERS];
     Int32 NumberOfNormalCars = 0;
     int32 VehicleClass;
 

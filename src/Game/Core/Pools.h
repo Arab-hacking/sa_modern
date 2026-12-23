@@ -33,29 +33,31 @@ class CVehicle;
 // #5729: the PtrNode (single), building and dummy pools are larger than PC's: with a Draw Distance over 1.8 or
 // DrawDistanceToFog the map's streamed IPLs load further out (CIplStore::SetIplsRequired), and a full dummy pool was a
 // crash (CDummyObject's new in CFileLoader::LoadObjectInstance)
-#define NUM_PTRNODE_SINGLES 200000  // real name unknown; #5729: PC 70000 (Pools.h's comment below)
-#define NUM_PTRNODE_DOUBLES 20000  // real name unknown; #5729: PC 3200
-#define NUM_ENTRYINFONODES 500  // real name unknown
-#define NUM_PEDS 140  // real name unknown
-#define NUM_VEHICLES 110  // real name unknown
-#define NUM_BUILDINGS 32000  // real name unknown; #5729: PC 13000; under 32767, IplDef's int16 firstBuilding/lastBuilding
-#define NUM_OBJECTS 350  // real name unknown
-#define NUM_DUMMIES 16000  // real name unknown; #5729: PC 2500
+// The limits are higher still now, for maps far larger than 1.0's (docs/limits.md): a mod with 130000 instances, all of
+// them in memory at once, fits. A building is in the list of each sector it overlaps, three or four on average
+#define NUM_PTRNODE_SINGLES 1000000  // real name unknown; #5729: PC 70000 (Pools.h's comment below)
+#define NUM_PTRNODE_DOUBLES 60000  // real name unknown; #5729: PC 3200
+#define NUM_ENTRYINFONODES 8000  // real name unknown; PC 500
+#define NUM_PEDS 500  // real name unknown; PC 140
+#define NUM_VEHICLES 500  // real name unknown; PC 110
+#define NUM_BUILDINGS 200000  // real name unknown; PC 13000
+#define NUM_OBJECTS 3000  // real name unknown; PC 350
+#define NUM_DUMMIES 60000  // real name unknown; #5729: PC 2500
 // #5778: PC's 10150 held the map's collision with about 160 to spare: the models' CColModels (one per model with
 // collision, made as the map's collision files load) took about 9990 of it, and each loaded vehicle and ped model takes
 // one more. A vehicle limit above PC's let enough vehicle models in to fill it, a crash (new CColModel's NULL in
 // ClumpCollisionStreamRead). With all 212 vehicle models loaded at Draw Distance 4 it held 10232 (vlim1's
-// measurements). Each model info holds one CColModel at most, and ModelInfo.h's stores have 14874 model infos in all,
-// so 15000 can't be full
-#define NUM_COLMODELS 15000  // real name unknown; #5778: PC 10150
-#define NUM_TASKS 500  // real name unknown
-#define NUM_EVENTS 200  // real name unknown
-#define NUM_POINTROUTES 64  // real name unknown
-#define NUM_PATROLROUTES 32  // real name unknown
-#define NUM_NODEROUTES 64  // real name unknown
-#define NUM_TASKALLOCATORS 16  // real name unknown
+// measurements). Each model info holds one CColModel at most, so 100000 is enough for that many models
+#define NUM_COLMODELS 100000  // real name unknown; PC 10150
+// these are used per ped, so they're about PC's times the peds'
+#define NUM_TASKS 5000  // real name unknown; PC 500
+#define NUM_EVENTS 1500  // real name unknown; PC 200
+#define NUM_POINTROUTES 256  // real name unknown; PC 64
+#define NUM_PATROLROUTES 128  // real name unknown; PC 32
+#define NUM_NODEROUTES 256  // real name unknown; PC 64
+#define NUM_TASKALLOCATORS 64  // real name unknown; PC 16
 #define NUM_PEDINTELLIGENCES NUM_PEDS  // real name unknown: one per ped
-#define NUM_PEDATTRACTORS 64  // real name unknown
+#define NUM_PEDATTRACTORS 256  // real name unknown; PC 64
 
 // The slots sized by hand, in bytes: each is its pool's largest class's size (Pools.cpp checks them under GTA_PORT).
 // Real names unknown: libGTASA's DWARF has only the char arrays
@@ -74,7 +76,7 @@ class CVehicle;
 #define PEDATTRACTOR_POOL_SLOT_SIZE 256  // real name unknown
 #endif
 // the 64-bit port's vehicle slot (#4421): CPlane's size on x86-64
-#define VEHICLE_POOL_SLOT_SIZE_64 3136  // real name unknown
+#define VEHICLE_POOL_SLOT_SIZE_64 3200  // real name unknown
 
 typedef class CPool<CPtrNodeSingleLink, CPtrNodeSingleLink> CPtrNodeSingleLinkPool;
 

@@ -104,16 +104,16 @@ public:
     };
     CEntity::CFlags m_nFlags;  // 0x1c
     uint16 RandomSeed;  // 0x20
-    int16 m_nModelIndex;  // 0x22
+    int32 m_nModelIndex;  // 0x22; an int16 on PC
     CReference *pReferences;  // 0x24
 protected:
     CLink<CEntity *> *m_pLastRenderedLink;  // 0x28
     uint16 m_nScanCode;  // 0x2c
-    uint8 m_iplIndex;  // 0x2e
+    uint16 m_iplIndex;  // 0x2e; a byte on PC (MAX_IPLDEFS)
     uint8 m_areaCode;  // 0x2f
     CEntity *m_pLod;  // 0x30
-    uint8 numLodChildren;  // 0x34
-    int8 numLodChildrenRendered;  // 0x35
+    uint16 numLodChildren;  // 0x34; bytes on PC: a LOD with more than 127 children lost count
+    int16 numLodChildrenRendered;  // 0x35
 public:
     struct CEntityInfo
     {
@@ -173,11 +173,11 @@ public:
     uint16 GetScanCode() const { return m_nScanCode; }
     void SetAreaCode(uint8 areaCode) { m_areaCode = areaCode; }
     uint8 GetAreaCode() const { return m_areaCode; }
-    void SetIplIndex(uint8 index) { m_iplIndex = index; }
+    void SetIplIndex(uint16 index) { m_iplIndex = index; }
     // CIplStore reads m_iplIndex directly (no inline accessor in its DWARF)
     friend class CIplStore;
     friend class CStreaming;  // DeleteLeastUsedEntityRwObject walks m_pLod directly
-    uint8 GetIplIndex() { return m_iplIndex; }
+    uint16 GetIplIndex() { return m_iplIndex; }
     virtual void SetModelIndex(uint32 index);  // vtable 5
     virtual void SetModelIndexNoCreate(uint32 index);  // vtable 6
     uint32 GetModelIndex() const { return m_nModelIndex; }

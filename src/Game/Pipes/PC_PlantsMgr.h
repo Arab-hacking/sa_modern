@@ -45,7 +45,7 @@ struct PPTriPlant
     CVector V2;
     CVector V3;
     CVector center;
-    uint16 model_id;
+    int32 model_id;
     uint16 num_plants;
     RwV2d scale;
     RwTexture *texture_ptr;

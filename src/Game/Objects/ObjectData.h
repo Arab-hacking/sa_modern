@@ -7,7 +7,7 @@
 class FxSystemBP_c;
 
 // CObjectData::ms_aObjectInfo's size: the five built-in entries, then object.dat's
-#define NUM_OBJECT_INFOS 160  // real name unknown
+#define NUM_OBJECT_INFOS 4096  // real name unknown; PC 160
 // the built-in entries CObjectData::Initialise sets up ahead of object.dat's (Android has the literals)
 #define OBJECT_INFO_DEFAULT 0  // real name unknown: the default object, the camera collides with it
 #define OBJECT_INFO_NO_CAMERA_COLLISION 1  // real name unknown: the default, CAMERA_DISALLOW_COLLISION

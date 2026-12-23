@@ -63,11 +63,12 @@ public:
     CObject *pObject;
     Int32 MonetaryValue;
     UInt32 RegenerationTime;
-    Int16 CoorsX;
-    Int16 CoorsY;
-    Int16 CoorsZ;
+    // PC's are Int16s and a UInt16 MI (Arch64Serialize.h's CPickupSerialize has them so)
+    Int32 CoorsX;
+    Int32 CoorsY;
+    Int32 CoorsZ;
     UInt16 MoneyPerDay;
-    UInt16 MI;
+    Int32 MI;
     UInt16 ReferenceIndex;
     UInt8 Type;
     UInt8 State : 1;
@@ -160,7 +161,7 @@ public:
     static void CreatePickupCoorsCloseToCoors(float InX, float InY, float InZ, float *pResultX, float *pResultY,
                                               float *pResultZ);
     static bool TestForPickupsInBubble(CVector TestCoors, float Radius);
-    static bool GivePlayerGoodiesWithPickUpMI(UInt16 MI, Int32 Player);
+    static bool GivePlayerGoodiesWithPickUpMI(Int32 MI, Int32 Player);
     static void PassTime(UInt32 MilliSeconds);
     static void AddToCollectedPickupsArray(int32 ArrayIndex);
     static int32 GetNewUniquePickupIndex(int32 ArrayIndex);

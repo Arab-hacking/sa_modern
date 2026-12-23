@@ -3285,10 +3285,10 @@ bool CVehicle::DoBladeCollision(CVector vecPos, CMatrix &mat, int16 nAxisDirn, f
     CVector vecCenterPos = mat * vecPos;
 
     bool bHitSomething = false;
-    int32 nLeft = MAX((Int32)CMaths::Floor((vecCenterPos.x - fRadius) / 50.0f + 60.0f), 0);
-    int32 nBottom = MAX((Int32)CMaths::Floor((vecCenterPos.y - fRadius) / 50.0f + 60.0f), 0);
-    int32 nRight = MIN((Int32)CMaths::Floor((vecCenterPos.x + fRadius) / 50.0f + 60.0f), NUM_SECTORS_X);
-    int32 nTop = MIN((Int32)CMaths::Floor((vecCenterPos.y + fRadius) / 50.0f + 60.0f), NUM_SECTORS_Y);
+    int32 nLeft = MAX((Int32)CMaths::Floor((vecCenterPos.x - fRadius) / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), 0);
+    int32 nBottom = MAX((Int32)CMaths::Floor((vecCenterPos.y - fRadius) / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), 0);
+    int32 nRight = MIN((Int32)CMaths::Floor((vecCenterPos.x + fRadius) / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), NUM_SECTORS_X);
+    int32 nTop = MIN((Int32)CMaths::Floor((vecCenterPos.y + fRadius) / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), NUM_SECTORS_Y);
 
     CWorld::AdvanceCurrentScanCode();
 
@@ -5739,7 +5739,7 @@ void CVehicle::SetupUpgradesAfterLoad()
 {
     for (int32 i = 0; i < NUM_VEHICLE_UPGRADES; i++)
     {
-        int16 upgrade = m_upgrades[i];
+        int32 upgrade = m_upgrades[i];
         if (upgrade != -1)
         {
             m_upgrades[i] = -1;

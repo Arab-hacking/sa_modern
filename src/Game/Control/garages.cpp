@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <string.h>
 #include "gamelogic.h"
 #include "../Collision/ColModel.h"
@@ -191,6 +192,13 @@ Int16 CGarages::AddOne(float BaseX, float BaseY, float BaseZ, float Point1X, flo
                        float Point2Y, float CeilingZ, UInt8 Type, UInt32 ModelIndexToBeCollected, char *pName,
                        UInt32 FlagsFromMax)
 {
+    if (NumGarages >= MAX_NUM_GARAGES)
+    {
+        // PC wrote past the array
+        fprintf(stderr, "garages: more than %d, %s is left out\n", MAX_NUM_GARAGES, pName);
+        return -1;
+    }
+
     aGarages[NumGarages].MinX = MIN(MIN(MIN(BaseX, Point1X), Point2X), Point1X + Point2X - BaseX);
     aGarages[NumGarages].MaxX = MAX(MAX(MAX(BaseX, Point1X), Point2X), Point1X + Point2X - BaseX);
     aGarages[NumGarages].MinY = MIN(MIN(MIN(BaseY, Point1Y), Point2Y), Point1Y + Point2Y - BaseY);
@@ -2109,7 +2117,7 @@ void CStoredCar::StoreCar(CVehicle *pCar)
     FlagsLocal = pCar->hFlagsLocal;
     Comp1 = pCar->m_comp1;
     Comp2 = pCar->m_comp2;
-    Bits = 0;
+    Bits = pCar->GetModelIndex() >> 16 << STOREDCAR_MODEL_SHIFT;
     if (pCar->m_nPhysicalFlags.bNotDamagedByBullets)
         Bits |= STOREDCAR_BULLETPROOF;
     if (pCar->m_nPhysicalFlags.bNotDamagedByFlames)
@@ -2133,7 +2141,11 @@ void CStoredCar::StoreCar(CVehicle *pCar)
     }
 
     for (int32 i = 0; i < NUM_VEHICLE_UPGRADES; i++)
-        CarMods[i] = pCar->GetVehicleUpgradeArray()[i];
+    {
+        // the save's are int16s, so a part past those isn't kept
+        const Int32 Mod = pCar->GetVehicleUpgradeArray()[i];
+        CarMods[i] = Mod == (int16)Mod ? Mod : -1;
+    }
     PaintJob = pCar->GetRemapIndex();
 
     m_nNitroBoosts = pCar->m_nNitroBoosts;
@@ -2142,8 +2154,9 @@ void CStoredCar::StoreCar(CVehicle *pCar)
 CVehicle *CStoredCar::RestoreCar()
 {
     CVehicle *pNewVehicle;
+    const Int32 Model = GetModel();
 
-    CStreaming::RequestModel(ModelIndex, STRFLAG_FORCE_LOAD);
+    CStreaming::RequestModel(Model, STRFLAG_FORCE_LOAD);
 
     for (int32 i = 0; i < NUM_VEHICLE_UPGRADES; i++)
     {
@@ -2153,7 +2166,7 @@ CVehicle *CStoredCar::RestoreCar()
         }
     }
 
-    if (CStreaming::HasModelLoaded(ModelIndex))
+    if (CStreaming::HasModelLoaded(Model))
     {
         for (int32 i = 0; i < NUM_VEHICLE_UPGRADES; i++)
         {
@@ -2164,46 +2177,46 @@ CVehicle *CStoredCar::RestoreCar()
 
         CVehicleModelInfo::SetComponentsToUse(Comp1, Comp2);
 
-        switch (((CVehicleModelInfo *)CModelInfo::GetModelInfo(ModelIndex))->GetVehicleClass())
+        switch (((CVehicleModelInfo *)CModelInfo::GetModelInfo(Model))->GetVehicleClass())
         {
         case VEHICLE_TYPE_MONSTERTRUCK:
-            pNewVehicle = new CMonsterTruck(ModelIndex, RANDOM_VEHICLE);
+            pNewVehicle = new CMonsterTruck(Model, RANDOM_VEHICLE);
             break;
         case VEHICLE_TYPE_QUADBIKE:
-            pNewVehicle = new CQuadBike(ModelIndex, RANDOM_VEHICLE);
+            pNewVehicle = new CQuadBike(Model, RANDOM_VEHICLE);
             break;
         case VEHICLE_TYPE_HELI:
-            pNewVehicle = new CHeli(ModelIndex, RANDOM_VEHICLE);
+            pNewVehicle = new CHeli(Model, RANDOM_VEHICLE);
             break;
         case VEHICLE_TYPE_PLANE:
-            pNewVehicle = new CPlane(ModelIndex, RANDOM_VEHICLE);
+            pNewVehicle = new CPlane(Model, RANDOM_VEHICLE);
             break;
         case VEHICLE_TYPE_BIKE:
-            pNewVehicle = new CBike(ModelIndex, RANDOM_VEHICLE);
+            pNewVehicle = new CBike(Model, RANDOM_VEHICLE);
             ((CBike *)pNewVehicle)->m_nBikeFlags.bOnSideStand = true;
             break;
         case VEHICLE_TYPE_BMX:
-            pNewVehicle = new CBmx(ModelIndex, RANDOM_VEHICLE);
+            pNewVehicle = new CBmx(Model, RANDOM_VEHICLE);
             ((CBike *)pNewVehicle)->m_nBikeFlags.bOnSideStand = true;
             break;
         case VEHICLE_TYPE_TRAILER:
-            pNewVehicle = new CTrailer(ModelIndex, RANDOM_VEHICLE);
+            pNewVehicle = new CTrailer(Model, RANDOM_VEHICLE);
             break;
         case VEHICLE_TYPE_BOAT:
-            pNewVehicle = new CBoat(ModelIndex, RANDOM_VEHICLE);
+            pNewVehicle = new CBoat(Model, RANDOM_VEHICLE);
             break;
         case VEHICLE_TYPE_TRAIN:
             // Fix from SilentPatch (MIT, by Silent): a train stored in a garage (StoreAndRemoveCarsForThisHideOut
             // stores whatever vehicle is inside) came back as a CAutomobile, the default below, built from a train's
             // model, and the game crashed. It's made a CTrain, derailed as CTrain::ProcessControl derails one, so it
             // stays where it was put off the tracks and collides as a derailed train does
-            pNewVehicle = new CTrain(ModelIndex, RANDOM_VEHICLE);
+            pNewVehicle = new CTrain(Model, RANDOM_VEHICLE);
             ((CTrain *)pNewVehicle)->m_nTrainFlags.bDerailed = true;
             pNewVehicle->m_nPhysicalFlags.bInfiniteMass = false;
             pNewVehicle->m_nPhysicalFlags.bDontProcessCollisionOurSelves = false;
             break;
         default:
-            pNewVehicle = new CAutomobile(ModelIndex, RANDOM_VEHICLE, true);
+            pNewVehicle = new CAutomobile(Model, RANDOM_VEHICLE, true);
             break;
         }
 

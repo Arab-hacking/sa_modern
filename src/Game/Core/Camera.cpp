@@ -2175,13 +2175,13 @@ void CCam::Process_Editor(const CVector &ThisCamsTarget, float TargetOrientation
             CWorld::Players[CWorld::PlayerInFocus].pPed->SetPosition(Source.x, Source.y, Source.z);
     }
 
-    while (Source.x / 50.0f + 60.0f > 115.0f)
+    while (Source.x / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2 > 115.0f)
         Source.x -= 1.0f;
-    while (Source.x / 50.0f + 60.0f < 5.0f)
+    while (Source.x / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2 < 5.0f)
         Source.x += 1.0f;
-    while (Source.y / 50.0f + 60.0f > 115.0f)
+    while (Source.y / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2 > 115.0f)
         Source.y -= 1.0f;
-    while (Source.y / 50.0f + 60.0f < 5.0f)
+    while (Source.y / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2 < 5.0f)
         Source.y += 1.0f;
 
     GetVectorsReadyForRW();
@@ -12404,7 +12404,7 @@ void CCam::Process_FollowCar_SA(const CVector &ThisCamsTarget, float TargetOrien
     // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3324).
     // libGTASA's DWARF declares ModelIndex uint32 (line 4436); with uint32 the function is 1975 bytes
     // off
-    int16 ModelIndex = pVehicle->GetModelIndex();
+    int32 ModelIndex = pVehicle->GetModelIndex();
     // Fix from SilentPatch (MIT, by Silent): the firela's ladder takes the stick's up and down (Automobile.cpp's
     // ProcessControl), so the camera doesn't, as for the other vehicles with moving parts
     if (ModelIndex == MODEL_PACKER || ModelIndex == MODEL_DOZER || ModelIndex == MODEL_DUMPER ||

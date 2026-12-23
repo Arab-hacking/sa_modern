@@ -12,7 +12,7 @@
 #include "../Vehicles/Planes.h"
 
 void CRemote::GivePlayerRemoteControlledCar(float CoorX, float CoorY, float CoorZ, float Orientation,
-                                            uint16 nModelIndex)
+                                            int32 nModelIndex)
 {
     CAutomobile *pNewCar;
     bool bFoundGround;

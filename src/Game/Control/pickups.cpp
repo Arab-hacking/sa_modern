@@ -1657,7 +1657,7 @@ bool CPickups::TestForPickupsInBubble(CVector TestCoors, float Radius)
     return false;
 }
 
-bool CPickups::GivePlayerGoodiesWithPickUpMI(UInt16 MI, Int32 Player)
+bool CPickups::GivePlayerGoodiesWithPickUpMI(Int32 MI, Int32 Player)
 {
     CPlayerPed *pPlayerPed;
 
@@ -1754,7 +1754,7 @@ void CPickup::GiveUsAPickUpObject(CObject **ppObject, Int32 ForcedObjectIndex)
 {
     *ppObject = NULL;
 
-    int16 MI2 = -1;
+    int32 MI2 = -1;
 
     if (CCutsceneMgr::IsCutsceneLoaded())
         return;

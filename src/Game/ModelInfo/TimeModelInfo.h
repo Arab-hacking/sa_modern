@@ -10,7 +10,7 @@ class CTimeInfo
 protected:
     uint8 m_on;
     uint8 m_off;
-    int16 m_otherModel;
+    int32 m_otherModel;  // an int16 on PC
 public:
     CTimeInfo() { m_otherModel = -1; }
     void SetTimes(uint8 timeOn, uint8 timeOff)

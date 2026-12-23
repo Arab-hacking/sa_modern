@@ -22,9 +22,9 @@
 #define ATTRZONE_FEWERCARS 0x8000
 
 // CCullZones' zone arrays. Real names unknown: Android has the literals
-#define NUM_ATTRIBUTE_ZONES 1300  // real name unknown
-#define NUM_TUNNEL_ATTRIBUTE_ZONES 40  // real name unknown
-#define NUM_MIRROR_ATTRIBUTE_ZONES 72  // real name unknown
+#define NUM_ATTRIBUTE_ZONES 8000  // real name unknown; 1300 on PC
+#define NUM_TUNNEL_ATTRIBUTE_ZONES 1000  // real name unknown; 40 on PC
+#define NUM_MIRROR_ATTRIBUTE_ZONES 1000  // real name unknown; 72 on PC
 // CMirrorAttributeZone::MirrorNormalX/Y/Z: the normal's components in hundredths, in an Int8 each. Real name unknown
 #define MIRROR_NORMAL_SCALE 100.0f  // real name unknown
 // CCullZones::Update looks the zones up every eighth frame, the camera's on one frame and the player's on another.

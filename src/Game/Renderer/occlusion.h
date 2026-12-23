@@ -85,9 +85,9 @@ public:
 };
 
 // Names ours, not the original's (unconfirmed)
-#define NUM_OCCLUDERS 1000
-#define NUM_INTERIOR_OCCLUDERS 40
-#define NUM_ACTIVE_OCCLUDERS 28
+#define NUM_OCCLUDERS 8000  // 1000 on PC
+#define NUM_INTERIOR_OCCLUDERS 1000  // 40 on PC
+#define NUM_ACTIVE_OCCLUDERS 64  // 28 on PC
 
 // ProcessLineSegment: an edge with an end behind the camera is cut where it crosses this view depth. Real name unknown
 #define OCCLUSION_NEAR_CLIP_Z 1.1f  // real name unknown

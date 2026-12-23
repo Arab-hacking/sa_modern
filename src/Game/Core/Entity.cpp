@@ -26,6 +26,7 @@ inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce)
 
 // Placeable.h and Rect.h ahead of Entity.h: the original's layout places them. Its copy run has Placeable.h's
 // HasFullTransform (5327e0), then CRect::Add (5327f0), then ColModel.h's GetBoundOffset (532850), which Entity.h brings
+#include <stdio.h>
 #include "Placeable.h"
 #include "../Maths/Rect.h"
 #include "Entity.h"
@@ -1062,8 +1063,37 @@ bool CEntity::GetIsBoundingBoxOnScreen()
     return true;
 }
 
+// The bounds of a model that no .col file has, from the entity's place. A guess. Real name unknown: not PC's
+#define NO_COL_MODEL_BOUND_RADIUS 50.0f
+
+// Not PC's, which crashed: a building's or dummy's model with no collision model by now gets one with nothing to hit
+static CColModel *pEmptyColModel;  // real name unknown
+static void GiveEmptyColModel(CEntity *pEntity)
+{
+    static int32 numGiven = 0;
+    CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(pEntity->GetModelIndex());
+
+    if (pEmptyColModel == NULL)
+    {
+        const float r = NO_COL_MODEL_BOUND_RADIUS;
+        pEmptyColModel = new CColModel;
+        pEmptyColModel->SetBoundRadius(r);
+        pEmptyColModel->SetBoundBoxMin(CVector(-r, -r, -r));
+        pEmptyColModel->SetBoundBoxMax(CVector(r, r, r));
+    }
+    if (++numGiven <= 20)
+        fprintf(stderr, "collision: model %d has none, so nothing can hit it%s\n", pEntity->GetModelIndex(),
+                numGiven == 20 ? "; no more of these are said" : "");
+    pModelInfo->SetColModel(pEmptyColModel, false);
+}
+
 void CEntity::Add()
 {
+    if (!CModelInfo::GetModelInfo(m_nModelIndex)->HasColModel())
+        GiveEmptyColModel(this);
+    if (pEmptyColModel && &CModelInfo::GetModelInfo(m_nModelIndex)->GetColModel() == pEmptyColModel)
+        SetUsesCollision(false);  // as LoadObjectInstance does with a model that has nothing to hit
+
     CRect rect = GetBoundRect();
     Add(rect);
 }

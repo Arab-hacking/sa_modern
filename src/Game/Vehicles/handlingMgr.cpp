@@ -3,6 +3,7 @@
 #include "../Core/Camera.h"
 #include "../Maths/Maths.h"
 
+#include <stdio.h>
 #include <string.h>
 
 // libGTASA puts both operations of each of ConvertBikeDataToWorldUnits' and ConvertBikeDataToGameUnits' conversions
@@ -16,7 +17,7 @@
 int32 handlingMgrUnreferencedWord;
 
 const char *HandlingFilename = "HANDLING.CFG";
-char VehicleNames[VT_MAX][MAX_KEYWORD_LENGTH] = {
+char VehicleNames[MAX_HANDLING_IDS][MAX_KEYWORD_LENGTH] = {
     "LANDSTAL", "BRAVURA",  "BUFFALO",  "LINERUN",   "PEREN",     "SENTINEL",  "DUMPER",    "FIRETRUK", "TRASH",
     "STRETCH",  "MANANA",   "INFERNUS", "VOODOO",    "PONY",      "MULE",      "CHEETAH",   "AMBULAN",  "MOONBEAM",
     "ESPERANT", "TAXI",     "WASHING",  "BOBCAT",    "MRWHOOP",   "BFINJECT",  "PREMIER",   "ENFORCER", "SECURICA",
@@ -46,37 +47,41 @@ char VehicleNames[VT_MAX][MAX_KEYWORD_LENGTH] = {
 // used once with no meaning beyond it. Android's handlingMgr.cpp has 16 of their 16 values as literals too, and no name
 // is known for them, so they stay numbers (#4452).
 
-// The last test is `!bfound`: with `if (bfound) return index;` cl gives nWidth edx instead of ecx
-// `strncmp(...) == 0`: libGTASA's compare is at the `==` (:39) and the call at :7, one column left of a `!` form's
-int cHandlingDataMgr::FindExactWord(char *szLine, char *szArray, int nWidth, int nMaxCount)
+// The id of a name in handling.cfg. PC looked for the first of its names that the line's word starts with
+// (FindExactWord), and gave a word with none the id past its last, whose data was over the bikes'. Here the whole word
+// counts, and a new one gets an id of its own; past MAX_HANDLING_IDS of them all go to an entry that nothing uses. Real
+// name unknown
+int cHandlingDataMgr::AddHandlingId(const char *pName)
 {
-    bool bfound = false;
-    int index = 0, len = 0;
-    char *ptrArray = szArray;
-    char szKeyword[20];
+    int32 id;
 
-    while (true)
+    if (pName == NULL)  // a line of blanks: PC crashed
+        return MAX_HANDLING_IDS;
+
+    for (id = 0; id < m_nNumHandlingIds; id++)
     {
-        len = (int)strlen(ptrArray);
-        strncpy(szKeyword, ptrArray, len);
-
-        if (strncmp(szLine, szKeyword, len) == 0)
-            bfound = true;
-        else
-            index++;
-
-        if (!bfound)
-            ptrArray += nWidth;
-        if (bfound)
-            break;
-        if (index >= nMaxCount)
-            break;
+        if (!strncmp(pName, VehicleNames[id], MAX_KEYWORD_LENGTH - 1))
+            return id;
     }
 
-    if (!bfound)
-        return nMaxCount;
+    if (id == MAX_HANDLING_IDS)
+    {
+        fprintf(stderr, "handling.cfg: more than %d names, %s is left out\n", MAX_HANDLING_IDS, pName);
+        return id;
+    }
 
-    return index;
+    strncpy(VehicleNames[id], pName, MAX_KEYWORD_LENGTH - 1);
+    VehicleNames[id][MAX_KEYWORD_LENGTH - 1] = '\0';
+    m_nNumHandlingIds++;
+    return id;
+}
+
+// The entry of an id past PC's in the bikes', planes' or boats' data: its own, or a new one. Real name unknown
+int16 cHandlingDataMgr::AddExtraHandling(int16 *pEntries, int32 id, int32 numPC, int32 &numExtra)
+{
+    if (pEntries[id] == 0 && numExtra < NUM_EXTRA_HANDLING_DATA)
+        pEntries[id] = numPC + numExtra++;
+    return pEntries[id];
 }
 
 // Android's place (handlingMgr.cpp:64): tHandlingData's, tFlyingHandlingData's and tBoatHandlingData's implicit
@@ -84,19 +89,22 @@ int cHandlingDataMgr::FindExactWord(char *szLine, char *szArray, int nWidth, int
 cHandlingDataMgr::cHandlingDataMgr()
 {
     memset(this, 0, sizeof(cHandlingDataMgr));
+    m_nNumHandlingIds = VT_MAX;
 }
 
 int32 cHandlingDataMgr::GetHandlingId(const char *pName)
 {
     int32 i;
 
-    for (i = 0; i < VT_MAX; i++)
+    for (i = 0; i < m_nNumHandlingIds; i++)
     {
-        if (!strncmp(pName, VehicleNames[i], MAX_KEYWORD_LENGTH))
-            break;
+        if (!strncmp(pName, VehicleNames[i], MAX_KEYWORD_LENGTH - 1))
+            return i;
     }
 
-    return i;
+    // PC returned the id past its last, whose data wasn't handling's
+    fprintf(stderr, "handling.cfg has no %s: a vehicle gets %s's\n", pName, VehicleNames[0]);
+    return 0;
 }
 
 void cHandlingDataMgr::ConvertDataToWorldUnits(tHandlingData *pHand)
@@ -158,7 +166,9 @@ void cHandlingDataMgr::ConvertDataToGameUnits(tHandlingData *pHand)
         pHand->Transmission.m_fMaxReverseVelocity = MIN(-0.2f, pHand->Transmission.m_fMaxFlatVelocity * -0.25f);
     }
     // the original tests for a bike before setting the velocities, and against VT_FREEWAY where Android has VT_PREDATOR
-    else if (pHand->nVehicleID >= VT_BIKE && pHand->nVehicleID <= VT_FREEWAY)
+    // (a name that's not PC's is a bike's when its model flags say so)
+    else if ((pHand->nVehicleID >= VT_BIKE && pHand->nVehicleID <= VT_FREEWAY) ||
+             ((int32)pHand->nVehicleID >= VT_MAX && (pHand->mFlags & MF_IS_BIKE)))
     {
         pHand->Transmission.m_fMaxFlatVelocity = fSpeed;
         pHand->Transmission.m_fMaxVelocity = fSpeed * 1.2f;
@@ -195,23 +205,32 @@ void cHandlingDataMgr::ConvertBikeDataToGameUnits(tBikeHandlingData *pBikeHand)
     pBikeHand->fStoppieBalancePoint = CMaths::Sin(DEGTORAD(pBikeHand->fStoppieBalancePoint));
 }
 
+tBikeHandlingData *cHandlingDataMgr::GetBikePointer(int32 bike)
+{
+    if (bike >= FIRST_BIKE_HANDLING && bike < FIRST_BIKE_HANDLING + NUM_BIKE_HANDLING_DATA)
+        return &m_aBikeHandlingData[bike - FIRST_BIKE_HANDLING];
+
+    // PC had no test: a bike with another kind's handling read past the bikes' data
+    return &m_aBikeHandlingData[bike >= VT_MAX ? m_aExtraBike[bike] : 0];
+}
+
 // Equivalent: only the lea's registers are the other way round: the original has [ecx + eax + 7b24h], with this as the base, where
 // this has [eax + ecx + 7b24h], as GetBoatPointer has in the original (1 byte). Indexing, pointer arithmetic in either
 // order, casts, a local index, a ternary and 1 to 7 dead locals all give the same lea
-tFlyingHandlingData *cHandlingDataMgr::GetFlyingPointer(uint8 plane)
+tFlyingHandlingData *cHandlingDataMgr::GetFlyingPointer(int32 plane)
 {
     if (plane >= VT_SEAPLANE && plane <= VT_RCRAIDER)
         return &m_aFlyingHandlingData[plane - VT_SEAPLANE];
 
-    return &m_aFlyingHandlingData[0];
+    return &m_aFlyingHandlingData[plane >= VT_MAX ? m_aExtraFlying[plane] : 0];
 }
 
-tBoatHandlingData *cHandlingDataMgr::GetBoatPointer(uint8 boat)
+tBoatHandlingData *cHandlingDataMgr::GetBoatPointer(int32 boat)
 {
     if (boat >= VT_PREDATOR && boat <= VT_SEAPLANE)
         return &m_aBoatHandlingData[boat - VT_PREDATOR];
 
-    return &m_aBoatHandlingData[0];
+    return &m_aBoatHandlingData[boat >= VT_MAX ? m_aExtraBoat[boat] : 0];
 }
 
 cHandlingDataMgr mod_HandlingManager;

@@ -292,10 +292,10 @@ CObject *CPlayerInfo::FindObjectToSteal(CPed *pPed)
     float MinY = vecTargetPos.y - 3.0f;
     float MaxY = vecTargetPos.y + 3.0f;
 
-    Int32 nLeft = MAX((Int32)CMaths::Floor(MinX / 50.0f + 60.0f), 0);
-    Int32 nBottom = MAX((Int32)CMaths::Floor(MinY / 50.0f + 60.0f), 0);
-    Int32 nRight = MIN((Int32)CMaths::Floor(MaxX / 50.0f + 60.0f), NUM_SECTORS_X - 1);
-    Int32 nTop = MIN((Int32)CMaths::Floor(MaxY / 50.0f + 60.0f), NUM_SECTORS_Y - 1);
+    Int32 nLeft = MAX((Int32)CMaths::Floor(MinX / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), 0);
+    Int32 nBottom = MAX((Int32)CMaths::Floor(MinY / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), 0);
+    Int32 nRight = MIN((Int32)CMaths::Floor(MaxX / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), NUM_SECTORS_X - 1);
+    Int32 nTop = MIN((Int32)CMaths::Floor(MaxY / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), NUM_SECTORS_Y - 1);
 
     CWorld::AdvanceCurrentScanCode();
 

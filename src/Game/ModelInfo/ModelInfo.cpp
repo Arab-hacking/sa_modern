@@ -10,6 +10,8 @@
 #include "../Core/KeyGen.h"
 #include "../Renderer/2DEffect.h"
 #include "VehicleModelInfo.h"
+#include <map>
+#include <stdio.h>
 
 static CStore<CAtomicModelInfo, NUM_ATOMIC_MODEL_INFOS> ms_atomicModelStore;
 static CStore<CDamageAtomicModelInfo, NUM_DAMAGE_ATOMIC_MODEL_INFOS> ms_damageAtomicModelStore;
@@ -127,64 +129,105 @@ void CModelInfo::ShutDown()
     ms_2dEffectStore.SetItemsUsed(0);
 }
 
+// The models by their names' keys, not PC's: PC went through all its 20000 model infos for each name, which takes many
+// seconds of loading with the map mods' tens of thousands of models and files. ModelsByKey has the first model of each
+// bucket and NextWithBucket the next, by index. It's made again when a model has been added or named since. The models
+// read before the table are few (a time model looks for its other one), so that's rare
+#define NUM_MODEL_BUCKETS 65536  // real name unknown; a power of 2
+bool CBaseModelInfo::ms_bModelsChanged = true;
+static int32 ModelsByKey[NUM_MODEL_BUCKETS];
+static int32 NextWithBucket[NUM_MODEL_INFOS];
+
+int32 CModelInfo::FindKey(uint32 key, int32 from)
+{
+    if (CBaseModelInfo::ms_bModelsChanged)
+    {
+        CBaseModelInfo::ms_bModelsChanged = false;
+        for (int32 i = 0; i < NUM_MODEL_BUCKETS; i++)
+            ModelsByKey[i] = -1;
+        for (int32 i = NUM_MODEL_INFOS - 1; i >= 0; i--)
+        {
+            if (ms_modelInfoPtrs[i] == NULL)
+                continue;
+            int32 &first = ModelsByKey[ms_modelInfoPtrs[i]->GetHashKey() & (NUM_MODEL_BUCKETS - 1)];
+            NextWithBucket[i] = first;
+            first = i;
+        }
+    }
+
+    int32 below = -1;
+    for (int32 i = ModelsByKey[key & (NUM_MODEL_BUCKETS - 1)]; i != -1; i = NextWithBucket[i])
+    {
+        if (ms_modelInfoPtrs[i]->GetHashKey() != key)
+            continue;
+        if (i >= from)
+            return i;
+        below = i;
+    }
+    return below;
+}
+
+#define SKIPPED_MODEL_INDEX 0x30000  // real name unknown
+static_assert(NUM_MODEL_INFOS <= 0x40000 && MAX_DIRECT_MODEL_ID < SKIPPED_MODEL_INDEX, "SKIPPED_MODEL_INDEX's place");
+
+int32 CModelInfo::GetIndexFromId(int32 id)
+{
+    static std::map<int32, int32> LargeIds;
+    static bool bSaidFull = false;
+
+    if (id < 0)
+        return -1;
+    // the two whose low 16 bits are 0, which is a garage's no car (CStoredCar), get another index, as the large ids do
+    if (id < MAX_DIRECT_MODEL_ID && (id == 0 || (id & 0xffff) != 0))
+        return id;
+
+    std::map<int32, int32>::iterator it = LargeIds.find(id);
+    if (it != LargeIds.end())
+        return it->second;
+    if (LargeIds.size() >= NUM_MODEL_INFOS - MAX_DIRECT_MODEL_ID - 1)
+    {
+        if (!bSaidFull)
+            fprintf(stderr, "models: more than %d model ids over %d, the rest are left out\n",
+                    NUM_MODEL_INFOS - MAX_DIRECT_MODEL_ID, MAX_DIRECT_MODEL_ID - 1);
+        bSaidFull = true;
+        return -1;
+    }
+    int32 index = MAX_DIRECT_MODEL_ID + (int32)LargeIds.size();
+    // the index whose low 16 bits are 0 isn't given either, and the ids after it go one further
+    if (index >= SKIPPED_MODEL_INDEX)
+        index++;
+    LargeIds[id] = index;
+    return index;
+}
+
 CBaseModelInfo *CModelInfo::GetModelInfo(const char *pName, int32 *pIndex)
 {
     uint32 hashKey = CKeyGen::GetUppercaseKey(pName);
 
-    CBaseModelInfo *pModel;
+    int32 i = FindKey(hashKey, ms_lastPositionSearched);
+    if (i == -1)
+        return NULL;
 
-    for (int32 i = ms_lastPositionSearched; i < NUM_MODEL_INFOS; i++)
-    {
-        pModel = ms_modelInfoPtrs[i];
+    if (pIndex)
+        *pIndex = i;
 
-        if (pModel && pModel->GetHashKey() == hashKey)
-        {
-            if (pIndex)
-                *pIndex = i;
-
-            ms_lastPositionSearched = i;
-            return pModel;
-        }
-    }
-
-    for (int32 i = ms_lastPositionSearched; i >= 0; i--)
-    {
-        pModel = ms_modelInfoPtrs[i];
-
-        if (pModel && pModel->GetHashKey() == hashKey)
-        {
-            if (pIndex)
-                *pIndex = i;
-
-            ms_lastPositionSearched = i;
-            return pModel;
-        }
-    }
-
-    return NULL;
+    ms_lastPositionSearched = i;
+    return ms_modelInfoPtrs[i];
 }
 
 CBaseModelInfo *CModelInfo::GetModelInfoFromHashKey(uint32 key, int32 *pIndex)
 {
-    CBaseModelInfo *pModel;
+    int32 i = FindKey(key, 0);
+    if (i == -1)
+        return NULL;
 
-    for (int32 i = 0; i < NUM_MODEL_INFOS; i++)
-    {
-        pModel = ms_modelInfoPtrs[i];
+    if (pIndex)
+        *pIndex = i;
 
-        if (pModel && pModel->GetHashKey() == key)
-        {
-            if (pIndex)
-                *pIndex = i;
-
-            return pModel;
-        }
-    }
-
-    return NULL;
+    return ms_modelInfoPtrs[i];
 }
 
-CBaseModelInfo *CModelInfo::GetModelInfoUInt16(const char *pName, UInt16 *pIndex)
+CBaseModelInfo *CModelInfo::GetModelInfoUInt16(const char *pName, Int32 *pIndex)
 {
     int32 val = 0;
     CBaseModelInfo *pData = GetModelInfo(pName, &val);
@@ -197,18 +240,9 @@ CBaseModelInfo *CModelInfo::GetModelInfoUInt16(const char *pName, UInt16 *pIndex
 
 CBaseModelInfo *CModelInfo::GetModelInfo(const char *pName, int32 start, int32 end)
 {
-    uint32 hashKey = CKeyGen::GetUppercaseKey(pName);
-    CBaseModelInfo *pModel;
+    int32 i = FindKey(CKeyGen::GetUppercaseKey(pName), start);
 
-    for (int32 i = start; i <= end; i++)
-    {
-        pModel = ms_modelInfoPtrs[i];
-
-        if (pModel && pModel->GetHashKey() == hashKey)
-            return pModel;
-    }
-
-    return NULL;
+    return i >= start && i <= end ? ms_modelInfoPtrs[i] : NULL;
 }
 
 CStore<C2dEffect, NUM_2DEFFECTS> &CModelInfo::Get2dEffectStore()

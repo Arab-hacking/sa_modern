@@ -121,8 +121,8 @@ struct RwStream;
 #define UPSIDEDOWN_CAR_TIME 2000  // real name unknown
 // IS_CAR_UPSIDEDOWN asks the same of a car's up vector (UPSIDEDOWN_CAR_MAX_UP_Z or under), whatever its wheels
 
-// DRAW_CORONA's corona id: its place's row (y from the map's edge, -WORLD_HALF_SIZE) times this, plus its x from the
-// edge, then the command's address. A row is wider than the map (2 * WORLD_HALF_SIZE) so two places don't share an id
+// DRAW_CORONA's corona id: its place's row (y from the map's edge, -MAP_HALF_SIZE) times this, plus its x from the
+// edge, then the command's address. A row is wider than the map (2 * MAP_HALF_SIZE) so two places don't share an id
 #define SCRIPT_CORONA_ID_ROW_SIZE 12001.0f  // real name unknown
 
 // the camera's vehicle tweak (Camera.h's m_VehicleTweaks) that SET_VEHICLE_CAMERA_TWEAK sets and
@@ -248,12 +248,23 @@ struct script_brain_struct
     {
         struct
         {
-            int16 PedModelOrPedGeneratorIndex;
+            UInt16 PedModelOrPedGeneratorIndex;  // its low 16 bits; an Int16, all of it, on PC
             UInt16 PercentageChance;
-            UInt32 Pad;
+            UInt32 High;  // the bits above; padding, always 0, on PC
         } RandomPedData;
         Char ScriptName[SCRIPT_TEXT_LABEL_LENGTH];
     };  // 0xc
+
+    // not PC's: the saves have the class as it is, so a model index past 16 bits is in two parts
+    Int32 GetPedModelOrPedGeneratorIndex() const
+    {
+        return RandomPedData.High << 16 | RandomPedData.PedModelOrPedGeneratorIndex;
+    }
+    void SetPedModelOrPedGeneratorIndex(Int32 index)
+    {
+        RandomPedData.PedModelOrPedGeneratorIndex = index & 0xffff;
+        RandomPedData.High = (UInt32)index >> 16;
+    }
 };
 
 class CScriptsForBrains
@@ -274,7 +285,7 @@ public:
     CScriptsForBrains();
     void Init();
     void SwitchAllObjectBrainsWithThisID(Int8 object_grouping_id, bool bBrainOn);
-    void AddNewScriptBrain(Int16 StreamedScriptIndex, Int16 PedModelOrPedGeneratorIndex, UInt16 Percentage,
+    void AddNewScriptBrain(Int16 StreamedScriptIndex, Int32 PedModelOrPedGeneratorIndex, UInt16 Percentage,
                            Int8 BrainType, Int8 object_grouping_id, float ObjectActivationRange);
     void AddNewStreamedScriptBrainForCodeUse(Int16 StreamedScriptIndex, Char *pScriptName, Int8 BrainType);
     void StartOrRequestNewStreamedScriptBrain(UInt8 ScriptBrainIndex, CEntity *pEntity, Int8 BrainType,

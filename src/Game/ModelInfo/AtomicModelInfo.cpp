@@ -218,7 +218,7 @@ void CAtomicModelInfo::SetupVehicleUpgradeFlags(const char *pName)
 
 CTimeInfo *CTimeInfo::FindOtherTimeModel(const char *pName)
 {
-    char otherName[24];
+    char otherName[64];  // 24 on PC: a name an IDE has (FileLoader_overlay.cpp's IDE_NAME_LENGTH)
     bool isNightTimeObj = false;  // unused: libGTASA's DWARF (399, const 0)
     char *pIdentifier;
     int32 i;
@@ -242,22 +242,17 @@ CTimeInfo *CTimeInfo::FindOtherTimeModel(const char *pName)
 
     uint32 key = CKeyGen::GetUppercaseKey(otherName);
 
-    for (i = 0; i < NUM_MODEL_INFOS; i++)
+    // PC went through every model info. The first with the name can be one with no times, for which it went on
+    i = -1;
+    do
     {
+        int32 next = CModelInfo::FindKey(key, i + 1);
+        if (next <= i)
+            return NULL;  // none, or round to the first again
+        i = next;
         pModelInfo = CModelInfo::GetModelInfo(i);
-        if (pModelInfo)
-        {
-            pTimeInfo = pModelInfo->GetTimeInfo();
-            if (pTimeInfo)
-            {
-                if (pModelInfo->GetHashKey() == key)
-                    break;
-            }
-        }
-    }
-
-    if (i == NUM_MODEL_INFOS)
-        return NULL;
+        pTimeInfo = pModelInfo->GetTimeInfo();
+    } while (pTimeInfo == NULL);
 
     m_otherModel = i;
     return pTimeInfo;

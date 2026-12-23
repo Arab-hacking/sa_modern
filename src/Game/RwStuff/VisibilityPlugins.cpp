@@ -38,7 +38,7 @@ typedef RwBool (*ClumpVisibilityCallback)(RpClump *);
 
 struct AtomicVisibilityPlugin
 {
-    int16 m_modelId;
+    int32 m_modelId;  // an int16 on PC
     uint16 m_flags;
 };
 
@@ -314,7 +314,7 @@ CBaseModelInfo *CVisibilityPlugins::GetModelInfo(RpAtomic *pAtomic)
     // libGTASA's DWARF declares index int32 (line 651); the original reads the word and compares it as 16 bits
     // (`cmp ax, 0xffff`), sign-extending only for the array index, and an int32 is 13 bytes off (cl extends at the
     // load)
-    int16 index = ATOMICPLG(pAtomic, m_modelId);
+    int32 index = ATOMICPLG(pAtomic, m_modelId);
     if (index == -1)
         return NULL;
 

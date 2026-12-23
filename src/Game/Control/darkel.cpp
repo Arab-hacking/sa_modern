@@ -318,7 +318,7 @@ void CDarkel::StartFrenzy(eWeaponType ArgWeaponType, Int32 ArgTimeLimit, UInt16 
 
 void CDarkel::ResetModelsKilledByPlayer(Int32 PlayerIndex)
 {
-    Int16 MI;
+    Int32 MI;
 
     for (MI = 0; MI < DARKEL_NUM_MODELS; MI++)
     {

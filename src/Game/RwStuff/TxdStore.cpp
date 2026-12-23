@@ -25,7 +25,7 @@ static RwInt32 ms_txdPluginOffset;
 int32 CTxdStore::ms_lastSlotFound;
 RwTexDictionary *CTxdStore::ms_pStoredTxd;
 CPool<TxdDef, TxdDef> *CTxdStore::ms_pTxdPool;
-static int16 gSpecialSlots[NUM_TXD_SPECIAL_SLOTS];
+static int32 gSpecialSlots[NUM_TXD_SPECIAL_SLOTS];
 
 void *TxdParentConstructor(void *pTxd, RwInt32 offset, RwInt32 size)
 {
@@ -91,6 +91,8 @@ void CTxdStore::GameShutdown()
 int32 CTxdStore::AddTxdSlot(const char *pName)
 {
     TxdDef *pTxdDef = ms_pTxdPool->New();
+    if (pTxdDef == NULL)
+        return -1;  // PC crashed
 
     pTxdDef->pTxd = NULL;
     pTxdDef->refCount = 0;

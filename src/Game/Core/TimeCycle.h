@@ -89,7 +89,7 @@ public:
 
 // The timecyc boxes AddOne takes, and the ring of sun directions and ped shadow values CalcColoursForPoint keeps (the
 // last 16 calls', m_CurrentStoredValue the newest). Real names unknown: Android has the literals
-#define TIMECYCLE_MAX_BOXES 32  // real name unknown
+#define TIMECYCLE_MAX_BOXES 256  // real name unknown; 32 on PC
 #define TIMECYCLE_NUM_STORED_VALUES 16  // real name unknown
 // The numbers left bare in this header (#4452), as Android has them: the directional light's multiplier in 256ths of
 // a 255 colour, and timecyc.dat's sun, sprite and light sizes and brightnesses in tenths

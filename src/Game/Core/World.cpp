@@ -1629,10 +1629,10 @@ void CWorld::TriggerExplosionSectorList(CPtrList &list, const CVector &vecPositi
 // CameraToIgnoreThisObject is compiled, so the three come out after the file's others, at the original's addresses
 void CWorld::CastShadow(float xmin, float ymin, float xmax, float ymax)
 {
-    int32 nLeft = MAX((int32)CMaths::Floor(xmin / 50.0f + 60.0f), 0);
-    int32 nBottom = MAX((int32)CMaths::Floor(ymin / 50.0f + 60.0f), 0);
-    int32 nRight = MIN((int32)CMaths::Floor(xmax / 50.0f + 60.0f), NUM_SECTORS_X);
-    int32 nTop = MIN((int32)CMaths::Floor(ymax / 50.0f + 60.0f), NUM_SECTORS_Y);
+    int32 nLeft = MAX((int32)CMaths::Floor(xmin / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), 0);
+    int32 nBottom = MAX((int32)CMaths::Floor(ymin / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), 0);
+    int32 nRight = MIN((int32)CMaths::Floor(xmax / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), NUM_SECTORS_X);
+    int32 nTop = MIN((int32)CMaths::Floor(ymax / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), NUM_SECTORS_Y);
 
     AdvanceCurrentScanCode();
 
@@ -3605,8 +3605,8 @@ void CWorld::TestForBuildingsOnTopOfEachOther(CPtrList &list)
                 fDist = posn.x - posn2.x;
             else
                 fDist = posn2.x - posn.x;
-            if ((uint16)pEntity->m_nModelIndex)
-                pModelInfo = CModelInfo::GetModelInfo((uint16)pEntity->m_nModelIndex);
+            if (pEntity->m_nModelIndex)
+                pModelInfo = CModelInfo::GetModelInfo(pEntity->m_nModelIndex);
             else
                 pModelInfo = NULL;
             if (bDebug)
@@ -3622,7 +3622,7 @@ void CWorld::TestForBuildingsOnTopOfEachOther(CPtrList &list)
 // A debug check: nothing reads the counts
 void CWorld::TestForUnusedModels()
 {
-    int32 modelCounts[NUM_MODEL_INFOS];
+    static int32 modelCounts[NUM_MODEL_INFOS];  // on the stack on PC, with 20000 models
 
     for (int32 i = 0; i < NUM_MODEL_INFOS; i++)
         modelCounts[i] = 0;

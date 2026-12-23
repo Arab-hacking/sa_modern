@@ -292,7 +292,7 @@ void CScriptsForBrains::Init()
         // PC clears RandomPedData field by field, where Android memsets ScriptName
         ScriptBrainArray[loop].RandomPedData.PedModelOrPedGeneratorIndex = 0;
         ScriptBrainArray[loop].RandomPedData.PercentageChance = 0;
-        ScriptBrainArray[loop].RandomPedData.Pad = 0;
+        ScriptBrainArray[loop].RandomPedData.High = 0;
 
         ScriptBrainArray[loop].TypeOfBrain = -1;
         ScriptBrainArray[loop].ObjectGroupingID = -1;
@@ -315,7 +315,7 @@ void CScriptsForBrains::SwitchAllObjectBrainsWithThisID(Int8 object_grouping_id,
     }
 }
 
-void CScriptsForBrains::AddNewScriptBrain(Int16 StreamedScriptIndex, Int16 PedModelOrPedGeneratorIndex,
+void CScriptsForBrains::AddNewScriptBrain(Int16 StreamedScriptIndex, Int32 PedModelOrPedGeneratorIndex,
                                           UInt16 Percentage, Int8 BrainType, Int8 object_grouping_id,
                                           float ObjectActivationRange)
 {
@@ -336,7 +336,7 @@ void CScriptsForBrains::AddNewScriptBrain(Int16 StreamedScriptIndex, Int16 PedMo
     if (bFound)
     {
         ScriptBrainArray[loop].StreamedScriptIndex = StreamedScriptIndex;
-        ScriptBrainArray[loop].RandomPedData.PedModelOrPedGeneratorIndex = PedModelOrPedGeneratorIndex;
+        ScriptBrainArray[loop].SetPedModelOrPedGeneratorIndex(PedModelOrPedGeneratorIndex);
         ScriptBrainArray[loop].RandomPedData.PercentageChance = Percentage;
         ScriptBrainArray[loop].TypeOfBrain = BrainType;
 
@@ -401,7 +401,7 @@ void CScriptsForBrains::CheckIfNewEntityNeedsScript(CEntity *pNewEntity, Int8 Br
     {
         bMatch = false;
         if ((ScriptBrainArray[loop].TypeOfBrain == BrainType) &&
-            (ScriptBrainArray[loop].RandomPedData.PedModelOrPedGeneratorIndex == pNewEntity->GetModelIndex()))
+            (ScriptBrainArray[loop].GetPedModelOrPedGeneratorIndex() == pNewEntity->GetModelIndex()))
         {
             bMatch = true;
         }

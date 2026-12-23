@@ -44,7 +44,7 @@ CShopping::StatModifier CShopping::ms_statModifiers[SHOPPING_MAX_BUYABLE_ITEMS];
 bool CShopping::ms_bHasBought[SHOPPING_MAX_BUYABLE_ITEMS];
 static bool gClothesHaveBeenStored;
 static CMultiBuilding *gpCurrentProperty;
-static int16 gStoredVehicleMods[NUM_VEHICLE_UPGRADES];
+static int32 gStoredVehicleMods[NUM_VEHICLE_UPGRADES];
 static int8 gComponentDamageState[MAX_CAR_NODES];
 const char *CShopping::ms_sectionNames[] = {"None",    "CarMods", "CarPaintJobs", "Furniture", "Clothes", "Haircuts",
                                             "Tattoos", "Gifts",   "Food",         "Weapons",   "Property"};

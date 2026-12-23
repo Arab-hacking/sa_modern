@@ -371,7 +371,7 @@ int32 FurnitureManager_c::GetSubGroupId(char *subGroupString)
     }
 }
 
-bool8 FurnitureGroup_c::AddFurniture(int32 subGroupId, uint16 modelIndex, int16 refId, uint8 minRating, uint8 maxRating,
+bool8 FurnitureGroup_c::AddFurniture(int32 subGroupId, int32 modelIndex, int16 refId, uint8 minRating, uint8 maxRating,
                                      uint8 maxAngle)
 {
     FurnitureSubGroup_c *pSubGroup = (FurnitureSubGroup_c *)m_subGroupList.GetHead();
@@ -389,7 +389,7 @@ bool8 FurnitureGroup_c::AddFurniture(int32 subGroupId, uint16 modelIndex, int16 
     return true;
 }
 
-bool8 FurnitureSubGroup_c::AddFurniture(uint16 modelIndex, int16 refId, uint8 minRating, uint8 maxRating,
+bool8 FurnitureSubGroup_c::AddFurniture(int32 modelIndex, int16 refId, uint8 minRating, uint8 maxRating,
                                         uint8 maxAngle)
 {
     if (g_currFurnitureId < MAX_FURNITURE)

@@ -813,13 +813,37 @@ bool CAutomobile::Load()
     return true;
 }
 
+// A saved game has PC's resource ids, so PC's saves load here and ours there. The resources past PC's numbers (the
+// models from 20000, say) aren't in it: they keep the flags they have when it's loaded, and what needs one asks for it
+// again (the scripts' models are requested by the scripts, which are saved)
+static int32 GetResourceIdFromSaved(int32 id)
+{
+    if (id < SAVED_RESOURCE_ID_TXD)
+        return id;
+    if (id < SAVED_RESOURCE_ID_COL)
+        return id - SAVED_RESOURCE_ID_TXD + RESOURCE_ID_TXD;
+    if (id < SAVED_RESOURCE_ID_IPL)
+        return id - SAVED_RESOURCE_ID_COL + RESOURCE_ID_COL;
+    if (id < SAVED_RESOURCE_ID_DAT)
+        return id - SAVED_RESOURCE_ID_IPL + RESOURCE_ID_IPL;
+    if (id < SAVED_RESOURCE_ID_IFP)
+        return id - SAVED_RESOURCE_ID_DAT + RESOURCE_ID_DAT;
+    if (id < SAVED_RESOURCE_ID_RRR)
+        return id - SAVED_RESOURCE_ID_IFP + RESOURCE_ID_IFP;
+    // the car recordings, the scripts and the lists' heads, whose numbers haven't changed
+    return id - SAVED_RESOURCE_ID_RRR + RESOURCE_ID_RRR;
+}
+static_assert(NUM_RESOURCE_IDS - RESOURCE_ID_RRR == NUM_SAVED_RESOURCE_IDS - SAVED_RESOURCE_ID_RRR,
+              "the ids after the animations are PC's");
+
 bool CStreaming::Save()
 {
     uint8 flags;
 
     // each resource's streaming flags if it's loaded, else SAVED_STREAMING_NOT_LOADED
-    for (int32 i = 0; i < NUM_RESOURCE_IDS; i++)
+    for (int32 id = 0; id < NUM_SAVED_RESOURCE_IDS; id++)
     {
+        int32 i = GetResourceIdFromSaved(id);
         flags = SAVED_STREAMING_NOT_LOADED;
 
         if (ms_aInfoForModel[i].GetStatus() == STRINFO_LOADED)
@@ -833,8 +857,9 @@ bool CStreaming::Load()
 {
     uint8 flags;
 
-    for (int32 i = 0; i < NUM_RESOURCE_IDS; i++)
+    for (int32 id = 0; id < NUM_SAVED_RESOURCE_IDS; id++)
     {
+        int32 i = GetResourceIdFromSaved(id);
         CGenericGameStorage::LoadDataFromWorkBuffer(&flags, sizeof(flags));
 
         if (ms_aInfoForModel[i].GetStatus() == STRINFO_LOADED && flags != SAVED_STREAMING_NOT_LOADED)
@@ -1897,8 +1922,24 @@ bool CPickups::Save()
         memset(&Serialized, 0, sizeof(Serialized));  // not PC's: no stack contents in the file (#5752)
         Serialized.CurrentValue = aPickUps[Pickup].CurrentValue;
         Serialized.pObject = aPickUps[Pickup].pObject != NULL;
-        memcpy(&Serialized.MonetaryValue, &aPickUps[Pickup].MonetaryValue,
-               sizeof(CPickupSerialize) - offsetof(CPickupSerialize, MonetaryValue));
+        const CPickup &From = aPickUps[Pickup];
+        Serialized.MonetaryValue = From.MonetaryValue;
+        Serialized.RegenerationTime = From.RegenerationTime;
+        Serialized.CoorsX = (Int16)From.CoorsX;
+        Serialized.CoorsY = (Int16)From.CoorsY;
+        Serialized.CoorsZ = (Int16)From.CoorsZ;
+        Serialized.MoneyPerDay = From.MoneyPerDay;
+        Serialized.MI = (UInt16)From.MI;
+        Serialized.ReferenceIndex = From.ReferenceIndex;
+        Serialized.Type = From.Type;
+        Serialized.State = From.State;
+        Serialized.bNoAmmo = From.bNoAmmo;
+        Serialized.bHelpMessageDisplayed = From.bHelpMessageDisplayed;
+        Serialized.bIsPickupNearby = From.bIsPickupNearby;
+        Serialized.TextIndex = From.TextIndex;
+        Serialized.MIHigh = From.MI >> 16;
+        Serialized.CoorsXHigh = (From.CoorsX - Serialized.CoorsX) >> 16;
+        Serialized.CoorsYHigh = (From.CoorsY - Serialized.CoorsY) >> 16;
         CGenericGameStorage::SaveDataToWorkBuffer(&Serialized, sizeof(Serialized));
     }
     CGenericGameStorage::SaveDataToWorkBuffer(&CollectedPickUpIndex, sizeof(CollectedPickUpIndex));
@@ -1920,8 +1961,21 @@ bool CPickups::Load()
             CGenericGameStorage::LoadDataFromWorkBuffer(&Serialized, sizeof(Serialized));
             aPickUps[Pickup].CurrentValue = Serialized.CurrentValue;
             aPickUps[Pickup].pObject = (CObject *)(u_native)Serialized.pObject;  // only tested below
-            memcpy(&aPickUps[Pickup].MonetaryValue, &Serialized.MonetaryValue,
-                   sizeof(CPickupSerialize) - offsetof(CPickupSerialize, MonetaryValue));
+            CPickup &To = aPickUps[Pickup];
+            To.MonetaryValue = Serialized.MonetaryValue;
+            To.RegenerationTime = Serialized.RegenerationTime;
+            To.CoorsX = Serialized.CoorsX + Serialized.CoorsXHigh * 65536;
+            To.CoorsY = Serialized.CoorsY + Serialized.CoorsYHigh * 65536;
+            To.CoorsZ = Serialized.CoorsZ;
+            To.MoneyPerDay = Serialized.MoneyPerDay;
+            To.MI = Serialized.MI | Serialized.MIHigh << 16;
+            To.ReferenceIndex = Serialized.ReferenceIndex;
+            To.Type = Serialized.Type;
+            To.State = Serialized.State;
+            To.bNoAmmo = Serialized.bNoAmmo;
+            To.bHelpMessageDisplayed = Serialized.bHelpMessageDisplayed;
+            To.bIsPickupNearby = Serialized.bIsPickupNearby;
+            To.TextIndex = Serialized.TextIndex;
         }
         // the saved object pointer is stale: the pickup makes its object again
         if (aPickUps[Pickup].Type != PICKUP_NONE)
@@ -2106,6 +2160,85 @@ bool CRadar::Load()
     return true;
 }
 
+// A car generator as a save has it: PC's CCarGenerator, 0x20 bytes. One it can't hold (a model past 32767, a place past
+// 4095 units) is saved whole instead, with CARGEN_SAVED_WHOLE in its slot's number: a save with none of those is as PC's.
+// Real names unknown: PC writes the object itself
+struct CCarGeneratorSaved
+{
+    Int16 VisibleModel;
+    uint8 car_remap1;
+    uint8 car_remap2;
+    Int16 nX;
+    Int16 nY;
+    Int16 nZ;
+    UInt8 rot;
+    UInt8 ChanceOfCarAlarm;
+    UInt8 ChanceOfCarLocked;
+    UInt8 Flags;
+    UInt16 MinDelay;
+    UInt16 MaxDelay;
+    UInt32 NextGen;
+    Int16 LatestCarID;
+    UInt16 GenerateCount;
+    uint8 m_level;
+    uint8 m_used;
+};
+#define CARGEN_SAVED_WHOLE 0x8000
+static_assert(NUM_CAR_GENERATORS <= CARGEN_SAVED_WHOLE, "a save's slot number has CARGEN_SAVED_WHOLE as a bit");
+
+bool CCarGenerator::FitsSaved() const
+{
+    return VisibleModel == (Int16)VisibleModel && nX == (Int16)nX && nY == (Int16)nY && nZ == (Int16)nZ;
+}
+
+void CCarGenerator::ToSaved(CCarGeneratorSaved *pSaved) const
+{
+    memset(pSaved, 0, sizeof(*pSaved));
+    pSaved->VisibleModel = (Int16)VisibleModel;
+    pSaved->car_remap1 = car_remap1;
+    pSaved->car_remap2 = car_remap2;
+    pSaved->nX = (Int16)nX;
+    pSaved->nY = (Int16)nY;
+    pSaved->nZ = (Int16)nZ;
+    pSaved->rot = rot;
+    pSaved->ChanceOfCarAlarm = ChanceOfCarAlarm;
+    pSaved->ChanceOfCarLocked = ChanceOfCarLocked;
+    pSaved->Flags = bWaitUntilFarFromPlayer | bHighPriority << 1 | bActive << 2 | bPlayerHasAlreadyOwnedCar << 3 |
+                    bIgnorePopulationLimit << 4;
+    pSaved->MinDelay = MinDelay;
+    pSaved->MaxDelay = MaxDelay;
+    pSaved->NextGen = NextGen;
+    pSaved->LatestCarID = LatestCarID == (Int16)LatestCarID ? (Int16)LatestCarID : -1;
+    pSaved->GenerateCount = GenerateCount;
+    pSaved->m_level = (uint8)m_level;  // 0: Save takes no other
+    pSaved->m_used = m_used;
+}
+
+void CCarGenerator::FromSaved(const CCarGeneratorSaved *pSaved)
+{
+    VisibleModel = pSaved->VisibleModel;
+    car_remap1 = pSaved->car_remap1;
+    car_remap2 = pSaved->car_remap2;
+    nX = pSaved->nX;
+    nY = pSaved->nY;
+    nZ = pSaved->nZ;
+    rot = pSaved->rot;
+    ChanceOfCarAlarm = pSaved->ChanceOfCarAlarm;
+    ChanceOfCarLocked = pSaved->ChanceOfCarLocked;
+    bWaitUntilFarFromPlayer = pSaved->Flags & 1;
+    bHighPriority = pSaved->Flags >> 1 & 1;
+    bActive = pSaved->Flags >> 2 & 1;
+    bPlayerHasAlreadyOwnedCar = pSaved->Flags >> 3 & 1;
+    bIgnorePopulationLimit = pSaved->Flags >> 4 & 1;
+    MinDelay = pSaved->MinDelay;
+    MaxDelay = pSaved->MaxDelay;
+    NextGen = pSaved->NextGen;
+    LatestCarID = pSaved->LatestCarID;
+    GenerateCount = pSaved->GenerateCount;
+    m_level = pSaved->m_level;
+    m_used = pSaved->m_used;
+}
+
 bool CTheCarGenerators::Save()
 {
     UInt16 loop;
@@ -2124,8 +2257,19 @@ bool CTheCarGenerators::Save()
     {
         if (CarGeneratorArray[loop].m_level == 0 && CarGeneratorArray[loop].m_used)
         {
-            CGenericGameStorage::SaveDataToWorkBuffer(&loop, sizeof(loop));
-            CGenericGameStorage::SaveDataToWorkBuffer(&CarGeneratorArray[loop], sizeof(CCarGenerator));
+            const bool bWhole = !CarGeneratorArray[loop].FitsSaved();
+            UInt16 slot = bWhole ? loop | CARGEN_SAVED_WHOLE : loop;
+            CGenericGameStorage::SaveDataToWorkBuffer(&slot, sizeof(slot));
+            if (bWhole)
+            {
+                CGenericGameStorage::SaveDataToWorkBuffer(&CarGeneratorArray[loop], sizeof(CCarGenerator));
+            }
+            else
+            {
+                CCarGeneratorSaved Saved;
+                CarGeneratorArray[loop].ToSaved(&Saved);
+                CGenericGameStorage::SaveDataToWorkBuffer(&Saved, sizeof(Saved));
+            }
         }
     }
     CGenericGameStorage::SaveDataToWorkBuffer(&m_SpecialPlateHandler.m_nSpecialPlates,
@@ -2156,9 +2300,21 @@ bool CTheCarGenerators::Load()
     for (loop = 0; loop < NumOfCarGenerators; loop++)
     {
         CGenericGameStorage::LoadDataFromWorkBuffer(&slot_to_write_to, sizeof(slot_to_write_to));
+        CCarGenerator Loaded;
+        if (slot_to_write_to & CARGEN_SAVED_WHOLE)
+        {
+            CGenericGameStorage::LoadDataFromWorkBuffer(&Loaded, sizeof(Loaded));
+            slot_to_write_to &= ~CARGEN_SAVED_WHOLE;
+        }
+        else
+        {
+            CCarGeneratorSaved Saved;
+            CGenericGameStorage::LoadDataFromWorkBuffer(&Saved, sizeof(Saved));
+            Loaded.FromSaved(&Saved);
+        }
         if (slot_to_write_to < NUM_CAR_GENERATORS)
         {
-            CGenericGameStorage::LoadDataFromWorkBuffer(&CarGeneratorArray[slot_to_write_to], sizeof(CCarGenerator));
+            CarGeneratorArray[slot_to_write_to] = Loaded;
             // and the generator's last car is a vehicle handle that Process gives to GetAt, which tests no slot: one
             // past the vehicle pool is none (PC saves no vehicles, so the handle only ever names a slot of this game)
             if (CarGeneratorArray[slot_to_write_to].LatestCarID < -1 ||
@@ -2338,17 +2494,24 @@ bool CTagManager::Load()
     return true;
 }
 
+#define NUM_SAVED_IPLS 256  // PC's pool's size, which its saves have. Real name unknown
+
 bool CIplStore::Save()
 {
     UInt32 poolSize, loop;
     IplDef *pIplDef;
     bool8 bSave;
 
-    // the pool's size is a constant here: the original stores 256 (ColAccel.h's MAX_IPLDEFS, which this file doesn't
-    // include) and loops up to it
-    poolSize = 256;
+    // the original stores its pool's size, 256, as a constant, and loops up to it. The pool is larger here: the size
+    // that's saved is PC's, unless the map uses a slot past that
+    poolSize = NUM_SAVED_IPLS;
+    for (loop = NUM_SAVED_IPLS; loop < IPLSTORE_SIZE; loop++)
+    {
+        if (ms_pPool->GetSlot(loop))
+            poolSize = loop + 1;
+    }
     CGenericGameStorage::SaveDataToWorkBuffer(&poolSize, sizeof(poolSize));
-    for (loop = 1; loop < 256; loop++)
+    for (loop = 1; loop < poolSize; loop++)
     {
         pIplDef = ms_pPool->GetSlot(loop);
         bSave = pIplDef && pIplDef->loaded && pIplDef->ignore;
@@ -2364,7 +2527,12 @@ bool CIplStore::Load()
     bool8 bLoad;
 
     CGenericGameStorage::LoadDataFromWorkBuffer(&poolSize, sizeof(poolSize));
-    for (loop = 1; loop < 256; loop++)
+    if (poolSize < NUM_SAVED_IPLS || poolSize > IPLSTORE_SIZE)  // not a size that Save writes: a broken save
+    {
+        CGenericGameStorage::SetStorageFailed(true);
+        return false;
+    }
+    for (loop = 1; loop < poolSize; loop++)
     {
         pIplDef = ms_pPool->GetSlot(loop);
         CGenericGameStorage::LoadDataFromWorkBuffer(&bLoad, sizeof(bLoad));
@@ -2733,7 +2901,7 @@ static_assert(sizeof(anim_group_attached_to_char) == 0x14, "anim_group_attached_
 static_assert(sizeof(CNodesSwitchedOnOrOff) == 0x1c, "CNodesSwitchedOnOrOff is 0x1c bytes in PC's saves");
 static_assert(sizeof(CGangWarsSaveStructure) == 0x58, "CGangWarsSaveStructure is 0x58 bytes in PC's saves");
 static_assert(sizeof(CGangInfo) == 0x10, "CGangInfo is 0x10 bytes in PC's saves");
-static_assert(sizeof(CCarGenerator) == 0x20, "CCarGenerator is 0x20 bytes in PC's saves");
+static_assert(sizeof(CCarGeneratorSaved) == 0x20, "CCarGenerator is 0x20 bytes in PC's saves");
 static_assert(sizeof(TSpecialPlate) == 0x10, "TSpecialPlate is 0x10 bytes in PC's saves");
 static_assert(sizeof(CSetPiece) == 0x20, "CSetPiece is 0x20 bytes in PC's saves");
 static_assert(sizeof(CStuntJump) == 0x44, "CStuntJump is 0x44 bytes in PC's saves");

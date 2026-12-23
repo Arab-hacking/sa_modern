@@ -570,6 +570,8 @@ Int32 CVehicleRecording::RegisterRecordingFile(const char *pFilename)
         sscanf(pFilename, "CARREC%d", &FileNameNo);
     }
 
+    if (NumPlayBackFiles == MAX_RECORDINGS)
+        return -1;  // PC wrote past the array
     StreamingArray[NumPlayBackFiles].FileNameNumber = FileNameNo;
     StreamingArray[NumPlayBackFiles++].pRecordingData = NULL;
     return NumPlayBackFiles - 1;

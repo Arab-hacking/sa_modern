@@ -149,9 +149,9 @@ public:
     static bool LoadClumpFile(RwStream *pStream, uint32 index);
     static bool StartLoadClumpFile(RwStream *pStream, uint32 index);
     static bool FinishLoadClumpFile(RwStream *pStream, uint32 index);
-    static bool LoadCollisionFile(uint8 *pBuffer, uint32 size, uint8 level);
-    static void LoadCollisionFile(const char *pFilename, uint8 level);
-    static bool LoadCollisionFileFirstTime(uint8 *pBuffer, uint32 size, uint8 level);
+    static bool LoadCollisionFile(uint8 *pBuffer, uint32 size, uint16 level);
+    static void LoadCollisionFile(const char *pFilename, uint16 level);
+    static bool LoadCollisionFileFirstTime(uint8 *pBuffer, uint32 size, uint16 level);
     // libGTASA's DWARF declares LoadBBFromCollisionFile(uint8 *, uint32, uint8) here (FileLoader.h:155): left out,
     // as no libGTASA unit defines it and PC has no copy (a count payment, wid)
     static char *LoadLine(uint8 **ppData, int32 &size);

@@ -983,7 +983,7 @@ CTask *CTaskComplexKillCriminal::CreateFirstSubTask(CPed *pPed)
             // code-less (see above), and mi is a guess: a uint16 local of the model index tested to pick between equal
             // values keeps the original's dead store of it (zero-extended, into pPed's slot); what the original had
             // here is unknown
-            uint16 mi = m_pCriminal->m_nModelIndex;
+            int32 mi = m_pCriminal->m_nModelIndex;
             bProbabilityOfChase = 1;
             if (mi == 0)
                 bProbabilityOfChase = 1;

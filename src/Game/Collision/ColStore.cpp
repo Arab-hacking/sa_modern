@@ -73,14 +73,16 @@ void CColStore::Shutdown()
 int32 CColStore::AddColSlot(const char *pName)
 {
     ColDef *pColDef = ms_pColPool->New();
+    if (pColDef == NULL)
+        return -1;  // PC crashed
 
     pColDef->loaded = false;
     pColDef->required = false;
     pColDef->inMemoryAlways = false;
     pColDef->interior = false;
     pColDef->bb.Init();
-    pColDef->firstModel = 32767;
-    pColDef->lastModel = -32768;
+    pColDef->firstModel = 0x7fffffff;  // an empty range: int16s' highest and lowest on PC
+    pColDef->lastModel = -1;
     pColDef->refCount = 0;
 
     if (!strcasecmp(pName, "procobj") || !strcasecmp(pName, "proc_int") || !strcasecmp(pName, "proc_int2"))

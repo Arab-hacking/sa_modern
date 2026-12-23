@@ -30,39 +30,40 @@ public:
     uint8 m_nBufferIndex;  // 0x8: the buffer's index (CReplay::Buffers'). real name unknown: named from its use in GoToNextBlock (was field_8)
 };
 
+// This packet, the ped update's and the new ped's have PC's sizes, but not PC's order: a pool index is 16 bits and a model
+// index 32 here, a byte and 16 bits on PC, in the room of PC's paddings. replay.rep's header says which (REPLAY_FILE_HEADER)
 // 0x34 bytes (CReplay::FindSizeOfPacket's size for type 1, and the derived packets' members start there). What each
 // member holds is from Fill, which fills one from a vehicle, and Extract, which puts it back.
 class CPacketVehicleUpdate
 {
 public:
     uint8 m_nType;  // 0x0: the packet type. real name unknown: named as the other packets' first byte (was field_0)
-    uint8 m_nIndex;  // 0x1: the vehicle's index in the vehicle pool. real name unknown: named from its use in Fill and Extract (was field_1)
-    uint8 m_nHealth;  // 0x2: m_nHealth / 4. real name unknown: named from its use in Fill and Extract (was field_2)
-    uint8 m_nGasPedal;  // 0x3: m_fGasPedal * 100. real name unknown: named from its use in Fill and Extract (was field_3)
+    uint8 m_nHealth;  // 0x1: m_nHealth / 4. real name unknown: named from its use in Fill and Extract (was field_2)
+    uint16 m_nIndex;  // 0x2: the vehicle's index in the vehicle pool. real name unknown: named from its use in Fill and Extract (was field_1)
     CCompressedMatrixNotAligned m_Matrix;  // 0x4: the vehicle's matrix. real name unknown: named from its use in Fill and Extract (was field_4)
     int8 m_aDoorAngles[2];  // 0x18: an automobile's Door[2] and Door[3]'s m_fAngle. real name unknown: named from its use in Fill and Extract (was field_18)
-    Int16 m_nModelIndex;  // 0x1a: the model index (StreamAllNecessaryCarsAndPeds). real name unknown: named from its use in Fill and Extract (was field_1a)
-    uint32 m_nPanels;  // 0x1c: an automobile's Damage.m_Panels. real name unknown: named from its use in Fill and Extract (was field_1c)
-    int8 m_aMoveSpeed[3];  // 0x20: m_vecMoveSpeed. real name unknown: named from its use in Fill and Extract (was field_20)
-    int8 m_nSteerAngle;  // 0x23: m_fSteerAngle, or GunOrientation for model 432. real name unknown: named from its use in Fill and Extract (was field_23)
-    int8 m_aWheelRatios[4];  // 0x24: an automobile's m_aWheelRatios. real name unknown: named from its use in Fill and Extract (was field_24)
-    int8 m_aWheelPitchAngles[4];  // 0x28: an automobile's m_aWheelPitchAngles. real name unknown: named from its use in Fill and Extract (was field_28)
-    uint8 m_nMissingDoors;  // 0x2c: an automobile's missing doors, a bit each. real name unknown: named from its use in Fill and Extract (was field_2c)
-    uint8 m_nColour1;  // 0x2d: m_colour1. real name unknown: named from its use in Fill and Extract (was field_2d)
-    uint8 m_nColour2;  // 0x2e: m_colour2. real name unknown: named from its use in Fill and Extract (was field_2e)
-    uint8 bRenderScorched : 1;  // 0x2f: m_nPhysicalFlags.bRenderScorched. real name unknown: named from its use in Fill and Extract (was field_2f_0)
+    uint8 m_nGasPedal;  // 0x1a: m_fGasPedal * 100. real name unknown: named from its use in Fill and Extract (was field_3)
+    uint8 m_nVehicleType;  // 0x1b: m_vehicleType. real name unknown: named from its use in Fill and Extract (was field_30)
+    Int32 m_nModelIndex;  // 0x1c: the model index (StreamAllNecessaryCarsAndPeds). real name unknown: named from its use in Fill and Extract (was field_1a)
+    uint32 m_nPanels;  // 0x20: an automobile's Damage.m_Panels. real name unknown: named from its use in Fill and Extract (was field_1c)
+    int8 m_aMoveSpeed[3];  // 0x24: m_vecMoveSpeed. real name unknown: named from its use in Fill and Extract (was field_20)
+    int8 m_nSteerAngle;  // 0x27: m_fSteerAngle, or GunOrientation for model 432. real name unknown: named from its use in Fill and Extract (was field_23)
+    int8 m_aWheelRatios[4];  // 0x28: an automobile's m_aWheelRatios. real name unknown: named from its use in Fill and Extract (was field_24)
+    int8 m_aWheelPitchAngles[4];  // 0x2c: an automobile's m_aWheelPitchAngles. real name unknown: named from its use in Fill and Extract (was field_28)
+    uint8 m_nMissingDoors;  // 0x30: an automobile's missing doors, a bit each. real name unknown: named from its use in Fill and Extract (was field_2c)
+    uint8 m_nColour1;  // 0x31: m_colour1. real name unknown: named from its use in Fill and Extract (was field_2d)
+    uint8 m_nColour2;  // 0x32: m_colour2. real name unknown: named from its use in Fill and Extract (was field_2e)
+    uint8 bRenderScorched : 1;  // 0x33: m_nPhysicalFlags.bRenderScorched. real name unknown: named from its use in Fill and Extract (was field_2f_0)
     uint8 bIsVisible : 1;  // m_nFlags.bIsVisible. real name unknown: named from its use in Fill and Extract (was field_2f_1)
     uint8 bTunnel : 1;  // m_nFlags.bTunnel. real name unknown: named from its use in Fill and Extract (was field_2f_2)
     uint8 bTunnelTransition : 1;  // m_nFlags.bTunnelTransition. real name unknown: named from its use in Fill and Extract (was field_2f_3)
-    uint8 m_nVehicleType;  // 0x30: m_vehicleType. real name unknown: named from its use in Fill and Extract (was field_30)
-    uint8 _pad31[0x3];
 
     // real name unknown: named from what it does, after Extract, which puts it back (was sub_45b730)
-    void Fill(CVehicle *pVehicle, uint8 Index);
+    void Fill(CVehicle *pVehicle, uint16 Index);
     void Extract(CVehicle *pVehicle, float Interpolation);
     // The car packet is this class alone; the other vehicle types' packets are classes derived from it (below)
     // real name unknown: named from what it does for a car (RecordThisFrame's dispatch; each Extract is its Fill's neighbour) (was sub_45BF70)
-    void FillCar(CVehicle *pVehicle, uint8 Index);
+    void FillCar(CVehicle *pVehicle, uint16 Index);
     // real name unknown: named from what it does for a car (RecordThisFrame's dispatch; each Extract is its Fill's neighbour) (was sub_45BF80)
     void ExtractCar(CVehicle *pVehicle, float Interpolation);
 };
@@ -80,7 +81,7 @@ public:
     uint8 _pad36[2];
 
     // real name unknown: named from what it does for a bike (RecordThisFrame's dispatch; each Extract is its Fill's neighbour) (was sub_45c070)
-    void Fill(CVehicle *pVehicle, uint8 Index);
+    void Fill(CVehicle *pVehicle, uint16 Index);
     // real name unknown: named from what it does for a bike (RecordThisFrame's dispatch; each Extract is its Fill's neighbour) (was sub_45c0d0)
     void Extract(CVehicle *pVehicle, float Interpolation);
 };
@@ -94,7 +95,7 @@ public:
     uint8 _pad36[2];
 
     // real name unknown: named from what it does for a BMX (RecordThisFrame's dispatch; each Extract is its Fill's neighbour) (was sub_45bf90)
-    void Fill(CVehicle *pVehicle, uint8 Index);
+    void Fill(CVehicle *pVehicle, uint16 Index);
     // real name unknown: named from what it does for a BMX (RecordThisFrame's dispatch; each Extract is its Fill's neighbour) (was sub_45bff0)
     void Extract(CVehicle *pVehicle, float Interpolation);
 };
@@ -106,7 +107,7 @@ public:
     float m_fWheelAngularVelocity;  // 0x34: CHeli's m_aWheelAngularVelocity[1]
 
     // real name unknown: named from what it does for a heli (RecordThisFrame's dispatch; each Extract is its Fill's neighbour) (was sub_45C1B0)
-    void Fill(CVehicle *pVehicle, uint8 Index);
+    void Fill(CVehicle *pVehicle, uint16 Index);
     // real name unknown: named from what it does for a heli (RecordThisFrame's dispatch; each Extract is its Fill's neighbour) (was sub_45C1E0)
     void Extract(CVehicle *pVehicle, float Interpolation);
 };
@@ -119,7 +120,7 @@ public:
     float m_fPropellerAngle;  // 0x38
 
     // real name unknown: named from what it does for a plane (RecordThisFrame's dispatch; each Extract is its Fill's neighbour) (was sub_45C150)
-    void Fill(CVehicle *pVehicle, uint8 Index);
+    void Fill(CVehicle *pVehicle, uint16 Index);
     // real name unknown: named from what it does for a plane (RecordThisFrame's dispatch; each Extract is its Fill's neighbour) (was sub_45C180)
     void Extract(CVehicle *pVehicle, float Interpolation);
 };
@@ -137,7 +138,7 @@ public:
     uint8 _pad49[3];
 
     // real name unknown: named from what it does for a train (RecordThisFrame's dispatch; each Extract is its Fill's neighbour) (was sub_45cd10)
-    void Fill(CVehicle *pVehicle, uint8 Index);
+    void Fill(CVehicle *pVehicle, uint16 Index);
     // real name unknown: named from what it does for a train (RecordThisFrame's dispatch; each Extract is its Fill's neighbour) (was sub_45cdb0)
     void Extract(CVehicle *pVehicle, float Interpolation);
 };
@@ -171,17 +172,15 @@ class CPacketPedUpdate
 {
 public:
     uint8 m_nType;  // 0x0: the packet type
-    uint8 m_nIndex;  // 0x1: the ped's index in the ped pool
-    int8 m_nHeading;  // 0x2: m_fCurrentHeading * 40.764328
-    uint8 m_nVehicleIndex;  // 0x3: the ped's vehicle's index in the vehicle pool plus one, or 0
+    int8 m_nHeading;  // 0x1: m_fCurrentHeading * 40.764328
+    uint16 m_nIndex;  // 0x2: the ped's index in the ped pool
     CStoredAnimationState m_AnimState;  // 0x4
-    uint8 _pad16[2];
+    uint16 m_nVehicleIndex;  // 0x16: the ped's vehicle's index in the vehicle pool plus one, or 0
     CCompressedMatrixNotAligned m_Matrix;  // 0x18
-    Int16 m_nWeaponModel;  // 0x2c: WeaponModelInHand
-    Int16 m_nMotionAnimGroup;  // 0x2e
-    uint8 m_nLighting;  // 0x30: m_lightingFromCollision * 100
-    uint8 m_nFlags;  // 0x31: bIsVisible, bTunnel and bTunnelTransition, a bit each
-    uint8 _pad32[2];
+    Int32 m_nWeaponModel;  // 0x2c: WeaponModelInHand
+    Int16 m_nMotionAnimGroup;  // 0x30
+    uint8 m_nLighting;  // 0x32: m_lightingFromCollision * 100
+    uint8 m_nFlags;  // 0x33: bIsVisible, bTunnel and bTunnelTransition, a bit each
 };
 
 // real name unknown: named from its use (was packet type 5, 0x58 bytes): the camera's matrix and what it looks at
@@ -277,10 +276,9 @@ class CPacketNewPed
 {
 public:
     uint8 m_nType;  // 0x0: the packet type. real name unknown: named as the other packets' first byte (was field_0)
-    uint8 m_nIndex;  // 0x1: the ped's index in the ped pool. real name unknown: named from its use in RecordThisFrame and DealWithNewPedPacket (was field_1)
-    Int16 m_nModelIndex;  // 0x2: the model index (StreamAllNecessaryCarsAndPeds). real name unknown: named from its use in RecordThisFrame and DealWithNewPedPacket (was field_2)
-    uint8 m_nPedType;  // 0x4: the ped type, 0 for the player. real name unknown: named from its use in RecordThisFrame and DealWithNewPedPacket (was field_4)
-    uint8 _pad5[0x3];
+    uint8 m_nPedType;  // 0x1: the ped type, 0 for the player. real name unknown: named from its use in RecordThisFrame and DealWithNewPedPacket (was field_4)
+    uint16 m_nIndex;  // 0x2: the ped's index in the ped pool. real name unknown: named from its use in RecordThisFrame and DealWithNewPedPacket (was field_1)
+    Int32 m_nModelIndex;  // 0x4: the model index (StreamAllNecessaryCarsAndPeds). real name unknown: named from its use in RecordThisFrame and DealWithNewPedPacket (was field_2)
 };
 
 // 0x78 bytes, type 19: the player's clothes, as StorePlayerClothes fills it from a CPedClothesDesc and RestorePlayerClothes puts it back
@@ -298,7 +296,7 @@ public:
 // real names unknown: named from their use in CReplay::Update, SaveReplayToHD and GoToNextBlock (were 8, 100000, and
 // CReplay::Mode's 0 and 1)
 #define REPLAY_NUM_BUFFERS 8
-#define REPLAY_BUFFER_SIZE 100000
+#define REPLAY_BUFFER_SIZE 450000  // PC 100000: one frame with every slot of the ped and vehicle pools has to fit
 #define REPLAY_MODE_RECORD 0
 #define REPLAY_MODE_PLAYBACK 1
 
@@ -351,6 +349,10 @@ public:
 // the ports (#4421): each packet's class fills exactly the bytes the recording and playback step over, whatever the
 // pointers' size
 static_assert(sizeof(CPacketVehicleUpdate) == REPLAY_PACKET_VEHICLE_SIZE, "the vehicle packet's size");
+static_assert(NUM_VEHICLES * REPLAY_PACKET_TRAIN_SIZE +
+                      NUM_PEDS * (REPLAY_PACKET_NEW_PED_SIZE + REPLAY_PACKET_PED_UPDATE_SIZE) + 4096 <=
+                  REPLAY_BUFFER_SIZE,
+              "a frame with every ped and vehicle fits in a buffer");
 static_assert(sizeof(CPacketBikeUpdate) == REPLAY_PACKET_BIKE_SIZE, "the bike packet's size");
 static_assert(sizeof(CPacketBmxUpdate) == REPLAY_PACKET_BMX_SIZE, "the BMX packet's size");
 static_assert(sizeof(CPacketHeliUpdate) == REPLAY_PACKET_HELI_SIZE, "the helicopter packet's size");
@@ -458,7 +460,10 @@ static_assert(sizeof(CPacketPlayerClothes) == REPLAY_PACKET_PLAYER_CLOTHES_SIZE,
 #define REPLAY_FINISH_FADE_TIME 1.0f  // real name unknown
 #define REPLAY_FOV 70.0f  // real name unknown
 #define REPLAY_TEMP_OBJECT_CLEAR_RADIUS 999999.9f  // real name unknown
-#define REPLAY_FILE_HEADER_SIZE 8  // real name unknown: "GtaSA29" and its terminator
+#define REPLAY_FILE_HEADER_SIZE 8  // real name unknown: REPLAY_FILE_HEADER and its terminator
+// PC's is "GtaSA29". Its packets and buffers are of another layout (CPacketVehicleUpdate, REPLAY_BUFFER_SIZE), so a
+// replay.rep saved by PC isn't read here, and PC's doesn't read ours
+#define REPLAY_FILE_HEADER "GtaSM01"  // real name unknown
 
 class CReplay
 {

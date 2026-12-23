@@ -42,7 +42,7 @@ typedef struct
 // (docs/symptoms/2026-11-20-1342-*). Android's has no initialiser (K, #3296).
 // The numbers left bare in this file (#4452): an image name's 64 bytes, the semaphore's most count 5 and the streaming
 // thread's 64 KB stack (0x10000)
-char gCdImageNames[MAX_CDIMAGES][64];
+char gCdImageNames[MAX_CDIMAGES][CDIMAGE_NAME_LENGTH];
 int openStreamCount;
 static int gNumChannels;
 static HANDLE gImgHandleArray[MAX_CDIMAGES];
@@ -471,7 +471,8 @@ int CdStreamOpen(const char *pFilename, bool bUseHardDrive)
         return -1;
     }
 
-    strcpy(gCdImageNames[i], pFilename);
+    strncpy(gCdImageNames[i], pFilename, sizeof(gCdImageNames[i]) - 1);
+    gCdImageNames[i][sizeof(gCdImageNames[i]) - 1] = '\0';
 
     // the handle is the image's index in the top 8 bits of a stream position
     return i << CDSTREAM_IMAGE_SHIFT;

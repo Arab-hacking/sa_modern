@@ -122,7 +122,7 @@ CMatrixLinkList gMatrixList;
 // #5729: 16000, PC 900. The map's IPLs take one for each instance turned other than round z (CFileLoader's
 // LoadObjectInstance: AllocateStaticMatrix), and with them loaded further out (CIplStore::SetIplsRequired) the 900 ran
 // out: AllocateStaticMatrix then took one from list 1, and with that empty crashed on its head
-#define NUM_MATRICES 16000  // real name unknown: the matrices gMatrixList hands out
+#define NUM_MATRICES 60000  // real name unknown: the matrices gMatrixList hands out
 
 void PrintNumMatrices(char *pChar)
 {

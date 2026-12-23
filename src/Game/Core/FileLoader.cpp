@@ -23,6 +23,7 @@
 #include "../RwStuff/VisibilityPlugins.h"
 #include "../RwStuff/handy.h"
 #include "../Vehicles/cargen.h"
+#include "Pools.h"
 #include <stdio.h>
 #include <string.h>
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (84dcf0-84dd90, #383)
@@ -442,7 +443,7 @@ enum
     COLLTYPE4,
 };
 
-bool CFileLoader::LoadCollisionFile(uint8 *pBuffer, uint32 size, uint8 level)
+bool CFileLoader::LoadCollisionFile(uint8 *pBuffer, uint32 size, uint16 level)
 {
     ColTag tag;
     CBaseModelInfo *pModel = NULL;
@@ -1042,10 +1043,13 @@ void CFileLoader::LoadCollisionModel(uint8 *p, CColModel &colModel, const char *
 
 CEntity *CFileLoader::LoadObjectInstance(const char *pLine)
 {
-    char name[21];
+    char name[64];  // 21 on PC (FileLoader_overlay.cpp's IDE_NAME_LENGTH)
     CFileObjectInstance objectInstance;
+    memset(&objectInstance, 0, sizeof(objectInstance));  // a line that ends early: not PC's, which left them unset
+    objectInstance.instanceIndex = -1;
+    objectInstance.lodIndex = -1;
 
-    sscanf(pLine, "%d %20s %d %f %f %f %f %f %f %f %d", &objectInstance.instanceIndex, name,
+    sscanf(pLine, "%d %63s %d %f %f %f %f %f %f %f %d", &objectInstance.instanceIndex, name,
            &objectInstance.areaCodeAndFlags, &objectInstance.posx, &objectInstance.posy, &objectInstance.posz,
            &objectInstance.quatx, &objectInstance.quaty, &objectInstance.quatz, &objectInstance.quatw,
            &objectInstance.lodIndex);
@@ -1055,8 +1059,16 @@ CEntity *CFileLoader::LoadObjectInstance(const char *pLine)
 
 void CFileLoader::LoadCarGenerator(CFileCarGenerator *pFileCarGen, int32 level)
 {
+    int32 modelIndex = -1;  // none given: a car of the zone's
+    if (pFileCarGen->m_modelID != -1)
+    {
+        modelIndex = CModelInfo::GetIndexFromId(pFileCarGen->m_modelID);
+        if (modelIndex == -1)
+            return;
+    }
+
     Int32 indexNew = CTheCarGenerators::CreateCarGenerator(
-        pFileCarGen->m_x, pFileCarGen->m_y, pFileCarGen->m_z, RADTODEG(pFileCarGen->m_r), pFileCarGen->m_modelID,
+        pFileCarGen->m_x, pFileCarGen->m_y, pFileCarGen->m_z, RADTODEG(pFileCarGen->m_r), modelIndex,
         pFileCarGen->m_col1, pFileCarGen->m_col2, pFileCarGen->m_flagVal & 1, pFileCarGen->m_alarmChance,
         pFileCarGen->m_lockedChance, pFileCarGen->m_minDelay, pFileCarGen->m_maxDelay, level,
         pFileCarGen->m_flagVal & 2);
@@ -1068,12 +1080,37 @@ void CFileLoader::LoadCarGenerator(CFileCarGenerator *pFileCarGen, int32 level)
     }
 }
 
+// Not PC's: an instance that's left out, on stderr: the first INSTANCE_LOG_MAX of them
+#define INSTANCE_LOG_MAX 20  // real name unknown
+static void LogInstanceLeftOut(const CFileObjectInstance *pObject, const char *pName, const char *pWhy)
+{
+    static int32 numLogged = 0;
+
+    if (numLogged >= INSTANCE_LOG_MAX)
+        return;
+    numLogged++;
+    fprintf(stderr, "IPL: instance of model %d%s%s at %.0f %.0f %.0f left out: %s%s\n", pObject->instanceIndex,
+            pName ? " " : "", pName ? pName : "", pObject->posx, pObject->posy, pObject->posz, pWhy,
+            numLogged == INSTANCE_LOG_MAX ? "; no more of these are said" : "");
+}
+
+// NULL for an instance whose model no IDE has, or with no room left for it. PC returned NULL for the first alone, which
+// its callers didn't test, and crashed with a full pool
 CEntity *CFileLoader::LoadObjectInstance(CFileObjectInstance *pObject, const char *pName)
 {
-    CBaseModelInfo *pModel = CModelInfo::GetModelInfo(pObject->instanceIndex);
+    pObject->instanceIndex = CModelInfo::GetIndexFromId(pObject->instanceIndex);
+    CBaseModelInfo *pModel = pObject->instanceIndex == -1 ? NULL : CModelInfo::GetModelInfo(pObject->instanceIndex);
 
     if (pModel == NULL)
+    {
+        LogInstanceLeftOut(pObject, pName, "no IDE has its model");
         return NULL;
+    }
+    if (pModel->IsDynamic() ? !CPools::GetDummyPool().HasRoom() : !CPools::GetBuildingPool().HasRoom())
+    {
+        LogInstanceLeftOut(pObject, pName, pModel->IsDynamic() ? "the dummy pool is full" : "the building pool is full");
+        return NULL;
+    }
 
     CEntity *pEntity;
 

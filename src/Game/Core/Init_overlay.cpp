@@ -946,8 +946,10 @@ void cHandlingDataMgr::LoadHandlingData()
                 switch (count)
                 {
                 case 1:
-                    veh = FindExactWord(token, (char *)VehicleNames, MAX_KEYWORD_LENGTH, VT_MAX);
-                    pBikeHand = &m_aBikeHandlingData[veh - VT_BIKE];
+                    veh = AddHandlingId(token);
+                    if (veh >= VT_MAX)
+                        AddExtraHandling(m_aExtraBike, veh, NUM_BIKE_HANDLING_DATA, m_nNumExtraBikes);
+                    pBikeHand = GetBikePointer(veh);
                     pBikeHand->nVehicleID = (tVehicleType)veh;
                     break;
                 case 2:
@@ -1013,8 +1015,10 @@ void cHandlingDataMgr::LoadHandlingData()
                 switch (count)
                 {
                 case 1:
-                    veh = FindExactWord(token, (char *)VehicleNames, MAX_KEYWORD_LENGTH, VT_MAX);
-                    pFlyingHand = &m_aFlyingHandlingData[veh - VT_SEAPLANE];
+                    veh = AddHandlingId(token);
+                    if (veh >= VT_MAX)
+                        AddExtraHandling(m_aExtraFlying, veh, NUM_FLYING_HANDLING_DATA, m_nNumExtraFlying);
+                    pFlyingHand = GetFlyingPointer(veh);
                     pFlyingHand->nVehicleID = (tVehicleType)veh;
                     break;
                 case 2:
@@ -1097,7 +1101,9 @@ void cHandlingDataMgr::LoadHandlingData()
                 switch (count)
                 {
                 case 1:
-                    veh = FindExactWord(token, (char *)VehicleNames, MAX_KEYWORD_LENGTH, VT_MAX);
+                    veh = AddHandlingId(token);
+                    if (veh >= VT_MAX)
+                        AddExtraHandling(m_aExtraBoat, veh, NUM_BOAT_HANDLING_DATA, m_nNumExtraBoats);
                     pBoatHand = GetBoatPointer(veh);
                     pBoatHand->nVehicleID = (tVehicleType)veh;
                     break;
@@ -1315,7 +1321,7 @@ void cHandlingDataMgr::LoadHandlingData()
                 switch (count)
                 {
                 case 0:
-                    veh = FindExactWord(token, (char *)VehicleNames, MAX_KEYWORD_LENGTH, VT_MAX);
+                    veh = AddHandlingId(token);
                     pHand = &m_aHandlingData[veh];
                     pHand->nVehicleID = (tVehicleType)veh;
                     break;
@@ -1438,11 +1444,12 @@ void cHandlingDataMgr::LoadHandlingData()
 
 void CPedStats::Initialise()
 {
-    ms_apPedStats = new CPedStats[PEDSTAT_NUM];
+    ms_apPedStats = new CPedStats[MAX_PED_STATS];
 
-    for (uint16 i = 0; i < PEDSTAT_NUM; i++)
+    for (uint16 i = 0; i < MAX_PED_STATS; i++)
     {
         ms_apPedStats[i].m_ePedStatType = PEDSTAT_PLAYER;
+        ms_apPedStats[i].m_sPedStatName[0] = '\0';  // not PC's: the file has fewer lines than there's room for
         ms_apPedStats[i].m_fFleeDistance = 20.0f;
         ms_apPedStats[i].m_fMaxHeadingChange = 15.0f;
         // the middle of pedstats.dat's 0-100 scale for each trait, as Android writes it
@@ -1484,8 +1491,12 @@ void CPedStats::LoadPedStats()
         sscanf(pLine, "%31s %f %f %d %d %d %d %f %f %d %d", aString, &fFleeDist, &fHeadingRate, &nFear, &nTemper,
                &nLawfulness, &nSexiness, &fAttackMult, &fDefendMult, &nFlags, &nDefaultDecisionMaker);
 
+        if (i == MAX_PED_STATS)
+            break;  // PC wrote past the array
+
         ms_apPedStats[i].m_ePedStatType = (ePedStats)i;
-        strcpy(ms_apPedStats[i].m_sPedStatName, aString);
+        strncpy(ms_apPedStats[i].m_sPedStatName, aString, PED_STAT_NAME_SIZE - 1);
+        ms_apPedStats[i].m_sPedStatName[PED_STAT_NAME_SIZE - 1] = '\0';
         ms_apPedStats[i].m_fFleeDistance = fFleeDist;
         ms_apPedStats[i].m_fMaxHeadingChange = fHeadingRate;
         ms_apPedStats[i].m_nFear = nFear;
@@ -2536,8 +2547,8 @@ eFireType CWeaponInfo::FindWeaponFireType(const char *pString)
 void CPopulation::LoadPedGroups()
 {
     s_native fd;
-    char line[1024];
-    char modelname[256];
+    char line[POP_GROUP_LINE_LENGTH];  // 1024 on PC
+    char modelname[POP_GROUP_LINE_LENGTH];  // 256 on PC, with no test
     int32 start, end;
     int32 pedgrp, i, pedsingroup;
     CBaseModelInfo *pModelInfo;
@@ -2547,12 +2558,12 @@ void CPopulation::LoadPedGroups()
     CFileMgr::ChangeDir("\\");
 
     pedgrp = 0;
-    while (CFileMgr::ReadLine(fd, line, sizeof(line)))
+    while (pedgrp < NUM_PED_GROUPS && CFileMgr::ReadLine(fd, line, sizeof(line)))
     {
         pedsingroup = 0;
         bool bIsAGroup = false;
 
-        for (i = 0; line[i] != '\n'; i++)
+        for (i = 0; line[i] != '\n' && line[i] != '\0'; i++)  // the last line can have no end: PC read past it
         {
             if (line[i] == ',' || line[i] == '\r')
                 line[i] = ' ';
@@ -2601,12 +2612,14 @@ void CPopulation::LoadPedGroups()
     }
 
     CFileMgr::CloseFile(fd);
+
+    FillEmptyPedGroups();
 }
 
 void CPopulation::LoadCarGroups()
 {
-    char line[1024];
-    char modelname[256];
+    char line[POP_GROUP_LINE_LENGTH];  // 1024 on PC
+    char modelname[POP_GROUP_LINE_LENGTH];  // 256 on PC, with no test
     int32 start, end;
     // i before carsingroup: mem2reg then promotes carsingroup first, and arm64 gets the original's loop phi order
     // (carsingroup zeroed before i ahead of the loop). The DWARF doesn't record the order within the line.
@@ -2618,10 +2631,10 @@ void CPopulation::LoadCarGroups()
     CFileMgr::ChangeDir("\\");
 
     cargrp = 0;
-    while (CFileMgr::ReadLine(fd, line, sizeof(line)))
+    while (cargrp < NUM_CAR_GROUPS && CFileMgr::ReadLine(fd, line, sizeof(line)))
     {
         carsingroup = 0;
-        for (i = 0; line[i] != '\n'; i++)
+        for (i = 0; line[i] != '\n' && line[i] != '\0'; i++)  // the last line can have no end: PC read past it
         {
             if (line[i] == ',' || line[i] == '\r')
                 line[i] = ' ';
@@ -2669,6 +2682,8 @@ void CPopulation::LoadCarGroups()
     }
 
     CFileMgr::CloseFile(fd);
+
+    FillEmptyCarGroups();
 }
 
 void CTaskSimpleFight::LoadMeleeData()
@@ -2740,7 +2755,8 @@ void CTaskSimpleFight::LoadMeleeData()
             else if (bReadingLevels)
             {
                 sscanf(pLine, "%31s %f %f %f", aDataType, &vecHitLevel.x, &vecHitLevel.y, &vecHitLevel.z);
-                m_aHitOffset[nCurrentLine] = vecHitLevel;
+                if (nCurrentLine < MHIT_LEVEL_NUM)
+                    m_aHitOffset[nCurrentLine] = vecHitLevel;
                 nCurrentLine++;
             }
             else
@@ -2819,8 +2835,9 @@ void CTaskSimpleFight::LoadMeleeData()
         }
         else
         {
+            // bounded (PC's isn't): a combo past the last one the code knows is left out
             if (!strncmp(pLine, "START_COMBO", 11))
-                bReadingCombo = true;
+                bReadingCombo = nCurrentCombo < MCOMBO_NUM - MCOMBO_UNARMED_1;
             else if (!strncmp(pLine, "START_LEVELS", 12))
                 bReadingLevels = true;
         }

@@ -29,9 +29,13 @@ class CWeaponModelInfo;
 #define MODELID_BODYPART_1 380
 #define MODELID_BODYPART_2 381
 
-#define NUM_MODEL_INFOS 20000
+// PC has 20000. An id the data files give (IDE, IPL) up to MAX_DIRECT_MODEL_ID is the model's index, as on PC. A larger
+// one gets one of the indices from there up (CModelInfo::GetIndexFromId), so any id works, but no more than
+// NUM_MODEL_INFOS - MAX_DIRECT_MODEL_ID of those. Real names unknown
+#define NUM_MODEL_INFOS 200000
+#define MAX_DIRECT_MODEL_ID 170000  // real name unknown
 
-// the model info stores' sizes (ModelInfo.cpp). Real names unknown: Android has the literals
+// the model info stores' first blocks (ModelInfo.cpp), PC's sizes: a store grows when it's full (Store.h). Real names unknown: Android has the literals
 #define NUM_ATOMIC_MODEL_INFOS 14000  // real name unknown
 #define NUM_DAMAGE_ATOMIC_MODEL_INFOS 70  // real name unknown
 #define NUM_LOD_ATOMIC_MODEL_INFOS 1  // real name unknown
@@ -39,7 +43,7 @@ class CWeaponModelInfo;
 #define NUM_LOD_TIME_MODEL_INFOS 1  // real name unknown
 #define NUM_WEAPON_MODEL_INFOS 51  // real name unknown
 #define NUM_CLUMP_MODEL_INFOS 92  // real name unknown
-#define NUM_VEHICLE_MODEL_INFOS 212  // real name unknown
+#define NUM_VEHICLE_MODEL_INFOS 2000  // real name unknown; 212 on PC
 #define NUM_PED_MODEL_INFOS 278  // real name unknown
 #define NUM_2DEFFECTS 100  // real name unknown: the 2d effects the models' own effects come from (ms_2dEffectStore)
 
@@ -55,7 +59,8 @@ public:
     static void Initialise();
     static CBaseModelInfo *GetModelInfo(int32 nModelIndex);  // defined after the class
     static void ResetModelInfoSearch() { ms_lastPositionSearched = 0; }
-    static CBaseModelInfo *GetModelInfoUInt16(const char *pName, UInt16 *pIndex);
+    // an Int32 index here, a UInt16 on PC. Unlike GetModelInfo's, *pIndex is 0 when there's no such model
+    static CBaseModelInfo *GetModelInfoUInt16(const char *pName, Int32 *pIndex);
     static CBaseModelInfo *GetModelInfo(const char *pName, int32 *pIndex);
     static CBaseModelInfo *GetModelInfo(const char *pName, int32 start, int32 end);
     static CBaseModelInfo *GetModelInfoFromHashKey(uint32 key, int32 *pIndex);
@@ -71,7 +76,17 @@ public:
     static CPedModelInfo *AddPedModel(int32 index);
     // libGTASA's DWARF declares this (ModelInfo.h:75); no libGTASA unit defines it
     static void ConstructMloClumps();
-    static void SetModelInfo(int32 index, CBaseModelInfo *pModelInfo) { ms_modelInfoPtrs[index] = pModelInfo; }
+    static void SetModelInfo(int32 index, CBaseModelInfo *pModelInfo)
+    {
+        ms_modelInfoPtrs[index] = pModelInfo;
+        CBaseModelInfo::ms_bModelsChanged = true;
+    }
+    // not PC's: a data file's model id as the model's index, or -1 for one that can't be used: negative, or a large one
+    // with no index left for it
+    static int32 GetIndexFromId(int32 id);
+    // not PC's: the model with the key at the first index from `from` up, or else the last one below it, or -1: what
+    // PC's loops over every model found
+    static int32 FindKey(uint32 key, int32 from);
     // libGTASA's DWARF declares this (ModelInfo.h:103 private); no libGTASA unit defines it
 private:
     static void RemoveModelInfo(int32);

@@ -333,7 +333,7 @@ void RestorePedAnimations(CPed *pPed, CStoredAnimationState *pState)
 
 // the ped update packet, with its animations as StorePedAnimations keeps them
 // real name unknown: named from what it does (PC only) (was sub_45c940)
-void StorePedUpdatePacket(CPed *pPed, uint8 Index)
+void StorePedUpdatePacket(CPed *pPed, uint16 Index)
 {
     CPacketPedUpdate *pPacket = (CPacketPedUpdate *)&CReplay::Record.m_pBuffer[CReplay::Record.m_nOffset];
     pPacket->m_nIndex = Index;
@@ -360,7 +360,7 @@ void StorePedUpdatePacket(CPed *pPed, uint8 Index)
     CReplay::Record.m_nOffset += REPLAY_PACKET_PED_UPDATE_SIZE;
 }
 
-void CPacketVehicleUpdate::Fill(CVehicle *pVehicle, uint8 Index)
+void CPacketVehicleUpdate::Fill(CVehicle *pVehicle, uint16 Index)
 {
     m_nIndex = Index;
     m_Matrix.CompressFromFullMatrix(*pVehicle->m_pMat);
@@ -510,7 +510,7 @@ void CPacketVehicleUpdate::Extract(CVehicle *pVehicle, float Interpolation)
 }
 
 // type 1 is this class alone; the other vehicle types' packets are derived from it
-void CPacketVehicleUpdate::FillCar(CVehicle *pVehicle, uint8 Index)
+void CPacketVehicleUpdate::FillCar(CVehicle *pVehicle, uint16 Index)
 {
     m_nType = REPLAY_PACKET_VEHICLE;
     Fill(pVehicle, Index);
@@ -521,7 +521,7 @@ void CPacketVehicleUpdate::ExtractCar(CVehicle *pVehicle, float Interpolation)
     Extract(pVehicle, Interpolation);
 }
 
-void CPacketBmxUpdate::Fill(CVehicle *pVehicle, uint8 Index)
+void CPacketBmxUpdate::Fill(CVehicle *pVehicle, uint16 Index)
 {
     m_nType = REPLAY_PACKET_BMX;
     CPacketVehicleUpdate::Fill(pVehicle, Index);
@@ -538,7 +538,7 @@ void CPacketBmxUpdate::Extract(CVehicle *pVehicle, float Interpolation)
     ((CBike *)pVehicle)->CalculateLeanMatrix();
 }
 
-void CPacketBikeUpdate::Fill(CVehicle *pVehicle, uint8 Index)
+void CPacketBikeUpdate::Fill(CVehicle *pVehicle, uint16 Index)
 {
     m_nType = REPLAY_PACKET_BIKE;
     CPacketVehicleUpdate::Fill(pVehicle, Index);
@@ -555,7 +555,7 @@ void CPacketBikeUpdate::Extract(CVehicle *pVehicle, float Interpolation)
     ((CBike *)pVehicle)->CalculateLeanMatrix();
 }
 
-void CPacketPlaneUpdate::Fill(CVehicle *pVehicle, uint8 Index)
+void CPacketPlaneUpdate::Fill(CVehicle *pVehicle, uint16 Index)
 {
     m_nType = REPLAY_PACKET_PLANE;
     CPacketVehicleUpdate::Fill(pVehicle, Index);
@@ -570,7 +570,7 @@ void CPacketPlaneUpdate::Extract(CVehicle *pVehicle, float Interpolation)
     ((CPlane *)pVehicle)->m_fEngineSpeed = m_fEngineSpeed;
 }
 
-void CPacketHeliUpdate::Fill(CVehicle *pVehicle, uint8 Index)
+void CPacketHeliUpdate::Fill(CVehicle *pVehicle, uint16 Index)
 {
     m_nType = REPLAY_PACKET_HELI;
     CPacketVehicleUpdate::Fill(pVehicle, Index);
@@ -627,7 +627,7 @@ void CReplay::SaveReplayToHD()
         // the original's literal is 9 to 12 bytes: its .rdata has 4 zeros after "GtaSA29" that nothing points at and no
         // other item of replay.obj accounts for (859c5c, before "replay.rep"), and both users push the one address
         // (LINK 7.0 packs the strings, #3736). Which of the four lengths isn't known: the bytes are the same
-        CFileMgr::Write(fid, "GtaSA29\0", REPLAY_FILE_HEADER_SIZE);
+        CFileMgr::Write(fid, REPLAY_FILE_HEADER, REPLAY_FILE_HEADER_SIZE);
 
         int32 i;
         for (i = 0; i < REPLAY_NUM_BUFFERS; i++)
@@ -721,7 +721,7 @@ void CReplay::ProcessPedUpdate(CPed *pPed, float Interpolation, CAddressInReplay
         pPed->m_lightingFromCollision = pPacket->m_nLighting * REPLAY_LIGHTING_UNPACK;
         RestorePedAnimations(pPed, &pPacket->m_AnimState);
         pPed->RemoveWeaponModel(-1);
-        Int16 WeaponModel = pPacket->m_nWeaponModel;
+        Int32 WeaponModel = pPacket->m_nWeaponModel;
         if (WeaponModel != -1)
         {
             if (CStreaming::HasModelLoaded(WeaponModel))
@@ -739,7 +739,7 @@ void CReplay::ProcessPedUpdate(CPed *pPed, float Interpolation, CAddressInReplay
 // Equivalent: the only difference is base and index swapped in the first index's lea ([edx + eax + 1] where the
 // original has [eax + edx + 1], 45cd7b), in a function that's moved in the cracked exe: rewritten bytes. It also has
 // to be compiled for cl to emit the vehicle pool's GetJustIndex (45c900).
-void CPacketTrainUpdate::Fill(CVehicle *pVehicle, uint8 Index)
+void CPacketTrainUpdate::Fill(CVehicle *pVehicle, uint16 Index)
 {
     m_nType = REPLAY_PACKET_TRAIN;
     CPacketVehicleUpdate::Fill(pVehicle, Index);
@@ -2170,7 +2170,7 @@ void PlayReplayFromHD()
     if (fid)
     {
         CFileMgr::Read(fid, gString, REPLAY_FILE_HEADER_SIZE);
-        if (strncmp(gString, "GtaSA29\0", REPLAY_FILE_HEADER_SIZE))
+        if (strncmp(gString, REPLAY_FILE_HEADER, REPLAY_FILE_HEADER_SIZE))
         {
             CFileMgr::CloseFile(fid);
             CFileMgr::SetDir("");

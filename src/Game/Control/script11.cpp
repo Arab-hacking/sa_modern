@@ -356,6 +356,8 @@ void CStreamedScripts::ReInitialise()
 // lea esi, [ecx + eax + 8] where cl has [eax + ecx + 8]: a base and index the copy protection turned round
 int32 CStreamedScripts::RegisterScript(const char *pName)
 {
+    if (NumberOfStreamedScripts == NUM_STREAMED_SCRIPTS || strlen(pName) >= STREAMED_SCRIPT_NAME_LENGTH)
+        return -1;  // PC wrote past the array, or past the name
     strcpy(ScriptStructures[NumberOfStreamedScripts].Filename, pName);
     NumberOfStreamedScripts++;
     return NumberOfStreamedScripts - 1;

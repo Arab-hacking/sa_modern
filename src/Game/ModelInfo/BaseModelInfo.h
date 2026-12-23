@@ -55,12 +55,12 @@ class CBaseModelInfo
 {
 protected:
     uint32 m_hashKey;
-    int16 m_numRefs;
-    int16 m_txdIndex;
+    int32 m_numRefs;  // int16s on PC, and the 2d effects' index and the object info's below
+    int32 m_txdIndex;  // an int16 on PC
     uint8 m_alpha;
     uint8 m_num2dEffects;
-    int16 m_n2dEffects;
-    int16 m_dynamicIndex;
+    int32 m_n2dEffects;
+    int32 m_dynamicIndex;
     // at 0x12, where ClumpCollisionStreamRead sets 0x800 in it
     uint16 m_flags;
     CColModel *m_pColModel;
@@ -188,7 +188,13 @@ public:
     // bodies' as the original's do: Entity.cpp's IncreaseAlpha 532900 after GetIsBackFaceCulled 5328f0,
     // AtomicModelInfo.cpp's IsVisibleFromDistance 4c4310 after SetHasBeenPreRendered 4c42f0, and streaming.cpp's
     // SetModelName 406e30 after GetRwObject 406e20
-    void SetModelName(const char *pName) { m_hashKey = CKeyGen::GetUppercaseKey(pName); }
+    void SetModelName(const char *pName)
+    {
+        m_hashKey = CKeyGen::GetUppercaseKey(pName);
+        ms_bModelsChanged = true;
+    }
+    // not PC's: a model info was added or named since CModelInfo's table of the names was made (CModelInfo::FindKey)
+    static bool ms_bModelsChanged;
     bool IsVisibleFromDistance(float dist) { return m_lodDistance * TheCamera.LODDistMultiplier > dist; }
     void IncreaseAlpha()
     {

@@ -123,15 +123,15 @@ public:
 class CColModel : public CBoundingBox
 {
 public:
-    uint8 m_level;  // 0x28
+    uint16 m_level;  // 0x28; a byte on PC (NUM_COL_SLOTS)
     uint8 m_hasCollisionVolumes : 1;  // 0x29
     uint8 m_useSingleAlloc : 1;
     // Android's third bit, by its place. Here the constructor sets it and the destructor frees the data only when
     // it's set, and nothing frees uncompressed data, so what it means here is unconfirmed
     uint8 m_deleteUncompressed : 1;
     CCollisionData *m_pColData;  // 0x2c
-    void SetLevel(uint8 level) { m_level = level; }
-    uint8 GetLevel() { return m_level; }
+    void SetLevel(uint16 level) { m_level = level; }
+    uint16 GetLevel() { return m_level; }
     CColModel();
     ~CColModel();
     static void *operator new(size_t nSize);

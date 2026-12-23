@@ -5,12 +5,12 @@
 
 // an audio zone's name (m_Name's characters). Real name unknown: Android has the literal
 #define AUDIO_ZONE_NAME_LENGTH 8  // real name unknown
-// CAudioBox keeps its corners as Int16 eighths of a unit. Real name unknown: Android has the literal
+// CAudioBox keeps its corners as eighths of a unit. Real name unknown: Android has the literal
 #define AUDIO_BOX_COORD_SCALE 8.0f  // real name unknown
-// the audio spheres and boxes CAudioZones can hold, and how many of each can be active at once. Real names unknown:
-// Android has the literals
-#define NUM_AUDIO_SPHERES 3  // real name unknown
-#define NUM_AUDIO_BOXES 158  // real name unknown
+// the audio spheres and boxes CAudioZones can hold, and how many of each can be active at once. PC has 3
+// and 158 of the first two. Real names unknown: Android has the literals
+#define NUM_AUDIO_SPHERES 200  // real name unknown
+#define NUM_AUDIO_BOXES 1000  // real name unknown
 #define NUM_ACTIVE_AUDIO_ZONES 10  // real name unknown
 
 class CAudioZoneData
@@ -31,12 +31,12 @@ public:
 class CAudioBox : public CAudioZoneData
 {
 public:
-    Int16 m_iMinX;
-    Int16 m_iMinY;
-    Int16 m_iMinZ;
-    Int16 m_iMaxX;
-    Int16 m_iMaxY;
-    Int16 m_iMaxZ;
+    Int32 m_iMinX;  // Int16s on PC
+    Int32 m_iMinY;
+    Int32 m_iMinZ;
+    Int32 m_iMaxX;
+    Int32 m_iMaxY;
+    Int32 m_iMaxZ;
     float GetMinX() { return m_iMinX / AUDIO_BOX_COORD_SCALE; }
     float GetMinY() { return m_iMinY / AUDIO_BOX_COORD_SCALE; }
     float GetMinZ() { return m_iMinZ / AUDIO_BOX_COORD_SCALE; }

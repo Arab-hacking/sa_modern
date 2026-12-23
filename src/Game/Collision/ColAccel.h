@@ -13,8 +13,8 @@ struct CColAccelItem
 {
     CBoundingBox m_bounds;
     int32 m_iModelIndex;
-    uint16 m_level : 8;  // #4452: a byte each, as Android has them
-    uint16 m_hasCollisionVols : 8;
+    uint16 m_level;  // a byte each on PC, as Android has them
+    uint16 m_hasCollisionVols;
 };
 
 struct CIplAccelItem
@@ -29,8 +29,8 @@ struct CIplAccelItem
 struct CColDefAccelItem
 {
     CRect bb;
-    int16 firstModel;
-    int16 lastModel;
+    int32 firstModel;
+    int32 lastModel;
     bool inMemoryAlways;
     bool interior;
 };
@@ -48,9 +48,9 @@ struct CColDefAccelItem
 // the cache's fixed-size arrays. MAX_IPLDEFS is libGTASA's DWARF name, from an anonymous enum inside CColAccel (a
 // define here, as an enum constant would cost every including unit a symbol); the other two are Android's names, not
 // the original's (unconfirmed)
-#define MAX_IPL_SECTIONS 64
-#define MAX_IPLDEFS 256  // the IPL pool's size (CIplStore)
-#define MAX_COL_DEFS 256
+#define MAX_IPL_SECTIONS 1024  // PC 64
+#define MAX_IPLDEFS IPLSTORE_SIZE  // the IPL pool's size (CIplStore)
+#define MAX_COL_DEFS (NUM_COL_SLOTS + 1)  // PC 256
 
 class CColAccel
 {

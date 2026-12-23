@@ -1196,7 +1196,9 @@ CHeli *CHeli::GenerateHeli(CPed *pTargetPed, bool bNewsHeli)
     Coors.x += HELI_GENERATE_DISTANCE * CMaths::Cos(Angle);
     Coors.y += HELI_GENERATE_DISTANCE * CMaths::Sin(Angle);
 
-    if (Coors.x < -3000.0f || Coors.x > 3000.0f || Coors.y < -3000.0f || Coors.y > 3000.0f)
+    // PC has the literal 3000 (WaterLevel.h)
+    const float Edge = CWaterLevel::ms_fMapHalfSize;
+    if (Coors.x < -Edge || Coors.x > Edge || Coors.y < -Edge || Coors.y > Edge)
     {
         Angle += PI;
         Coors = pTargetPed->GetPosition();

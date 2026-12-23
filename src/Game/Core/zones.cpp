@@ -9,12 +9,14 @@
 #include "../Peds/PopCycle.h"
 // for MIN_HORIZONTAL_ACCEL: the original's file works it out at startup (84ed60)
 #include "Camera.h"
+#include "World.h"
+#include <stdio.h>
 #include <string.h>
 
 #include "../Text/text.h"
 #include "../Peds/Gangs.h"
 
-// The numbers left bare in this file (#4452) are Android's literals too: the whole map's zone (-3000 to 3000, its
+// The numbers left bare in this file (#4452) are Android's literals too: the whole world's zone (its
 // floor 1000 above the bottom), the gang radar's alpha (3 a unit of strength, between 55 and 120), a zone label's 7
 // characters and terminator (`- 32` makes a lower-case letter upper case) and the 5000 ms between counts
 
@@ -298,11 +300,11 @@ void CTheZones::Init()
 
     strcpy((char *)&NavigationZoneArray[0].InfoLabel, "SAN_AND");
     strcpy((char *)&NavigationZoneArray[0].TextLabel, "SAN_AND");
-    NavigationZoneArray[0].x1 = -3000;
-    NavigationZoneArray[0].y1 = -3000;
+    NavigationZoneArray[0].x1 = -(Int16)WORLD_HALF_SIZE;
+    NavigationZoneArray[0].y1 = -(Int16)WORLD_HALF_SIZE;
     NavigationZoneArray[0].z1 = -3000 + 1000;
-    NavigationZoneArray[0].x2 = 3000;
-    NavigationZoneArray[0].y2 = 3000;
+    NavigationZoneArray[0].x2 = (Int16)WORLD_HALF_SIZE;
+    NavigationZoneArray[0].y2 = (Int16)WORLD_HALF_SIZE;
     NavigationZoneArray[0].z2 = MaxZCoord;
     NavigationZoneArray[0].Level = LEVEL_GENERIC;
     NavigationZoneArray[0].ZoneType = ZONE_NAVIGATION;
@@ -327,11 +329,11 @@ void CTheZones::Init()
 
     strcpy((char *)&MapZoneArray[0].InfoLabel, "THEMAP");
     strcpy((char *)&MapZoneArray[0].TextLabel, "THEMAP");
-    MapZoneArray[0].x1 = -3000;
-    MapZoneArray[0].y1 = -3000;
+    MapZoneArray[0].x1 = -(Int16)WORLD_HALF_SIZE;
+    MapZoneArray[0].y1 = -(Int16)WORLD_HALF_SIZE;
     MapZoneArray[0].z1 = -3000 + 1000;
-    MapZoneArray[0].x2 = 3000;
-    MapZoneArray[0].y2 = 3000;
+    MapZoneArray[0].x2 = (Int16)WORLD_HALF_SIZE;
+    MapZoneArray[0].y2 = (Int16)WORLD_HALF_SIZE;
     MapZoneArray[0].z2 = MaxZCoord;
     MapZoneArray[0].Level = LEVEL_GENERIC;
 }
@@ -403,6 +405,15 @@ void CTheZones::CreateZone(Char *pNewInfoLabel, eZoneType NewZoneType, float New
 
     strncpy(TextLabel, pTextLabel, 7);
     TextLabel[7] = 0;
+
+    // not PC's: with its array full a zone is left out. PC wrote past it
+    if (NewZoneType == ZONE_MAP ? TotalNumberOfMapZones == MAX_MAP_ZONES
+                                : TotalNumberOfNavigationZones == MAX_NAVIGATION_ZONES ||
+                                      TotalNumberOfZoneInfos == MAX_ZONE_INFOS)
+    {
+        fprintf(stderr, "zones: no room for %s\n", InfoLabel);
+        return;
+    }
 
     switch (NewZoneType)
     {

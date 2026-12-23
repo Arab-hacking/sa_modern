@@ -15,7 +15,7 @@
 // a radar tile's side and the map's half width, in world units: the map runs from -3000 to 3000 each way
 // (RADAR_NUM_TILES tiles of 500). Real names unknown: Android has the literals
 #define RADAR_TILE_SIZE 500  // real name unknown
-#define RADAR_MAP_HALF_WIDTH 3000.0f  // real name unknown; same as WORLD_HALF_SIZE (World.h), for Frontend.cpp
+#define RADAR_MAP_HALF_WIDTH 3000.0f  // real name unknown; same as MAP_HALF_SIZE (World.h), for Frontend.cpp
 
 // the radar's place on the 640 x 448 screen that SCALE_HUD_X and SCALE_HUD_Y scale from: its left edge, its top
 // as a distance up from the screen's bottom, and its size. Real names unknown: Android's radar is the touch widget's

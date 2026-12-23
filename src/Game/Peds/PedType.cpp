@@ -127,7 +127,7 @@ void CPedStats::Shutdown()
 
 CPedStats *CPedStats::GetPedStatInfo(char *pString)
 {
-    for (uint16 i = 0; i < PEDSTAT_NUM; i++)
+    for (uint16 i = 0; i < MAX_PED_STATS; i++)
     {
         if (CGeneral::faststrcmp(ms_apPedStats[i].m_sPedStatName, pString) == 0)
             return &ms_apPedStats[i];
@@ -138,7 +138,7 @@ CPedStats *CPedStats::GetPedStatInfo(char *pString)
 
 ePedStats CPedStats::GetPedStatType(char *pString)
 {
-    for (uint16 i = 0; i < PEDSTAT_NUM; i++)
+    for (uint16 i = 0; i < MAX_PED_STATS; i++)
     {
         if (CGeneral::faststrcmp(ms_apPedStats[i].m_sPedStatName, pString) == 0)
             return (ePedStats)i;
@@ -149,7 +149,7 @@ ePedStats CPedStats::GetPedStatType(char *pString)
 
 Int32 CPedStats::FindIndexWithPedStat(CPedStats *pTestPointer)
 {
-    for (Int32 C = 0; C < PEDSTAT_NUM; C++)
+    for (Int32 C = 0; C < MAX_PED_STATS; C++)
     {
         if (pTestPointer == &ms_apPedStats[C])
             return C;

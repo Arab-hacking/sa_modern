@@ -136,8 +136,8 @@ enum VehiclePartPosn
 
 // real name unknown: CVehicleStructure's pool size (Android has the literal). One per loaded vehicle model
 // (CVehicleModelInfo::SetClump). #5778: PC's 50 hung the game (CPool::New's NULL under SetClump) once a vehicle limit
-// above 23 let 50 models in; now one for every vehicle model there is (NUM_VEHICLE_MODEL_INFOS), so it can't be full
-#define NUM_VEHICLE_STRUCTURES 212  // PC 50
+// above 23 let 50 models in; now more than the vehicle limit lets in
+#define NUM_VEHICLE_STRUCTURES 2000  // PC 50
 
 // CVehicleModelInfo::m_compRules: two rules, one per 16 bits, each with up to three extras' numbers in its low
 // nibbles (15: none) and its kind in the top nibble (0: no rule). Android's names, not confirmed as the original's;
@@ -158,13 +158,13 @@ enum VehiclePartPosn
 
 // a vehicle's tables. Real names unknown: Android has the literals
 #define NUM_VEHICLE_EXTRAS 6  // real name unknown: CVehicleStructure::m_pXtraAtomic, extra1 to extra6
-#define NUM_VEHICLE_COLOURS 128  // real name unknown: carcols.dat's colours (ms_vehicleColourTable)
+#define NUM_VEHICLE_COLOURS 256  // real name unknown: carcols.dat's colours (ms_vehicleColourTable)
 #define NUM_VEHICLE_COLOUR_SLOTS 4  // real name unknown: a vehicle's primary to fourth colour
 #define MAX_POSSIBLE_VEHICLE_COLOURS 8  // real name unknown: carcols.dat's colour sets per vehicle
-#define NUM_VEHICLE_REMAPS 4  // real name unknown: m_remaps
+#define NUM_VEHICLE_REMAPS 16  // real name unknown: m_remaps
 #define NUM_WHEEL_UPGRADE_CLASSES 4  // real name unknown: ms_numWheelUpgrades and ms_upgradeWheels' rows
-#define MAX_WHEEL_UPGRADES 15  // real name unknown: ms_upgradeWheels' columns
-#define MAX_LINKED_UPGRADES 30  // real name unknown: CLinkedUpgradeList's pairs
+#define MAX_WHEEL_UPGRADES 256  // real name unknown: ms_upgradeWheels' columns
+#define MAX_LINKED_UPGRADES 512  // real name unknown: CLinkedUpgradeList's pairs
 #define VEHICLE_GAME_NAME_LENGTH 8  // real name unknown: m_gameName, the GXT key of the vehicle's name
 // tabCustomPlateText's characters, plus a NUL: CustomCarPlateMgr.h's CARPLATE_NUM_CHARS, which this header doesn't
 // include. Real name unknown
@@ -190,10 +190,6 @@ enum VehiclePartPosn
 // map off instead (DisableEnvMap). Real names unknown: Android has the literals
 #define ENVMAP_COEFF_SCALE 1000.0f  // real name unknown
 #define ENVMAP_DISABLED 0xffff  // real name unknown
-
-// AddVehicleRemapTxd's model search: the vehicles' ids, from the first (MODEL_LANDSTAL) to past the last. Real name
-// unknown: Android has the literal
-#define VEHICLE_REMAP_SEARCH_LAST_MODEL 630  // real name unknown
 
 class CVehicle;
 
@@ -260,9 +256,9 @@ private:
     uint8 m_numPossibleColours;  // 0x2d0
     uint8 m_lastColUsed;  // 0x2d1
     uint8 m_lastCol[NUM_VEHICLE_COLOUR_SLOTS];  // 0x2d2
-    int16 m_upgradeModels[VEH_UPGRADE_MAX];  // 0x2d6
+    int32 m_upgradeModels[VEH_UPGRADE_MAX];  // 0x2d6
     // texture dictionary slots here, where Android has the textures' names
-    int16 m_remaps[NUM_VEHICLE_REMAPS];  // 0x2fa
+    int32 m_remaps[NUM_VEHICLE_REMAPS];  // 0x2fa
     // the name of the animation file, until ConvertAnimFileIndex swaps it for the animation block's index, as in CClumpModelInfo
     char *m_animFileIndex;  // 0x304
 
@@ -271,7 +267,7 @@ private:
     static RwTexture *ms_pLightsTexture;
     static RwTexture *ms_pLightsOnTexture;
     static int16 ms_numWheelUpgrades[NUM_WHEEL_UPGRADE_CLASSES];
-    static int16 ms_upgradeWheels[NUM_WHEEL_UPGRADE_CLASSES][MAX_WHEEL_UPGRADES];
+    static int32 ms_upgradeWheels[NUM_WHEEL_UPGRADE_CLASSES][MAX_WHEEL_UPGRADES];
     static uint8 ms_currentCol[NUM_VEHICLE_COLOUR_SLOTS];
     static RwTexture *ms_pRemapTexture;
     static int8 ms_compsUsed[2];
@@ -291,12 +287,12 @@ public:
     class CLinkedUpgradeList
     {
     public:
-        int16 m_model1[MAX_LINKED_UPGRADES];
-        int16 m_model2[MAX_LINKED_UPGRADES];
+        int32 m_model1[MAX_LINKED_UPGRADES];
+        int32 m_model2[MAX_LINKED_UPGRADES];
         int32 m_number;
         CLinkedUpgradeList() { m_number = 0; }
-        void AddUpgradeLink(int16 m1, int16 m2);
-        int16 FindOtherUpgrade(int16 modelId) const;
+        void AddUpgradeLink(int32 m1, int32 m2);
+        int32 FindOtherUpgrade(int32 modelId) const;
     };
 
     // pCustomPlateMaterial, nCarplateDesign and ms_linkedUpgrades are private in libGTASA's DWARF, which has no friend
@@ -373,7 +369,7 @@ public:
     void SetEnvMapCoeff(float coeff);
     RpMaterial *GetDirtMaterial(UInt32 idx) { return m_aDirtMaterials[idx]; }
     int32 GetNumRemaps();
-    void AddRemap(int16 txdIndex);
+    void AddRemap(int32 txdIndex);
     int32 GetRemapTxdIndex(int16 index) { return m_remaps[index]; }
     // GetVehicleColour, SetRemapTexture and GetComponentsUsed come in Android's and the DWARF's order (:374, :413, :424):
     // they touch the statics first, and VehicleModelInfo.cpp's .bss has those statics in the reverse of that order

@@ -6,7 +6,7 @@ class CVector;
 
 // The map (-3000 to 3000 on both axes) as a grid of 10 by 10 squares of 600 units, and GRIDREF.DAT's names for them.
 // Real names unknown: Android has the literals
-#define GRIDREF_MAP_HALF_WIDTH 3000.0f  // real name unknown; same as WORLD_HALF_SIZE (World.h)
+#define GRIDREF_MAP_HALF_WIDTH 3000.0f  // real name unknown; same as MAP_HALF_SIZE (World.h)
 #define GRIDREF_SQUARE_SIZE 600.0f  // real name unknown
 #define GRIDREF_NUM_SQUARES 10  // real name unknown
 #define GRIDREF_NAME_LENGTH 32  // real name unknown

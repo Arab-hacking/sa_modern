@@ -10,18 +10,20 @@ class CQuadTreeNode;
 class CVector;
 
 // an IPL's name (IplDef's name), the 0 included
-#define IPLDEF_NAME_LENGTH 18  // real name unknown
+#define IPLDEF_NAME_LENGTH 24  // real name unknown; PC 18, a name of an image's 23 characters fits here
+// the IPL slots: the text files with binary parts, and those parts. MAX_IPLDEFS (ColAccel.h) is the same
+#define IPLSTORE_SIZE 1024  // real name unknown; PC 256
 
 // 0x34 bytes: ignore at 0x2f (CDummyObject::UpdateFromObject)
 typedef struct
 {
     CRect bb;
     char name[IPLDEF_NAME_LENGTH];
-    int16 firstBuilding;
-    int16 lastBuilding;
-    int16 firstDummy;
-    int16 lastDummy;
-    int16 staticIplIndex;
+    int32 firstBuilding;  // int16s on PC, which its building pool (13000) and dummy pool fit in
+    int32 lastBuilding;
+    int32 firstDummy;
+    int32 lastDummy;
+    int32 staticIplIndex;
     bool interior;
     bool loaded;
     bool required;
@@ -44,7 +46,7 @@ public:
     static void Shutdown();
     // IplStore.h:55 in the original's DWARF, without a body; this file's copy (404320) returns the pool's size,
     // MAX_IPLDEFS (ColAccel.h, which this header doesn't include)
-    static int32 GetSize() { return 256; }
+    static int32 GetSize() { return IPLSTORE_SIZE; }
     static int32 AddIplSlot(const char *pName);
     static void RemoveIplSlot(int32 index);
     static bool IsValidSlot(int32 index) { return ms_pPool->GetSlot(index) != NULL; }
@@ -69,7 +71,8 @@ public:
     static int32 GetFirstDummy(int32);
     static int32 GetLastDummy(int32);
     static void EnableDynamicStreaming(int32 index, bool bEnable);
-    static int32 SetupRelatedIpls(const char *pFilename, int32 index, CEntity **ppLoadedBuildingsArray);
+    static int32 SetupRelatedIpls(const char *pFilename, int32 index, CEntity **ppLoadedBuildingsArray,
+                                  CEntity **ppLoadedBuildingsEnd);
     static void RemoveRelatedIpls(int32 index);
     static CRect &GetBoundingBox(int32 index);
     static void LoadIpls(CVector posn, bool bLoadScene);

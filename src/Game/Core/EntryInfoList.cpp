@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include "EntryInfoNode.h"
 #include "EntryInfoList.h"
 #include "Pools.h"
@@ -7,12 +8,18 @@
 
 void *CEntryInfoNode::operator new(size_t nSize)
 {
-    return CPools::GetEntryInfoNodePool().New();
+    // not PC's, which crashed with a full pool: a node past its room is from the heap (as PtrList.cpp's)
+    void *pNode = CPools::GetEntryInfoNodePool().New();
+    return pNode ? pNode : malloc(sizeof(CEntryInfoNode));
 }
 
 void CEntryInfoNode::operator delete(void *pVoid)
 {
-    CPools::GetEntryInfoNodePool().Delete((CEntryInfoNode *)pVoid);
+    CEntryInfoNode *pNode = (CEntryInfoNode *)pVoid;
+    if (CPools::GetEntryInfoNodePool().IsInPool(pNode))
+        CPools::GetEntryInfoNodePool().Delete(pNode);
+    else
+        free(pNode);
 }
 
 void CEntryInfoList::Flush()

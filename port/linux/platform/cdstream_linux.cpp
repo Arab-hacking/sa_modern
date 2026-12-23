@@ -24,7 +24,7 @@
 #define CDSTREAM_IMAGE_SHIFT 24
 #define CDSTREAM_SECTOR_MASK 0xffffff
 
-char gCdImageNames[MAX_CDIMAGES][64];
+char gCdImageNames[MAX_CDIMAGES][CDIMAGE_NAME_LENGTH];
 
 namespace {
 

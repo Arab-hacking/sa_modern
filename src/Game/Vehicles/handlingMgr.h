@@ -239,8 +239,12 @@ typedef enum
     VT_MAX,
 } tVehicleType;
 
+// handling.cfg's names: PC's VT_MAX, and any others it has, which PC took for the id past the last. Those get the ids from
+// VT_MAX on, in the file's order. Real name unknown: not PC's
+#define MAX_HANDLING_IDS 2000
+
 // handlingMgr.cpp's: handling.cfg's vehicle names
-extern char VehicleNames[VT_MAX][MAX_KEYWORD_LENGTH];
+extern char VehicleNames[MAX_HANDLING_IDS][MAX_KEYWORD_LENGTH];
 
 // cHandlingDataMgr::m_aResistanceTable's indices (the DWARF's anonymous enum, handlingMgr.h:328)
 enum
@@ -451,34 +455,46 @@ struct tBoatHandlingData
 #define NUM_BIKE_HANDLING_DATA 13  // real name unknown
 #define NUM_FLYING_HANDLING_DATA 24  // real name unknown
 #define NUM_BOAT_HANDLING_DATA 12  // real name unknown
+// each of the three's room for the names past PC's, after PC's own. Real name unknown: not PC's
+#define NUM_EXTRA_HANDLING_DATA 500
 
-// 0xc624 bytes: the handling data at 0x14, the bikes' at 0xb7d4, the planes' at 0xbb14 and the boats' at 0xc354
+// 0xc624 bytes on PC: the handling data at 0x14, the bikes' at 0xb7d4, the planes' at 0xbb14 and the boats' at 0xc354
 class cHandlingDataMgr
 {
 public:
     float m_fCoefficientOfRestitution;
     float m_fWheelFriction;
     float m_aResistanceTable[RT_MAX];
-    tHandlingData m_aHandlingData[VT_MAX];
-    tBikeHandlingData m_aBikeHandlingData[NUM_BIKE_HANDLING_DATA];
-    tFlyingHandlingData m_aFlyingHandlingData[NUM_FLYING_HANDLING_DATA];
-    tBoatHandlingData m_aBoatHandlingData[NUM_BOAT_HANDLING_DATA];
+    tHandlingData m_aHandlingData[MAX_HANDLING_IDS + 1];
+    tBikeHandlingData m_aBikeHandlingData[NUM_BIKE_HANDLING_DATA + NUM_EXTRA_HANDLING_DATA];
+    tFlyingHandlingData m_aFlyingHandlingData[NUM_FLYING_HANDLING_DATA + NUM_EXTRA_HANDLING_DATA];
+    tBoatHandlingData m_aBoatHandlingData[NUM_BOAT_HANDLING_DATA + NUM_EXTRA_HANDLING_DATA];
+    // not PC's: the names there are, how many of the three's extra entries are taken, and which entry an id past PC's
+    // has (0, the first, as for an id of another kind on PC)
+    int32 m_nNumHandlingIds;
+    int32 m_nNumExtraBikes;
+    int32 m_nNumExtraFlying;
+    int32 m_nNumExtraBoats;
+    int16 m_aExtraBike[MAX_HANDLING_IDS + 1];
+    int16 m_aExtraFlying[MAX_HANDLING_IDS + 1];
+    int16 m_aExtraBoat[MAX_HANDLING_IDS + 1];
 private:
-    int FindExactWord(char *szLine, char *szArray, int nWidth, int nMaxCount);
+    int AddHandlingId(const char *pName);
+    static int16 AddExtraHandling(int16 *pEntries, int32 id, int32 numPC, int32 &numExtra);
     void LoadHandlingData();
     void ConvertDataToWorldUnits(tHandlingData *pHand);
     void ConvertDataToGameUnits(tHandlingData *pHand);
 public:
     cHandlingDataMgr();
     void Initialise();
-    tHandlingData *GetPointer(uint8 vehicle) { return &m_aHandlingData[vehicle]; }
-    tBikeHandlingData *GetBikePointer(uint8 bike) { return &m_aBikeHandlingData[bike - FIRST_BIKE_HANDLING]; }
+    tHandlingData *GetPointer(int32 vehicle) { return &m_aHandlingData[vehicle]; }
+    tBikeHandlingData *GetBikePointer(int32 bike);
     void ConvertBikeDataToWorldUnits(tBikeHandlingData *pBikeHand);
     void ConvertBikeDataToGameUnits(tBikeHandlingData *pBikeHand);
-    tFlyingHandlingData *GetFlyingPointer(uint8 plane);
-    tBoatHandlingData *GetBoatPointer(uint8 boat);
-    bool IsFrontWheelDrive(uint8 vehicle) { return GetPointer(vehicle)->Transmission.m_nDriveType != 'R'; }
-    bool IsRearWheelDrive(uint8 vehicle) { return GetPointer(vehicle)->Transmission.m_nDriveType != 'F'; }
+    tFlyingHandlingData *GetFlyingPointer(int32 plane);
+    tBoatHandlingData *GetBoatPointer(int32 boat);
+    bool IsFrontWheelDrive(int32 vehicle) { return GetPointer(vehicle)->Transmission.m_nDriveType != 'R'; }
+    bool IsRearWheelDrive(int32 vehicle) { return GetPointer(vehicle)->Transmission.m_nDriveType != 'F'; }
     int32 GetHandlingId(const char *pName);
 };
 

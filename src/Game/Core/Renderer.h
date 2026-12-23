@@ -13,15 +13,15 @@ struct EntityInfo;
 
 // the render lists' sizes (ms_aVisibleEntityPtrs, ms_aVisibleLodPtrs, ms_aVisibleSuperLodPtrs and
 // ms_aInVisibleEntityPtrs, the off-screen entities whose pre-render effects still run)
-// #5729: 8000 each, PC's 1000 times eight, for a Draw Distance up to 4.0 and DrawDistanceToFog; PC wrote past a full
-// list. Full, AddEntityToRenderList leaves out what doesn't fit
-#define MAX_VISIBLE_ENTITY_PTRS 8000  // real name unknown
-#define MAX_VISIBLE_LOD_PTRS 8000  // real name unknown
+// #5729: 8000 each at first, PC's 1000 times eight, for a Draw Distance up to 4.0 and DrawDistanceToFog; PC wrote past a full
+// list. Full, AddEntityToRenderList leaves out what doesn't fit. 30000 now, for a map of more and smaller buildings
+#define MAX_VISIBLE_ENTITY_PTRS 30000  // real name unknown
+#define MAX_VISIBLE_LOD_PTRS 30000  // real name unknown
 // #5729: the LOD render list's size (PC's was what PC_Scratch had room for: 1021 entries); full, AddToLodRenderList
 // leaves out what doesn't fit
-#define MAX_LOD_RENDER_LIST 8192  // ours
-#define MAX_VISIBLE_SUPERLOD_PTRS 50  // real name unknown
-#define MAX_INVISIBLE_ENTITY_PTRS 150  // real name unknown
+#define MAX_LOD_RENDER_LIST 30000  // ours
+#define MAX_VISIBLE_SUPERLOD_PTRS 1000  // real name unknown
+#define MAX_INVISIBLE_ENTITY_PTRS 1000  // real name unknown
 
 class CRenderer
 {

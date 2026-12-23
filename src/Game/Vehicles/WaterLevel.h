@@ -121,7 +121,7 @@ struct CWaterVertex
     CRenPar m_P;
 };
 
-// What an entry of m_QuadsAndTrianglesInEachBlock or m_QuadsAndTrianglesList holds (its top two bits; the other 14
+// What an entry of m_QuadsAndTrianglesInEachBlock or m_QuadsAndTrianglesList holds (its top two bits; the other 30
 // are the index): nothing, a quad, a triangle, or (only in m_QuadsAndTrianglesInEachBlock) the index of the block's
 // zero-terminated run in m_QuadsAndTrianglesList
 enum
@@ -132,24 +132,24 @@ enum
     QUADSTRIS_INDEX,
 };
 // an entry's type above this bit, and its index below it. Real names unknown: Android has the literals
-#define QUADSTRIS_TYPE_SHIFT 14  // real name unknown
-#define QUADSTRIS_INDEX_MASK 0x3fff  // real name unknown
+#define QUADSTRIS_TYPE_SHIFT 30  // real name unknown
+#define QUADSTRIS_INDEX_MASK 0x3fffffff  // real name unknown
 
-// the water's grid: NUM_WATER_BLOCKS_X x NUM_WATER_BLOCKS_Y blocks of WATER_BLOCK_SIZE units each way, from
-// -WATER_WORLD_EDGE to WATER_WORLD_EDGE (the vertices are clamped to it; the float form the code writes is World.h's
-// WORLD_HALF_SIZE). Real names unknown: Android has the literals
-#define NUM_WATER_BLOCKS_X 12  // real name unknown
-#define NUM_WATER_BLOCKS_Y 12  // real name unknown
+// the water's grid: blocks of WATER_BLOCK_SIZE units each way, over World.h's MAP_HALF_SIZE (the vertices are clamped to
+// it): PC_WATER_BLOCKS each way. Its arrays are of World.h's WORLD_HALF_SIZE, and a water.dat with places past PC's map
+// has a larger grid (CWaterLevel::ms_nNumBlocks). Real names unknown: Android has the literals
+#define PC_WATER_BLOCKS 12  // real name unknown
+#define NUM_WATER_BLOCKS_X 40  // real name unknown
+#define NUM_WATER_BLOCKS_Y 40  // real name unknown
 #define WATER_BLOCK_SIZE 500  // real name unknown
 #define WATER_BLOCK_SIZE_F 500.0f  // real name unknown
-#define WATER_WORLD_EDGE 3000  // real name unknown: WORLD_HALF_SIZE (World.h) as an integer
 // CWaterLevel's arrays: the water.dat triangles, quads and their vertices, the blocks' shared list of quads and
 // triangles, the blocks outside the world drawn this frame, and the water fog's patches. Real names unknown: Android has
-// the literals
-#define NUM_WATER_TRIANGLES 6  // real name unknown
-#define NUM_WATER_QUADS 301  // real name unknown
-#define NUM_WATER_VERTICES 1021  // real name unknown
-#define WATER_QUADSTRIS_LIST_SIZE 700  // real name unknown
+// the literals. PC has 6, 301, 1021 and 700 of the first four
+#define NUM_WATER_TRIANGLES 1000  // real name unknown
+#define NUM_WATER_QUADS 8000  // real name unknown
+#define NUM_WATER_VERTICES 32000  // real name unknown
+#define WATER_QUADSTRIS_LIST_SIZE 60000  // real name unknown
 #define MAX_WATER_BLOCKS_OUTSIDE_WORLD 70  // real name unknown
 #define MAX_WATER_FOG 70  // real name unknown
 // the sea bed is drawn this far below 0 (water above World.h's WORLD_INTERIOR_MIN_Z is an interior's). Real name
@@ -236,9 +236,14 @@ public:
     static CWaterTriangle m_aTriangles[NUM_WATER_TRIANGLES];
     static CWaterQuad m_aQuads[NUM_WATER_QUADS];
     static CWaterVertex m_aVertices[NUM_WATER_VERTICES];
-    static UInt16 m_QuadsAndTrianglesInEachBlock[NUM_WATER_BLOCKS_X][NUM_WATER_BLOCKS_Y];
-    static UInt16 m_QuadsAndTrianglesList[WATER_QUADSTRIS_LIST_SIZE];
+    static UInt32 m_QuadsAndTrianglesInEachBlock[NUM_WATER_BLOCKS_X][NUM_WATER_BLOCKS_Y];
+    static UInt32 m_QuadsAndTrianglesList[WATER_QUADSTRIS_LIST_SIZE];
     static Int32 m_ElementsOnQuadsAndTrianglesList;
+    // not PC's: the grid's blocks each way, half of them, and the edge of the map they cover (SetMapSize)
+    static Int32 ms_nNumBlocks;
+    static float ms_fHalfNumBlocks;
+    static float ms_fMapHalfSize;
+    static void SetMapSize(s_native FileID);
     static Int32 m_NumBlocksOutsideWorldToBeRendered;
     static Int16 m_BlocksToBeRenderedOutsideWorldX[MAX_WATER_BLOCKS_OUTSIDE_WORLD];
     static Int16 m_BlocksToBeRenderedOutsideWorldY[MAX_WATER_BLOCKS_OUTSIDE_WORLD];

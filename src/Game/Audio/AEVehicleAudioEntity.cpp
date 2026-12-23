@@ -3671,14 +3671,51 @@ void CAEVehicleAudioEntity::JustWreckedVehicle()
     }
 }
 
-tVehicleAudioSettings CAEVehicleAudioEntity::GetVehicleAudioSettings(Int16 ModelId)
+tVehicleAudioSettings CAEVehicleAudioEntity::GetVehicleAudioSettings(Int32 ModelId)
 {
+    // not PC's: a vehicle past the table has the sounds of a common one of its kind. PC read past the table
+    if (ModelId < 400 || ModelId - 400 >= (Int32)(sizeof(gVehicleAudioSettings) / sizeof(gVehicleAudioSettings[0])))
+    {
+        switch (((CVehicleModelInfo *)CModelInfo::GetModelInfo(ModelId))->GetVehicleClass())
+        {
+        case VEHICLE_TYPE_MONSTERTRUCK:
+            ModelId = MODEL_MONSTER;
+            break;
+        case VEHICLE_TYPE_QUADBIKE:
+            ModelId = MODEL_QUAD;
+            break;
+        case VEHICLE_TYPE_HELI:
+            ModelId = MODEL_MAVERICK;
+            break;
+        case VEHICLE_TYPE_PLANE:
+            ModelId = MODEL_DODO;
+            break;
+        case VEHICLE_TYPE_BOAT:
+            ModelId = MODEL_SQUALO;
+            break;
+        case VEHICLE_TYPE_TRAIN:
+            ModelId = MODEL_FREIGHT;
+            break;
+        case VEHICLE_TYPE_BIKE:
+            ModelId = MODEL_PCJ600;
+            break;
+        case VEHICLE_TYPE_BMX:
+            ModelId = MODEL_BMX;
+            break;
+        case VEHICLE_TYPE_TRAILER:
+            ModelId = MODEL_ARTICT1;
+            break;
+        default:
+            ModelId = MODEL_PREMIER;
+            break;
+        }
+    }
     return gVehicleAudioSettings[ModelId - 400];
 }
 
 Bool8 CAEVehicleAudioEntity::CopHeli()
 {
-    Int16 ModelID;
+    Int32 ModelID;
     ModelID = m_pGameEntity->GetModelIndex();
 
     return ModelID == 487 || ModelID == 488;
@@ -7701,7 +7738,7 @@ void CAEVehicleAudioEntity::ProcessMovingParts(cVehicleParams &vp)
     float fSpeed, fSpeedAbs;
     Int16 nSlotID, nBankID, nSoundID;
     float fFrequency, fVolume;
-    Int16 nModelIndex;
+    Int32 nModelIndex;
 
     pAutomobile = (CAutomobile *)vp.pVehicle;
 

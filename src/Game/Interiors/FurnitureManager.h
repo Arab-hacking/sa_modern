@@ -84,7 +84,7 @@ public:
 class Furniture_c : public ListItem_c
 {
 public:
-    uint16 m_modelIndex;
+    int32 m_modelIndex;
     int16 m_refId;
     uint8 m_width;
     uint8 m_depth;
@@ -104,7 +104,7 @@ public:
     bool8 m_onWindowTile;
     bool8 m_isTall;
     bool8 m_isStealable;
-    bool8 AddFurniture(uint16 modelIndex, int16 refId, uint8 minRating, uint8 maxRating, uint8 maxAngle);
+    bool8 AddFurniture(int32 modelIndex, int16 refId, uint8 minRating, uint8 maxRating, uint8 maxAngle);
     Furniture_c *GetFurniture(int16 refId, uint8 rating);
     int32 GetRandomId(uint8 rating);
 };
@@ -117,7 +117,7 @@ public:
     void Exit();
     bool8 AddSubGroup(int32 subGroupId, int32 minW, int32 minD, int32 maxW, int32 maxD, bool8 onWindow, bool8 isTall,
                       bool8 isStealable);
-    bool8 AddFurniture(int32 subGroupId, uint16 modelIndex, int16 refId, uint8 minRating, uint8 maxRating,
+    bool8 AddFurniture(int32 subGroupId, int32 modelIndex, int16 refId, uint8 minRating, uint8 maxRating,
                        uint8 maxAngle);
     Furniture_c *GetFurniture(int32 subGroupId, int16 refId, uint8 rating);
     int32 GetRandomId(int32 subGroupId, uint8 rating);

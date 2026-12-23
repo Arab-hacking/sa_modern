@@ -6933,10 +6933,10 @@ bool16 CAutomobile::RcbanditCheckHitWheels() const
     MinY = GetPosition().y - 2.0f;
     MaxY = GetPosition().y + 2.0f;
 
-    nLeft = MAX((Int32)CMaths::Floor(MinX / 50.0f + 60.0f), 0);
-    nBottom = MAX((Int32)CMaths::Floor(MinY / 50.0f + 60.0f), 0);
-    nRight = MIN((Int32)CMaths::Floor(MaxX / 50.0f + 60.0f), NUM_SECTORS_X - 1);
-    nTop = MIN((Int32)CMaths::Floor(MaxY / 50.0f + 60.0f), NUM_SECTORS_Y - 1);
+    nLeft = MAX((Int32)CMaths::Floor(MinX / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), 0);
+    nBottom = MAX((Int32)CMaths::Floor(MinY / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), 0);
+    nRight = MIN((Int32)CMaths::Floor(MaxX / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), NUM_SECTORS_X - 1);
+    nTop = MIN((Int32)CMaths::Floor(MaxY / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), NUM_SECTORS_Y - 1);
 
     CWorld::AdvanceCurrentScanCode();
 
@@ -7019,10 +7019,10 @@ void CPed::DeadPedMakesTyresBloody()
     MinY = GetPosition().y - 2.0f;
     MaxY = GetPosition().y + 2.0f;
 
-    nLeft = MAX((Int32)CMaths::Floor(MinX / 50.0f + 60.0f), 0);
-    nBottom = MAX((Int32)CMaths::Floor(MinY / 50.0f + 60.0f), 0);
-    nRight = MIN((Int32)CMaths::Floor(MaxX / 50.0f + 60.0f), NUM_SECTORS_X - 1);
-    nTop = MIN((Int32)CMaths::Floor(MaxY / 50.0f + 60.0f), NUM_SECTORS_Y - 1);
+    nLeft = MAX((Int32)CMaths::Floor(MinX / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), 0);
+    nBottom = MAX((Int32)CMaths::Floor(MinY / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), 0);
+    nRight = MIN((Int32)CMaths::Floor(MaxX / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), NUM_SECTORS_X - 1);
+    nTop = MIN((Int32)CMaths::Floor(MaxY / WORLD_SECTOR_SIZE + NUM_SECTORS_X / 2), NUM_SECTORS_Y - 1);
 
     CWorld::AdvanceCurrentScanCode();
 

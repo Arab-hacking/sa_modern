@@ -37,10 +37,11 @@ enum
 // POP_GROUP_EMPTY_SLOT. Real names unknown: Android has the literals
 #define NUM_PED_GROUPS 57  // real name unknown
 #define NUM_POP_PED_GROUPS 33  // real name unknown: m_TranslationArray's rows, the ped groups before the world zones
-#define MAX_PEDS_IN_PED_GROUP 21  // real name unknown
+#define MAX_PEDS_IN_PED_GROUP 120  // real name unknown; 21 on PC
 #define NUM_CAR_GROUPS 34  // real name unknown
-#define MAX_CARS_IN_CAR_GROUP 23  // real name unknown
-#define POP_GROUP_EMPTY_SLOT 2000  // real name unknown
+#define MAX_CARS_IN_CAR_GROUP 120  // real name unknown; 23 on PC
+#define POP_GROUP_LINE_LENGTH 8192  // PEDGRP.DAT's and CARGRP.DAT's lines. Real name unknown
+#define POP_GROUP_EMPTY_SLOT -1  // real name unknown; 2000 on PC, which can be a model's index here
 // the special ped groups after the gangs': the drug dealers, the shopkeepers, the office workers, and the husbands and
 // wives of StreamPedsForInterior's homes; the special car groups: the boats and the car cheats' (all cars cheap, all
 // cars great, the ninja theme, the funhouse theme). Real names unknown: Android has the literals
@@ -58,8 +59,8 @@ enum
 // unknown: Android has the literals. #5778: PC's groups held 23, so CStreaming::ms_vehiclesLoaded could never count
 // more than 23 (AddMember dropped the 24th without a word) and a vehicle limit above 23 turned the limit off: nothing
 // was let go any more and the game hung once 50 vehicle models were in (NUM_VEHICLE_STRUCTURES). A group now holds
-// every vehicle model there is (NUM_VEHICLE_MODEL_INFOS, ModelInfo.h; Population.cpp checks it), so it can't be full
-#define MAX_LOADED_CAR_GROUP_MEMBERS 212  // real name unknown; PC 23
+// every vehicle model there can be (NUM_VEHICLE_MODEL_INFOS, ModelInfo.h; Population.cpp checks it), so it can't be full
+#define MAX_LOADED_CAR_GROUP_MEMBERS 2000  // real name unknown; PC 23
 #define NUM_LOADED_GANG_CAR_GROUPS 11  // real name unknown
 // the lowest PopulateInterior fills (World.h's WORLD_INTERIOR_MIN_Z is where the player counts as inside). Real name
 // unknown: Android has the literal
@@ -95,7 +96,7 @@ enum
 class CLoadedCarGroup
 {
 public:
-    Int16 aMembers[MAX_LOADED_CAR_GROUP_MEMBERS];
+    Int32 aMembers[MAX_LOADED_CAR_GROUP_MEMBERS];
     void Clear();
     void AddMember(Int32 NewMember);
     void RemoveMember(Int32 OldMember);
@@ -125,6 +126,9 @@ public:
     static void ManageAllPopulation();
     static void LoadPedGroups();
     static void LoadCarGroups();
+    // not PC's: what the two end with
+    static void FillEmptyPedGroups();
+    static void FillEmptyCarGroups();
     static float FindDummyDistForModel(Int32 ModelIndex);
     static float FindPedDensityMultiplierCullZone();
     static bool PedMICanBeCreatedAtAttractor(Int32 MI);
@@ -161,7 +165,7 @@ public:
     static Int32 PickGangCar(Int32 Gang);
     static Int32 MaxNumberOfPedsInUse;
     static Int32 NumMiamiViceCops;
-    static UInt16 m_PedGroups[NUM_PED_GROUPS][MAX_PEDS_IN_PED_GROUP];
+    static Int32 m_PedGroups[NUM_PED_GROUPS][MAX_PEDS_IN_PED_GROUP];
 private:
     static Int16 m_nNumPedsInGroup[NUM_PED_GROUPS];
 public:
@@ -190,7 +194,7 @@ public:
                                           Int32 AvoidThisOccupation, Int32 compatibleWithThisPedStat, bool bOnlyOnFoots,
                                           bool bTestForUsedOccupations, bool bAtAttractor, char *pAttractorScriptName);
 private:
-    static UInt16 m_CarGroups[NUM_CAR_GROUPS][MAX_CARS_IN_CAR_GROUP];
+    static Int32 m_CarGroups[NUM_CAR_GROUPS][MAX_CARS_IN_CAR_GROUP];
     static Int16 m_nNumCarsInGroup[NUM_CAR_GROUPS];
 public:
     static CLoadedCarGroup m_AppropriateLoadedCars;

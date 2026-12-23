@@ -428,13 +428,26 @@ CAnimManager::AnimAssocDefinition *CAnimManager::AddAnimAssocDefinition(const ch
                                                                         uint32 modelId, uint32 numAnims,
                                                                         CAnimManager::AnimDescriptor *pAnimDescs)
 {
-    while (ms_aAnimAssocDefinitions[ms_numAnimAssocDefinitions].pName[0] != '\0')
+    while (ms_numAnimAssocDefinitions < NUM_ANIM_ASSOC_DEFINITIONS &&
+           ms_aAnimAssocDefinitions[ms_numAnimAssocDefinitions].pName[0] != '\0')
         ms_numAnimAssocDefinitions++;
+
+    // not PC's, which wrote past the table: animgrp.dat's groups past its end are left out, and a group has no more
+    // animations than the descriptors it takes (aStdAnimDescs)
+    if (ms_numAnimAssocDefinitions >= NUM_ANIM_ASSOC_DEFINITIONS)
+    {
+        fprintf(stderr, "animgrp.dat: group %s left out: no more than %d\n", pName, NUM_ANIM_ASSOC_DEFINITIONS);
+        return NULL;
+    }
+    if (numAnims > ANIM_STD_NUM)
+        numAnims = ANIM_STD_NUM;
 
     AnimAssocDefinition *pDef = &ms_aAnimAssocDefinitions[ms_numAnimAssocDefinitions];
 
-    strcpy(pDef->pName, pName);
-    strcpy(pDef->pBlockName, pFile);
+    strncpy(pDef->pName, pName, ANIM_GROUP_NAME_LENGTH - 1);
+    pDef->pName[ANIM_GROUP_NAME_LENGTH - 1] = '\0';
+    strncpy(pDef->pBlockName, pFile, ANIM_BLOCK_NAME_LENGTH - 1);
+    pDef->pBlockName[ANIM_BLOCK_NAME_LENGTH - 1] = '\0';
     pDef->associatedClumpId = modelId;
     pDef->numReqAnims = numAnims;
     pDef->aAnimDesc = pAnimDescs;
@@ -456,11 +469,18 @@ CAnimManager::AnimAssocDefinition *CAnimManager::AddAnimAssocDefinition(const ch
 
 void CAnimManager::AddAnimToAssocDefinition(CAnimManager::AnimAssocDefinition *pDef, const char *pName)
 {
-    int32 i = 0;
-    while (pDef->aReqAnims[i][0] != '\0')
-        i++;
+    if (pDef == NULL)
+        return;
 
-    strcpy((char *)pDef->aReqAnims[i], pName);
+    // bounded (PC's isn't): a name past the count its group's line gives is left out
+    int32 i = 0;
+    while (i < pDef->numReqAnims && pDef->aReqAnims[i][0] != '\0')
+        i++;
+    if (i == pDef->numReqAnims)
+        return;
+
+    strncpy((char *)pDef->aReqAnims[i], pName, ANIM_NAME_LENGTH - 1);
+    ((char *)pDef->aReqAnims[i])[ANIM_NAME_LENGTH - 1] = '\0';
 }
 
 void CAnimManager::CreateAnimAssocGroups()
@@ -526,6 +546,8 @@ int32 CAnimManager::RegisterAnimBlock(const char *pName)
     CAnimBlock *pAnimBlock = GetAnimationBlock(pName);
     if (pAnimBlock == NULL)
     {
+        if (ms_numAnimBlocks == NUM_ANIM_BLOCKS)
+            return -1;  // PC wrote past the array
         pAnimBlock = &ms_aAnimBlocks[ms_numAnimBlocks++];
         pAnimBlock->SetName(pName);
         pAnimBlock->m_numAnims = 0;

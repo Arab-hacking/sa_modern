@@ -482,8 +482,8 @@ Int8 CRunningScript::ProcessCommands500To599(Int32 CurrCommand)
         // the map's lower bound is subtracted, where Android adds 3000
         // the ports (#4670): cl converts a float to an unsigned through __ftol2's 64-bit integer, so a corona west or
         // south of -3000 (a negative value) wraps; clang leaves it undefined, and arm64 makes it 0
-        UniqueID = (UInt32)(Int64)((NewY - -WORLD_HALF_SIZE) * SCRIPT_CORONA_ID_ROW_SIZE);
-        UniqueID = (UInt32)(Int64)(UniqueID + (NewX - -WORLD_HALF_SIZE));
+        UniqueID = (UInt32)(Int64)((NewY - -MAP_HALF_SIZE) * SCRIPT_CORONA_ID_ROW_SIZE);
+        UniqueID = (UInt32)(Int64)(UniqueID + (NewX - -MAP_HALF_SIZE));
         UniqueID += (u_native)this + (u_native)PCPointer;
         CCoronas::RegisterCorona(UniqueID, NULL, ScriptParams[6], ScriptParams[7], ScriptParams[8], 255,
                                  CVector(NewX, NewY, NewZ), *(float *)&ScriptParams[3], 450.0f, ScriptParams[4],

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../Core/dma.h"
+#include "../IOP/cdstream/CdStream.h"  // CDIMAGE_NAME_LENGTH
 #include "../Templates/LinkList.h"
 
 class CDirectory;
@@ -25,15 +26,26 @@ enum
     STRFLAG_CPU_TEXTURE = 0x80,
 };
 
-#define RESOURCE_ID_TXD 20000
-#define RESOURCE_ID_COL 25000
-#define RESOURCE_ID_IPL 25255
-#define RESOURCE_ID_DAT 25511
-#define RESOURCE_ID_IFP 25575
-#define RESOURCE_ID_RRR 25755
-#define RESOURCE_ID_SCM 26230
-#define RESOURCE_ID_LISTS 26312
-#define NUM_RESOURCE_IDS 26316
+// The streamed files' ids: the models, then each kind's slots. PC has 20000 models, 5000 TXDs, 255 collision files, 256
+// IPLs and 180 animation files (streaming.cpp asserts that each range is its store's size). SAVED_RESOURCE_ID_* (below)
+// are PC's ids, which a saved game has
+#define RESOURCE_ID_TXD 200000
+#define RESOURCE_ID_COL 220000
+#define RESOURCE_ID_IPL 221024
+#define RESOURCE_ID_DAT 222048
+#define RESOURCE_ID_IFP 222112
+#define RESOURCE_ID_RRR 223136
+#define RESOURCE_ID_SCM 223611
+#define RESOURCE_ID_LISTS 223693
+#define NUM_RESOURCE_IDS 223697
+// PC's ids, those of the flags in a saved game (CStreaming::Save). Real names unknown
+#define SAVED_RESOURCE_ID_TXD 20000  // real name unknown
+#define SAVED_RESOURCE_ID_COL 25000  // real name unknown
+#define SAVED_RESOURCE_ID_IPL 25255  // real name unknown
+#define SAVED_RESOURCE_ID_DAT 25511  // real name unknown
+#define SAVED_RESOURCE_ID_IFP 25575  // real name unknown
+#define SAVED_RESOURCE_ID_RRR 25755  // real name unknown
+#define NUM_SAVED_RESOURCE_IDS 26316  // real name unknown
 #define NUM_STREAMED_SCRIPTS (RESOURCE_ID_LISTS - RESOURCE_ID_SCM)  // Android's
 
 // the streaming channels (CdStream's first two) and the models one channel's read can hold. Real names unknown:
@@ -42,7 +54,7 @@ enum
 #define NUM_STREAMING_CHANNEL_MODELS 16  // real name unknown
 // the image files CStreaming can read (ms_files: gta3.img, gta_int.img and the ones the data files add), and the peds
 // it keeps streamed in for the zone (ms_pedsLoaded). Real names unknown: Android has the literals
-#define NUM_STREAMING_FILES 8  // real name unknown
+#define NUM_STREAMING_FILES 100  // real name unknown; PC 8. Fewer than MAX_CDIMAGES, which the audio's files use too
 #define MAX_PEDS_LOADED 8  // real name unknown
 // the image start offsets and sizes CStreaming keeps (ms_imageOffsets, ms_imageSizes)
 #define NUM_STREAMING_IMAGES 6  // real name unknown
@@ -52,7 +64,7 @@ enum
 // (#5708, smeas1's log). STREAMING_DEFAULT_MEMORY is PC's value, now the least CStreaming::ChooseMemoryBudget takes:
 // the budget is sa.ini's StreamingMemoryMB (streaming.cpp). STREAMING_DEFAULT_VEHICLES_LOADED is PC's vehicle limit,
 // now the least sa.ini's StreamingVehicleModels takes (#5778, CStreaming::ChooseVehicleModelLimit)
-#define EXTRA_OBJECTS_DIR_SIZE 550  // real name unknown
+#define EXTRA_OBJECTS_DIR_SIZE 16384  // real name unknown
 #define STREAMING_DEFAULT_MEMORY (50 * 1024 * 1024)  // real name unknown
 #define STREAMING_DEFAULT_VEHICLES_LOADED 22  // real name unknown
 // Fix from SilentPatch (MIT, by Silent): 1000 is too few. Looking down from high up with a high draw distance, more
@@ -63,7 +75,8 @@ enum
 // flight and the drive over LS used at most 3190 links, at every budget from 128 MB up (#5708, smem1's
 // measurements), so this is about twice that. A link is three pointers: 144 KB on the 64-bit builds.
 // #5729: 16000 (384 KB on the 64-bit builds): with DrawDistanceToFog the 60 m/s drive over LS filled the 6000
-#define NUM_RW_OBJECT_INSTANCES 16000
+// 60000 now: a map of more and smaller buildings
+#define NUM_RW_OBJECT_INSTANCES 60000
 
 // CStreamingInfo::m_status: the DWARF's anonymous enum of Streaming.h
 enum
@@ -75,12 +88,12 @@ enum
     STRINFO_LOADING_LARGEFILE,
 };
 
-// 0x14 bytes: LoadEverythingBecauseCutsceneDeletedAllOfIt indexes ms_aInfoForModel with that stride, and reads m_flags at 6
+// 0x14 bytes on PC: LoadEverythingBecauseCutsceneDeletedAllOfIt indexes ms_aInfoForModel with that stride, and reads m_flags at 6
 class CStreamingInfo
 {
-    int16 m_nextIndex;
-    int16 m_prevIndex;
-    int16 m_nextModelOnCd;
+    int32 m_nextIndex;  // int16s on PC
+    int32 m_prevIndex;
+    int32 m_nextModelOnCd;
     uint8 m_flags;
     uint8 m_image;
     uint32 m_cdPosn;
@@ -110,15 +123,15 @@ public:
     uint32 GetCdSize();
     bool GetCdPosnAndSize(uint32 &posn, uint32 &size);
     void SetCdPosnAndSize(uint32 posn, uint32 size);
-    int16 GetNextModelOnCd() { return m_nextModelOnCd; }
-    void SetNextModelOnCd(int16 next) { m_nextModelOnCd = next; }
+    int32 GetNextModelOnCd() { return m_nextModelOnCd; }
+    void SetNextModelOnCd(int32 next) { m_nextModelOnCd = next; }
     void SetCdImage(int32 image) { m_image = image; }
     static void SetArrayBase(CStreamingInfo *pBase) { ms_pArrayBase = pBase; }
 };
 
 struct CStreamingFile
 {
-    char m_name[40];  // #4452: a streaming file's name, as Android has it
+    char m_name[CDIMAGE_NAME_LENGTH];  // a streaming file's name; 40 on PC and Android
     bool m_bRegister;
     int32 m_lsn;
 };

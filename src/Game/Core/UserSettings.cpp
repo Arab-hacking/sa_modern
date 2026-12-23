@@ -417,7 +417,7 @@ const UserSettingsKey UserSettingsKeys[] = {
      "Megabytes of the world's models kept loaded before the least used go, 50 (PC's) to 1024 (512 on 32-bit builds),"
      " 512 the default"},
     {"Game", "StreamingVehicleModels",
-     "Vehicle models kept loaded before the least used go, 22 (PC's) to 212 (every one), 100 the default; stream.ini's"
+     "Vehicle models kept loaded before the least used go, 22 (PC's) to 2000, 100 the default; stream.ini's"
      " vehicles line no longer counts"},
     {"Game", "StreamingLookAheadMs",
      "Milliseconds ahead of a moving camera to stream in what will be in view, 0 to 5000 (2000 the default); 0 is"
@@ -1175,9 +1175,9 @@ const NamedKey NamedKeys[] = {
     // #5708: streaming.cpp's STREAMING_MEMORY_* (the most: 64-bit, 32-bit)
     {"StreamingMemoryMB", "Game", "StreamingMemoryMB", false, NamedKey::NUMBER, 50, sizeof(void *) == 8 ? 1024 : 512,
      "512"},
-    // #5778: streaming.cpp's STREAMING_VEHICLE_MODELS_DEFAULT; 22 is PC's (STREAMING_DEFAULT_VEHICLES_LOADED), 212
-    // every vehicle model (NUM_VEHICLE_MODEL_INFOS)
-    {"StreamingVehicleModels", "Game", "StreamingVehicleModels", false, NamedKey::NUMBER, 22, 212, "100"},
+    // #5778: streaming.cpp's STREAMING_VEHICLE_MODELS_DEFAULT; 22 is PC's (STREAMING_DEFAULT_VEHICLES_LOADED), 2000
+    // every vehicle model there can be (NUM_VEHICLE_MODEL_INFOS; 1.0 has 212)
+    {"StreamingVehicleModels", "Game", "StreamingVehicleModels", false, NamedKey::NUMBER, 22, 2000, "100"},
     // #5721: Renderer.cpp's STREAMING_LOOK_AHEAD_MS
     {"StreamingLookAheadMs", "Game", "StreamingLookAheadMs", false, NamedKey::NUMBER, 0, 5000, "2000"},
     {"StreamingBigBuildingsInView", "Game", "StreamingBigBuildingsInView", false, NamedKey::BOOL, 0, 1, "1"},  // #5721

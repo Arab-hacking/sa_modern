@@ -24,6 +24,7 @@ float ReturnFloat(float f) // real name unknown: named from what it does; nothin
 #include "../Renderer/zonecull.h"
 // for handling.cfg's units: the original's file works them out at startup after MIN_HORIZONTAL_ACCEL (84e710)
 #include "../Vehicles/handlingMgr.h"
+#include "../Vehicles/WaterLevel.h"
 
 #include "Globals.h"
 
@@ -311,6 +312,8 @@ void CTimeCycle::StopExtraColour(bool bFade)
 
 void CTimeCycle::AddOne(CBox &bBox, Int16 farClip, Int32 index, float percentage, float range, float LODMult)
 {
+    if (m_NumBoxes == TIMECYCLE_MAX_BOXES)
+        return;  // PC wrote past the array
     m_aBoxes[m_NumBoxes].m_bBox = bBox;
     m_aBoxes[m_NumBoxes].m_farClip = farClip;
     m_aBoxes[m_NumBoxes].m_index = index;
@@ -901,15 +904,16 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult)
         m_BrightnessAddedToAmbientBlue = pResult->m_fAmbientBlue - OldAmbientBlue;
     }
 
+    // PC has the literal 3000: the edge of the water's map is that, unless the map is larger
     float DistToMap = 0.0f;
-    if (Coors.x < -3000.0f)
-        DistToMap = -3000.0f - Coors.x;
-    else if (Coors.x > 3000.0f)
-        DistToMap = Coors.x - 3000.0f;
-    if (Coors.y < -3000.0f)
-        DistToMap -= Coors.y + 3000.0f;
-    else if (Coors.y > 3000.0f)
-        DistToMap += Coors.y - 3000.0f;
+    if (Coors.x < -CWaterLevel::ms_fMapHalfSize)
+        DistToMap = -CWaterLevel::ms_fMapHalfSize - Coors.x;
+    else if (Coors.x > CWaterLevel::ms_fMapHalfSize)
+        DistToMap = Coors.x - CWaterLevel::ms_fMapHalfSize;
+    if (Coors.y < -CWaterLevel::ms_fMapHalfSize)
+        DistToMap -= Coors.y + CWaterLevel::ms_fMapHalfSize;
+    else if (Coors.y > CWaterLevel::ms_fMapHalfSize)
+        DistToMap += Coors.y - CWaterLevel::ms_fMapHalfSize;
 
     if (DistToMap >= 1000.0f)
         pResult->m_fLODMultiplier *= 2.0f;

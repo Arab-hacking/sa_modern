@@ -13,12 +13,12 @@ class CQuadTreeNode;
 class CVector2D;
 
 // the entry-exit pool's size. Real name unknown: Android has a literal (455 there)
-#define NUM_ENTRY_EXITS 400  // real name unknown
+#define NUM_ENTRY_EXITS 2000  // real name unknown; 400 on PC
 
 // CEntryExitManager's quad tree over the world (WORLD_HALF_SIZE's square), its stack of the entry exits the player went
 // through, the objects it moves into every area for a transition, and an entry exit's title. Real names unknown:
 // Android has the literals
-#define ENTRYEXIT_QUADTREE_DEPTH 4  // real name unknown
+#define ENTRYEXIT_QUADTREE_DEPTH 5  // real name unknown; 4 on PC, whose world is smaller
 #define ENTRYEXIT_STACK_SIZE 4  // real name unknown
 #define ENTRYEXIT_MAX_VISIBLE_ENTITIES 32  // real name unknown
 #define ENTRYEXIT_VISIBLE_OBJECTS_RANGE 6.0f  // real name unknown: GetObjectsInFrustum's far plane for them

@@ -16,18 +16,18 @@ typedef struct
 {
     CRect bb;
     char name[COLDEF_NAME_LENGTH];
-    int16 firstModel;
-    int16 lastModel;
-    int16 refCount;
+    int32 firstModel;  // int16s on PC
+    int32 lastModel;
+    int32 refCount;
     bool loaded;
     bool required;
     bool inMemoryAlways;
     bool interior;
 } ColDef;
 
-#define NUM_COL_SLOTS 255  // the collision file pool's size; Android's name, not the original's (unconfirmed)
+#define NUM_COL_SLOTS 1024  // the collision file pool's size; Android's name, not the original's (unconfirmed); PC 255
 // CColStore's quad tree (over WORLD_HALF_SIZE's square): the tree's depth
-#define COLSTORE_QUADTREE_DEPTH 3  // real name unknown
+#define COLSTORE_QUADTREE_DEPTH 5  // real name unknown; 3 on PC, whose world is smaller
 // BoundingBoxesPostProcess grows each slot's box by COLDEF_BOX_GROWTH. A slot of another area than the current one is
 // required only COLDEF_OTHER_AREA_INSET inside that box, and LoadCollision, RequestCollision and HasCollisionLoaded
 // load one only COLDEF_LOAD_INSET inside it (negative: DoesIntersect's margin)

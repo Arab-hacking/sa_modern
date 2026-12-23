@@ -45,6 +45,24 @@ public:
     int32 GetNoOfUsedSpaces();
     // the DWARF records GetNoOfUsedSpaces inlined in it (CEscalator::Update)
     int32 GetNoOfFreeSpaces() { return m_nSize - GetNoOfUsedSpaces(); }
+    // not PC's: whether New would find a slot. As New, it starts at the last one found, so it's quick unless it's full
+    bool HasRoom()
+    {
+        int32 index = m_nFreeIndex;
+        for (int32 i = 0; i < m_nSize; i++)
+        {
+            if (++index >= m_nSize)
+                index = 0;
+            if (GetIsFree(index))
+                return true;
+        }
+        return false;
+    }
+    // not PC's: whether a pointer is to one of the pool's slots, free or not (PtrList.cpp's come from the heap too)
+    bool IsInPool(const T *pT)
+    {
+        return (const uint8 *)pT >= (const uint8 *)m_aStorage && (const uint8 *)pT < (const uint8 *)(m_aStorage + m_nSize);
+    }
     void Init(int32 nSize, ReturnType *pPool, uint8 *pFlags);
     void Flush();
     void Empty();

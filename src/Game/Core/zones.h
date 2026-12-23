@@ -81,9 +81,10 @@ public:
 
 // CTheZones' tables: the navigation zones, the zone infos and the map zones (info.zon's), and the 10 x 10 grid of the
 // map's 600-unit squares the player has visited (ZonesVisited, its rows north to south)
-#define MAX_NAVIGATION_ZONES 380  // real name unknown
-#define MAX_ZONE_INFOS 380  // real name unknown
-#define MAX_MAP_ZONES 39  // real name unknown
+// PC has 380, 380 and 39 of the first three
+#define MAX_NAVIGATION_ZONES 2000  // real name unknown
+#define MAX_ZONE_INFOS 2000  // real name unknown
+#define MAX_MAP_ZONES 300  // real name unknown
 #define ZONES_VISITED_GRID_SIZE 10  // real name unknown
 #define ZONES_VISITED_CELL_SIZE 600.0f  // real name unknown
 

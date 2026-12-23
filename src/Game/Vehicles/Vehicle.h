@@ -349,7 +349,7 @@ public:
     uint8 m_colour4;  // 0x437
     int8 m_comp1;  // 0x438
     int8 m_comp2;  // 0x439
-    Int16 m_upgrades[NUM_VEHICLE_UPGRADES];  // 0x43a
+    Int32 m_upgrades[NUM_VEHICLE_UPGRADES];  // 0x43a
     float m_wheelScale;  // 0x458
     UInt16 CarAlarmState;  // 0x45c
     UInt16 ForcedRandomSeed;  // 0x45e
@@ -434,8 +434,8 @@ protected:
 public:
     int32 m_baseVehicleType;  // 0x590
     int32 m_vehicleType;  // 0x594
-    Int16 m_remapTxdIndex;  // 0x598: Android's m_remapTxdName, an index here (CObject::SetRemapTexture)
-    Int16 m_newRemapTxdIndex;  // 0x59a: Android's m_newRemapTxdName
+    Int32 m_remapTxdIndex;  // 0x598: Android's m_remapTxdName, an index here (CObject::SetRemapTexture)
+    Int32 m_newRemapTxdIndex;  // 0x59a: Android's m_newRemapTxdName
 protected:
     RwTexture *m_pRemapTexture;  // 0x59c
 
@@ -649,7 +649,7 @@ public:
     void RemoveReplacementUpgrade(int32 component);
     int32 GetReplacementUpgrade(int32 component);
     // in the class, where libGTASA's DWARF declares it (Vehicle.h:706); garages.cpp emits PC's copy (447010)
-    int16 *GetVehicleUpgradeArray() { return m_upgrades; }
+    int32 *GetVehicleUpgradeArray() { return m_upgrades; }
     void RemoveAllUpgrades();
     void SetWindowOpenFlag(uint8 nDoor);
     void ClearWindowOpenFlag(uint8 nDoor);
