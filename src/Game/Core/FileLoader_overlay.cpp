@@ -1,7 +1,9 @@
 #include "FileLoader.h"
+#include <set>
 #include <string>
 #include <vector>
 #include "Debug.h"
+#include "Dummy.h"
 #include "Entity.h"
 #include "Game.h"
 #include "TimeCycle.h"
@@ -16,6 +18,7 @@
 #include "../Animation/AnimManager.h"
 #include "../Audio/AEPedSpeechAudioEntity.h"
 #include "../Audio/audiozones.h"
+#include "../Buildings/Building.h"
 #include "../Buildings/IplStore.h"
 #include "../Collision/ColAccel.h"
 #include "../Collision/ColStore.h"
@@ -1156,7 +1159,11 @@ bool CFileLoader::LoadCollisionFileFirstTime(uint8 *pBuffer, uint32 size, uint16
             pModel = CModelInfo::GetModelInfo(index);
 
         if (pModel == NULL || pModel->GetHashKey() != CKeyGen::GetUppercaseKey(colModelName))
-            pModel = CModelInfo::GetModelInfo(colModelName, &index);
+            // Fix: the lowest id of the name, where PC took the next after the last one found. LoadCollisionFile, when
+            // the file is loaded again, takes the first from the slot's lowest id on: with a name two models have (none
+            // of PC's own, but common.bpc's can have one of the game's) that was another model, whose bounds changed
+            // with its instances in the world's lists (see TakeOutInstancesThatCanChange)
+            pModel = CModelInfo::GetModelInfoFromHashKey(CKeyGen::GetUppercaseKey(colModelName), &index);
 
         if (pModel)
         {
@@ -1192,6 +1199,53 @@ bool CFileLoader::LoadCollisionFileFirstTime(uint8 *pBuffer, uint32 size, uint16
     return true;
 }
 
+// Not PC's: the instances whose place in the world's sector lists AddBuildingInstancesToWorld can change, taken out of
+// the lists. CEntity::Remove works out the sectors from the model's collision and from bIsBIGBuilding, so with either
+// changed while an instance is in the lists, it stays there after it's deleted, and CStreaming::DeleteAllRwObjects
+// crashed on it. They are the related IPLs' instances, which CIplStore::LoadIplBoundingBox has added (one over 300 is
+// made a big building: none of PC's own is, but common.bpc's models can be), and any of a model that's a LOD here, whose
+// collision becomes its child's
+static void TakeOutInstancesThatCanChange(int32 extra, std::vector<CEntity *> &taken)
+{
+    std::vector<bool> isLodModel(NUM_MODEL_INFOS, false);
+    std::set<CEntity *> done;  // this file's own, which aren't in the lists yet, and those taken out
+    bool anyLod = false;
+    int32 i;
+
+    for (i = 0; i < gNumLoadedBuildings + extra; i++)
+    {
+        CEntity *pEntity = gpLoadedBuildings[i];
+        if (pEntity == NULL)
+            continue;
+        if (pEntity->GetLod())
+        {
+            isLodModel[pEntity->GetLod()->GetModelIndex()] = true;
+            anyLod = true;
+        }
+        if (done.insert(pEntity).second && i >= gNumLoadedBuildings)
+            taken.push_back(pEntity);
+    }
+
+    if (anyLod)
+    {
+        for (i = 0; i < CPools::GetBuildingPool().GetSize(); i++)
+        {
+            CEntity *pEntity = CPools::GetBuildingPool().GetSlot(i);
+            if (pEntity && isLodModel[pEntity->GetModelIndex()] && done.insert(pEntity).second)
+                taken.push_back(pEntity);
+        }
+        for (i = 0; i < CPools::GetDummyPool().GetSize(); i++)
+        {
+            CEntity *pEntity = CPools::GetDummyPool().GetSlot(i);
+            if (pEntity && isLodModel[pEntity->GetModelIndex()] && done.insert(pEntity).second)
+                taken.push_back(pEntity);
+        }
+    }
+
+    for (size_t n = 0; n < taken.size(); n++)
+        taken[n]->Remove();
+}
+
 static void AddBuildingInstancesToWorld(int32 extra)
 {
     CEntity *pEntity;
@@ -1213,6 +1267,9 @@ static void AddBuildingInstancesToWorld(int32 extra)
         else
             pEntity->SetLod(NULL);
     }
+
+    std::vector<CEntity *> taken;
+    TakeOutInstancesThatCanChange(extra, taken);
 
     // extra: the related IPLs' instances SetupRelatedIpls put after this file's
     for (i = 0; i < gNumLoadedBuildings + extra; i++)
@@ -1258,6 +1315,9 @@ static void AddBuildingInstancesToWorld(int32 extra)
             }
         }
     }
+
+    for (size_t n = 0; n < taken.size(); n++)
+        taken[n]->Add();
 
     CColAccel::cacheIPLSection(gpLoadedBuildings, gNumLoadedBuildings);
 
