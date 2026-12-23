@@ -6,6 +6,8 @@
 
 // InitUserDirectories, the PC's own, which isn't on Android
 #include "../win/osw.h"
+#include "Directory.h"  // gCommonArchive
+#include <stdlib.h>
 
 // The ports' handles (#4849): the FILE pointer shifted right a bit. The original's callers test a handle for failure
 // with `<= 0` (LoadDecisionMaker, text.cpp, fxLoad, the bank loader...) or for success with `> 0`, which holds for any
@@ -114,6 +116,86 @@ s_native CFileMgr::OpenFile(const char *pFilename, const char *pReadString)
     return FILE_HANDLE(fopen(pFilename, pReadString));
 }
 
+// Not PC's: the data files of common.bpc, an archive in the game's folder (CBpcFolder), each unpacked whole when it's
+// opened. A handle is made from the place in aCommonFiles, which no FILE has. Real names unknown
+#define COMMON_ARCHIVE_NAME "common.bpc"  // real name unknown
+#define COMMON_ARCHIVE_KEY "1cK1a5UF2tU8*G2lW#&%"  // real name unknown: the file is XORed with it, over and over
+#define MAX_OPEN_COMMON_FILES 4  // real name unknown
+
+struct CommonFile
+{
+    char *pText;  // NULL: not in use
+    int32 posn;
+    int32 size;
+};
+static CommonFile aCommonFiles[MAX_OPEN_COMMON_FILES];
+
+static CommonFile *GetCommonFile(s_native id)
+{
+    for (int32 i = 0; i < MAX_OPEN_COMMON_FILES; i++)
+    {
+        if (id == FILE_HANDLE(&aCommonFiles[i]))
+            return &aCommonFiles[i];
+    }
+    return NULL;
+}
+
+s_native CFileMgr::OpenCommonFile(const char *pFilename)
+{
+    static bool bLookedFor = false;
+    if (!bLookedFor)
+    {
+        bLookedFor = true;
+        gCommonArchive.OpenArchive(COMMON_ARCHIVE_NAME, COMMON_ARCHIVE_KEY);
+    }
+
+    const int32 file = gCommonArchive.FindFile(pFilename);
+    if (file == -1)
+        return 0;
+
+    for (int32 i = 0; i < MAX_OPEN_COMMON_FILES; i++)
+    {
+        CommonFile &common = aCommonFiles[i];
+        if (common.pText)
+            continue;
+        common.posn = 0;
+        common.size = (int32)gCommonArchive.GetFileSize(file);
+        common.pText = (char *)malloc(common.size + 1);
+        if (common.pText == NULL)
+            return 0;
+        if (!gCommonArchive.ReadFile(file, common.pText))
+        {
+            fprintf(stderr, "bpc: can't read %s of " COMMON_ARCHIVE_NAME "\n", pFilename);
+            free(common.pText);
+            common.pText = NULL;
+            return 0;
+        }
+        if (common.size >= 3 && !memcmp(common.pText, "\xef\xbb\xbf", 3))
+            common.posn = 3;  // UTF-8's byte order mark, which some of them start with
+        return FILE_HANDLE(&common);
+    }
+    return 0;
+}
+
+// a line without its end; what's past the buffer is dropped, not read as another line
+static bool ReadCommonLine(CommonFile &common, char *pLine, int32 maxLen)
+{
+    if (common.posn >= common.size)
+        return false;
+
+    int32 len = 0;
+    while (common.posn < common.size)
+    {
+        const char c = common.pText[common.posn++];
+        if (c == '\n')
+            break;
+        if (c != '\r' && len < maxLen - 1)
+            pLine[len++] = c == '\0' ? ' ' : c;
+    }
+    pLine[len] = '\0';
+    return true;
+}
+
 s_native CFileMgr::OpenFileForWriting(const char *pFilename)
 {
     return OpenFile(pFilename, "wb");
@@ -141,11 +223,23 @@ bool CFileMgr::Seek(s_native id, int32 offset, int32 origin)
 
 bool CFileMgr::ReadLine(s_native id, char *pLine, int32 maxLen)
 {
+    CommonFile *pCommon = GetCommonFile(id);
+    if (pCommon)
+        return ReadCommonLine(*pCommon, pLine, maxLen);
+
     return fgets(pLine, maxLen, HANDLE_FILE(id));
 }
 
 int32 CFileMgr::CloseFile(s_native id)
 {
+    CommonFile *pCommon = GetCommonFile(id);
+    if (pCommon)
+    {
+        free(pCommon->pText);
+        pCommon->pText = NULL;
+        return 0;
+    }
+
     return fclose(HANDLE_FILE(id));
 }
 

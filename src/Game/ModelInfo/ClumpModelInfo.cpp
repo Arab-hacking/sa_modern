@@ -258,6 +258,8 @@ void CClumpModelInfo::ConvertAnimFileIndex()
 
     delete[] (char *)m_animFileIndex;
     m_animFileIndex = index;
+    if (index == -1 && GetModelType() == MI_TYPE_CLUMP)
+        SetIsAnimated(false);  // an IFP the game hasn't got: PC crashed on it
 }
 
 RpAtomic *CClumpModelInfo::SetAtomicRendererCB(RpAtomic *pAtomic, void *pData)

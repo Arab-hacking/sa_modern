@@ -131,6 +131,7 @@ bool CDirectory::FindItem(uint32 key, uint32 &posn, uint32 &size)
 CBpcFolder gMeshArchives;
 CBpcFolder gTextureArchives;
 CBpcFolder gTexturePreviews;
+CBpcFolder gCommonArchive;
 
 namespace
 {
@@ -179,9 +180,9 @@ bool EndsWith(const std::string &text, const std::string &end)
 }
 
 // The archives' order, which decides whose file a name gives. The game these archives come from lists them in its
-// common.bpc (data/config.dat and texdb.dat), which isn't read yet, so its order is repeated here: the fixes, the events,
-// the archives it adds with time, then the base ones, the oldest last. The winter cars' textures, which it doesn't list,
-// only count for a name no other archive has. By name within each
+// common.bpc (data/config.dat and texdb.dat); mesh/ and textures/ can be here without that file, so its
+// order is repeated here: the fixes, the events, the archives it adds with time, then the base ones, the oldest last. The
+// winter cars' textures, which it doesn't list, only count for a name no other archive has. By name within each
 int32 ArchiveRank(const std::string &name)
 {
     static const char *const starts[] = {"bugfix", "hotfix", "revert", "event"};
@@ -212,6 +213,7 @@ struct BpcArchive
 {
     std::string name;
     HANDLE hFile;
+    const char *pKey;  // what the whole file is XORed with, by each byte's place in it, or NULL
 };
 
 struct BpcFile
@@ -279,13 +281,33 @@ bool Inflate(uint8 *pPacked, uint32 packedSize, uint8 *pOut, uint32 size)
     return bOk;
 }
 
-// The bytes at a 32-bit place of a file (a ZIP without ZIP64's records is under 4 GB). The caller holds the lock
-bool ReadAt(HANDLE hFile, uint32 posn, void *pBuffer, uint32 size)
+// The bytes at a 32-bit place of an archive (a ZIP without ZIP64's records is under 4 GB). The caller holds the lock
+bool ReadAt(const BpcArchive &archive, uint32 posn, void *pBuffer, uint32 size)
 {
     LONG high = 0;
     DWORD got = 0;
-    SetFilePointer(hFile, (LONG)posn, &high, FILE_BEGIN);
-    return ::ReadFile(hFile, pBuffer, size, &got, NULL) && got == size;
+    SetFilePointer(archive.hFile, (LONG)posn, &high, FILE_BEGIN);
+    if (!::ReadFile(archive.hFile, pBuffer, size, &got, NULL) || got != size)
+        return false;
+    if (archive.pKey)
+    {
+        const uint32 keySize = (uint32)strlen(archive.pKey);
+        for (uint32 i = 0, k = posn % keySize; i < size; i++)
+        {
+            ((uint8 *)pBuffer)[i] ^= (uint8)archive.pKey[k];
+            if (++k == keySize)
+                k = 0;
+        }
+    }
+    return true;
+}
+
+// a path in an archive as FindFile looks for it
+std::string PathInArchive(const std::string &path)
+{
+    std::string text = LowerCase(path);
+    std::replace(text.begin(), text.end(), '\\', '/');
+    return text;
 }
 
 struct FileSectorBefore
@@ -301,6 +323,7 @@ struct CBpcFolder::Contents
     std::vector<BpcFile> files;  // by sector
     std::map<std::string, int32> names;
     uint32 numSectors;
+    bool bPaths;  // the files are known by their whole paths, not by their names (OpenArchive)
     CRITICAL_SECTION lock;  // the archives' file positions
 
     enum Result
@@ -310,15 +333,39 @@ struct CBpcFolder::Contents
         READ_ERROR
     };
 
-    bool AddArchive(const std::string &name, const std::string &fileExt);
+    bool Open(const std::vector<std::string> &archiveNames, const char *pFileExt, const char *pKey);
+    bool AddArchive(const std::string &name, const std::string &fileExt, const char *pKey);
     Result Read(const BpcFile &file, void *pBuffer);
 };
 
+// False if the archives have no such file
+bool CBpcFolder::Contents::Open(const std::vector<std::string> &archiveNames, const char *pFileExt, const char *pKey)
+{
+    numSectors = 0;
+    InitializeCriticalSection(&lock);
+    for (size_t i = 0; i < archiveNames.size(); i++)
+        AddArchive(archiveNames[i], pFileExt, pKey);
+    if (files.empty())
+    {
+        for (size_t i = 0; i < archives.size(); i++)
+            CloseHandle(archives[i].hFile);
+        DeleteCriticalSection(&lock);
+        return false;
+    }
+    if (bPaths)
+        printf("bpc: %d files in %s\n", (int32)files.size(), archives[0].name.c_str());
+    else
+        printf("bpc: %d %s files in %d archives of %s\n", (int32)files.size(), pFileExt, (int32)archives.size(),
+               folder.c_str());
+    return true;
+}
+
 // An archive's directory: its end record is in the file's last 64 KB (a comment may follow it)
-bool CBpcFolder::Contents::AddArchive(const std::string &name, const std::string &fileExt)
+bool CBpcFolder::Contents::AddArchive(const std::string &name, const std::string &fileExt, const char *pKey)
 {
     BpcArchive archive;
     archive.name = name;
+    archive.pKey = NULL;
     archive.hFile = CreateFileA((folder + "\\" + name).c_str(), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     if (archive.hFile == INVALID_HANDLE_VALUE)
     {
@@ -326,12 +373,17 @@ bool CBpcFolder::Contents::AddArchive(const std::string &name, const std::string
         return false;
     }
 
+    // a plain ZIP does too where a XORed one is expected
+    uint8 start[4];
+    if (pKey && ReadAt(archive, 0, start, sizeof(start)) && Get32(start) != ZIP_LOCAL_HEADER)
+        archive.pKey = pKey;
+
     std::vector<uint8> directory;
     uint32 numEntries = 0;
     const uint32 archiveSize = ::GetFileSize(archive.hFile, NULL);
     const uint32 tailSize = MIN(archiveSize, ZIP_DIRECTORY_END_SIZE + ZIP_MAX_COMMENT);
     std::vector<uint8> tail(tailSize + 1);
-    if (archiveSize >= ZIP_DIRECTORY_END_SIZE && ReadAt(archive.hFile, archiveSize - tailSize, &tail[0], tailSize))
+    if (archiveSize >= ZIP_DIRECTORY_END_SIZE && ReadAt(archive, archiveSize - tailSize, &tail[0], tailSize))
     {
         for (int32 i = (int32)(tailSize - ZIP_DIRECTORY_END_SIZE); i >= 0; i--)
         {
@@ -342,7 +394,7 @@ bool CBpcFolder::Contents::AddArchive(const std::string &name, const std::string
             if (size > archiveSize || posn > archiveSize - size)
                 continue;
             directory.resize(size + 1);
-            if (ReadAt(archive.hFile, posn, &directory[0], size))
+            if (ReadAt(archive, posn, &directory[0], size))
             {
                 directory.resize(size);
                 numEntries = Get16(pEnd + 10);
@@ -372,11 +424,16 @@ bool CBpcFolder::Contents::AddArchive(const std::string &name, const std::string
         listed++;
 
         std::string path = LowerCase(std::string((const char *)pEntry + ZIP_DIRECTORY_ENTRY_SIZE, nameSize));
-        size_t slash = path.find_last_of("/\\");
-        if (slash != std::string::npos)
-            path.erase(0, slash + 1);
-        if (path.size() <= fileExt.size() || !EndsWith(path, fileExt))
-            continue;
+        if (bPaths)
+            path = PathInArchive(path);
+        else
+        {
+            size_t slash = path.find_last_of("/\\");
+            if (slash != std::string::npos)
+                path.erase(0, slash + 1);
+        }
+        if (bPaths ? EndsWith(path, "/") : path.size() <= fileExt.size() || !EndsWith(path, fileExt))
+            continue;  // a folder, or another kind of file
 
         BpcFile file;
         file.name = path.substr(0, path.size() - fileExt.size());
@@ -413,7 +470,7 @@ bool CBpcFolder::Contents::AddArchive(const std::string &name, const std::string
 
 CBpcFolder::Contents::Result CBpcFolder::Contents::Read(const BpcFile &file, void *pBuffer)
 {
-    const HANDLE hFile = archives[file.archive].hFile;
+    const BpcArchive &archive = archives[file.archive];
     uint8 *pPacked = file.method == ZIP_STORED ? (uint8 *)pBuffer : (uint8 *)malloc(file.packedSize + 1);
     if (pPacked == NULL)
         return READ_ERROR;
@@ -422,11 +479,11 @@ CBpcFolder::Contents::Result CBpcFolder::Contents::Read(const BpcFile &file, voi
     uint8 header[ZIP_LOCAL_HEADER_SIZE];
     Result result = READ_ERROR;
     EnterCriticalSection(&lock);
-    if (ReadAt(hFile, file.headerPosn, header, sizeof(header)))
+    if (ReadAt(archive, file.headerPosn, header, sizeof(header)))
     {
         if (Get32(header) != ZIP_LOCAL_HEADER)
             result = READ_DAMAGED;
-        else if (ReadAt(hFile, file.headerPosn + sizeof(header) + Get16(header + 26) + Get16(header + 28), pPacked,
+        else if (ReadAt(archive, file.headerPosn + sizeof(header) + Get16(header + 26) + Get16(header + 28), pPacked,
                         file.packedSize))
             result = READ_OK;
     }
@@ -471,21 +528,35 @@ bool CBpcFolder::Open(const char *pFolder, const char *pArchiveExt, const char *
 
     Contents *pContents = new Contents;
     pContents->folder = pFolder;
-    pContents->numSectors = 0;
-    InitializeCriticalSection(&pContents->lock);
-    for (size_t i = 0; i < names.size(); i++)
-        pContents->AddArchive(names[i], pFileExt);
-    if (pContents->files.empty())
-    {
-        for (size_t i = 0; i < pContents->archives.size(); i++)
-            CloseHandle(pContents->archives[i].hFile);
-        DeleteCriticalSection(&pContents->lock);
-        delete pContents;
+    pContents->bPaths = false;
+    return SetContents(pContents, pContents->Open(names, pFileExt, NULL));
+}
+
+// The game's root is the current folder whenever the game opens a data file by its path
+bool CBpcFolder::OpenArchive(const char *pArchive, const char *pKey)
+{
+    if (m_pContents)
+        return true;
+
+    WIN32_FIND_DATAA found;
+    HANDLE hFind = FindFirstFileA(pArchive, &found);
+    if (hFind == INVALID_HANDLE_VALUE)
         return false;
-    }
-    m_pContents = pContents;
-    printf("bpc: %d %s files in %d archives of %s\n", GetNumFiles(), pFileExt, (int32)pContents->archives.size(), pFolder);
-    return true;
+    FindClose(hFind);
+
+    Contents *pContents = new Contents;
+    pContents->folder = ".";
+    pContents->bPaths = true;
+    return SetContents(pContents, pContents->Open(std::vector<std::string>(1, found.cFileName), "", pKey));
+}
+
+bool CBpcFolder::SetContents(Contents *pContents, bool bFound)
+{
+    if (bFound)
+        m_pContents = pContents;
+    else
+        delete pContents;
+    return bFound;
 }
 
 int32 CBpcFolder::GetNumFiles() const
@@ -497,7 +568,8 @@ int32 CBpcFolder::FindFile(const char *pName) const
 {
     if (m_pContents == NULL)
         return -1;
-    std::map<std::string, int32>::const_iterator it = m_pContents->names.find(LowerCase(pName));
+    std::map<std::string, int32>::const_iterator it =
+        m_pContents->names.find(m_pContents->bPaths ? PathInArchive(pName) : LowerCase(pName));
     return it != m_pContents->names.end() ? it->second : -1;
 }
 

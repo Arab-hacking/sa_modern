@@ -482,6 +482,7 @@ private:
     int AddHandlingId(const char *pName);
     static int16 AddExtraHandling(int16 *pEntries, int32 id, int32 numPC, int32 &numExtra);
     void LoadHandlingData();
+    void ReadHandlingData(s_native fid);  // real name unknown: a handling.cfg's lines
     void ConvertDataToWorldUnits(tHandlingData *pHand);
     void ConvertDataToGameUnits(tHandlingData *pHand);
 public:

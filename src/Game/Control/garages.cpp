@@ -54,6 +54,7 @@
 #include "../Audio/PC/GameAudioEvents.h"
 #include "../Core/ModelIds.h"
 #include "replay.h"
+#include "../Core/FileLoader.h"  // IsGameMapOff
 
 // The numbers left bare in this file (#4452) are Android's literals too: FindSafeHouseIndexForGarageType's indices
 // (each hideout garage's place in the safe house list, in order), CarTypesCollected's slots, the drop shadow's full
@@ -148,6 +149,9 @@ void CGarages::Init_AfterRestart()
 
 void CGarages::Update()
 {
+    if (CFileLoader::IsGameMapOff())
+        return;  // the game's garages, in a map that isn't there
+
     Int32 Index;
     static UInt32 GarageToBeTidied = 0;
 

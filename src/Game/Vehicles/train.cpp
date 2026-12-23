@@ -64,6 +64,7 @@
 
 // gbModelViewer
 #include "../FrontEnd/Frontend.h"
+#include "../Core/FileLoader.h"  // IsGameMapOff
 
 CVector CTrain::aStationCoors[NUM_TRAIN_STATIONS] = {
     CVector(1741.0f, -1954.0f, 15.0f), CVector(1297.0f, -1898.0f, 3.0f), CVector(-1945.0f, 128.0f, 29.0f),
@@ -805,6 +806,9 @@ CTrain *CTrain::FindCarriage(CTrain *pEngine, UInt8 CarriageNumber)
 // This replaced 20 one-use locals (#2101: #4067's payment of an unused-local pad, ruled a pad by aud44 on 2026-11-24).
 void CTrain::DoTrainGenerationAndRemoval()
 {
+    if (CFileLoader::IsGameMapOff())
+        return;  // the game's tracks, in a map that isn't there
+
     float CamFromTrackToCreateTrain, Dist;
     Int32 SearchFreq;
     static bool bPlayerNearStation;

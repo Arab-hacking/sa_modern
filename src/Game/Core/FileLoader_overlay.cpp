@@ -54,6 +54,7 @@
 #include "../RwStuff/TxdStore.h"
 #include "../RwStuff/VisibilityPlugins.h"
 #include "../Vehicles/train.h"
+#include <ctype.h>
 #include <new>
 #include <stdio.h>
 #include <string.h>
@@ -75,12 +76,28 @@ typedef struct
 #include "../RwStuff/TxdLoad.h"
 #include "../IOP/cdstream/CdStream.h"
 #include "Main.h"
+#include "UserSettings.h"
+#include <stdlib.h>
 
 void MatchAllModelStrings();
 
 // a model's or a TXD's name in an IDE and its 0, for the sscanfs' %63s. PC has 21, and 24 for some kinds: the rest of a
 // longer name was read as the line's next column. Real name unknown
 #define IDE_NAME_LENGTH 64  // real name unknown
+
+// Not PC's: a file of common.bpc is being read (LoadCommonFiles), not the game's. Real name unknown
+static bool gbReadingCommonFile = false;
+
+// Not PC's: common.bpc's models find their textures by name in textures/, whatever TXD their lines name. One the game
+// has none of gets a TXD they share, as there's no room for one of each. Real name unknown
+static const char *ModelTxdName(const char *pTxdName, const char *pSharedName)
+{
+    if (gbReadingCommonFile && CTxdStore::FindTxdSlot(pTxdName) == -1)
+        return pSharedName;
+    return pTxdName;
+}
+#define COMMON_TXD_NAME "common_bpc"  // real name unknown
+#define COMMON_VEHICLE_TXD_NAME "common_bpc_vehicle"  // real name unknown: with vehicle.txd as its parent
 
 const char *GetFilename(const char *pPath)
 {
@@ -270,7 +287,12 @@ void CFileLoader::LoadObjectTypes(const char *pFilename)
     int32 index;
 
     s_native id;
-    id = CFileMgr::OpenFile(pFilename, "rb");
+    id = gbReadingCommonFile ? CFileMgr::OpenCommonFile(pFilename) : CFileMgr::OpenFile(pFilename, "rb");
+    if (gbReadingCommonFile && id == 0)
+    {
+        fprintf(stderr, "common.bpc has no %s\n", pFilename);
+        return;
+    }
 
     char strFilename[255];
     strcpy(strFilename, pFilename);
@@ -483,9 +505,11 @@ int32 CFileLoader::LoadObject(const char *pLine)
     char name[IDE_NAME_LENGTH];
     char txdName[IDE_NAME_LENGTH];
     float lodDist;
-    uint32 flags;
+    uint32 flags = 0;  // a line with none: PC left them unset
 
-    if (sscanf(pLine, "%d %63s %63s %f %d", &modelIndex, name, txdName, &lodDist, &flags) != 5 || lodDist < 4.0f)
+    // a distance under 4 is the number of LODs, but not in common.bpc's
+    if (sscanf(pLine, "%d %63s %63s %f %d", &modelIndex, name, txdName, &lodDist, &flags) != 5 ||
+        (lodDist < 4.0f && !gbReadingCommonFile))
     {
         int32 numberLod;
         float lodDists[2];
@@ -521,7 +545,7 @@ int32 CFileLoader::LoadObject(const char *pLine)
 
     pModelInfo->SetLodDistance(lodDist);
     pModelInfo->SetModelName(name);
-    pModelInfo->SetTexDictionary(txdName);
+    pModelInfo->SetTexDictionary(ModelTxdName(txdName, COMMON_TXD_NAME));
     SetAtomicModelInfoFlags(pModelInfo, flags);
 
     return modelIndex;
@@ -533,8 +557,8 @@ int32 CFileLoader::LoadTimeObject(const char *pLine)
     char name[IDE_NAME_LENGTH];
     char txdName[IDE_NAME_LENGTH];
     float lodDist;
-    uint32 flags;
-    int32 timeOn, timeOff;
+    uint32 flags = 0;
+    int32 timeOn = 0, timeOff = 24;
 
     if (sscanf(pLine, "%d %63s %63s %f %d %d %d", &modelIndex, name, txdName, &lodDist, &flags, &timeOn,
                &timeOff) != 7 ||
@@ -572,7 +596,7 @@ int32 CFileLoader::LoadTimeObject(const char *pLine)
 
     pModelInfo->SetLodDistance(lodDist);
     pModelInfo->SetModelName(name);
-    pModelInfo->SetTexDictionary(txdName);
+    pModelInfo->SetTexDictionary(ModelTxdName(txdName, COMMON_TXD_NAME));
 
     pTimeInfo->SetTimes(timeOn, timeOff);
 
@@ -594,7 +618,9 @@ int32 CFileLoader::LoadWeaponObject(const char *pLine)
     int32 numLods;
     float lodDist;
 
-    sscanf(pLine, "%d %63s %63s %15s %d %f", &index, name, txdName, animFileName, &numLods, &lodDist);
+    // a line without them all (common.bpc's short ones): PC took what the stack held
+    if (sscanf(pLine, "%d %63s %63s %15s %d %f", &index, name, txdName, animFileName, &numLods, &lodDist) != 6)
+        return -1;
 
     index = CModelInfo::GetIndexFromId(index);
     if (index == -1)
@@ -603,7 +629,7 @@ int32 CFileLoader::LoadWeaponObject(const char *pLine)
     CWeaponModelInfo *pModelInfo = CModelInfo::AddWeaponModel(index);
     pModelInfo->SetModelName(name);
     pModelInfo->SetLodDistance(lodDist);
-    pModelInfo->SetTexDictionary(txdName);
+    pModelInfo->SetTexDictionary(ModelTxdName(txdName, COMMON_TXD_NAME));
     pModelInfo->SetAnimFile(animFileName);
     pModelInfo->SetColModel(&CTempColModels::ms_colModelWeapon, false);
 
@@ -627,7 +653,7 @@ int32 CFileLoader::LoadClumpObject(const char *pLine)
 
     pModel = CModelInfo::AddClumpModel(id);
     pModel->SetModelName(name);
-    pModel->SetTexDictionary(txdname);
+    pModel->SetTexDictionary(ModelTxdName(txdname, COMMON_TXD_NAME));
     pModel->SetColModel(&CTempColModels::ms_colModelBBox, false);
     return id;
 }
@@ -651,7 +677,7 @@ int32 CFileLoader::LoadAnimatedClumpObject(const char *pLine)
 
     pModel = CModelInfo::AddClumpModel(id);
     pModel->SetModelName(name);
-    pModel->SetTexDictionary(txdname);
+    pModel->SetTexDictionary(ModelTxdName(txdname, COMMON_TXD_NAME));
     pModel->SetLodDistance(lodDistance);
     pModel->SetAnimFile(animFileName);
 
@@ -1601,18 +1627,27 @@ int32 CFileLoader::LoadVehicleObject(const char *pLine)
     float wheelScale = 0.7f, wheelScaleRear = 0.7f;
     int32 wheelClass = -1;
     char rating[16];
-    int32 freq;
+    int32 freq = 0;
     char *pChar;
-    int32 flags;
-    uint32 rules;
+    int32 flags = 0;
+    uint32 rules = 0;
     int32 vehicleTxdSlot = CTxdStore::FindTxdSlot("vehicle");
 
     if (vehicleTxdSlot == -1)
         vehicleTxdSlot = CTxdStore::AddTxdSlot("vehicle");
 
-    sscanf(pLine, "%d %63s %63s %7s %15s %31s %15s %15s %d %d %x %d %f %f %d", &vehicleId, name, txdName, typeString,
-           handlingString, gameName, animFileName, rating, &freq, &flags, &rules, &wheelId, &wheelScale,
-           &wheelScaleRear, &wheelClass);
+    // common.bpc's flags are hexadecimal; a line with fewer columns than these is no car
+    if (gbReadingCommonFile)
+    {
+        if (sscanf(pLine, "%d %63s %63s %7s %15s %31s %15s %15s %d %x %x %d %f %f %d", &vehicleId, name, txdName,
+                   typeString, handlingString, gameName, animFileName, rating, &freq, &flags, &rules, &wheelId,
+                   &wheelScale, &wheelScaleRear, &wheelClass) < 11)
+            return -1;
+    }
+    else
+        sscanf(pLine, "%d %63s %63s %7s %15s %31s %15s %15s %d %d %x %d %f %f %d", &vehicleId, name, txdName,
+               typeString, handlingString, gameName, animFileName, rating, &freq, &flags, &rules, &wheelId, &wheelScale,
+               &wheelScaleRear, &wheelClass);
 
     vehicleId = CModelInfo::GetIndexFromId(vehicleId);
     if (vehicleId == -1)
@@ -1620,7 +1655,7 @@ int32 CFileLoader::LoadVehicleObject(const char *pLine)
 
     pModel = CModelInfo::AddVehicleModel(vehicleId);
     pModel->SetModelName(name);
-    pModel->SetTexDictionary(txdName);
+    pModel->SetTexDictionary(ModelTxdName(txdName, COMMON_VEHICLE_TXD_NAME));
     CTxdStore::SetParentTxdSlot(pModel->GetTexDictionary(), vehicleTxdSlot);
     pModel->SetAnimFile(animFileName);
 
@@ -1752,20 +1787,27 @@ int32 CFileLoader::LoadPedObject(const char *pLine)
     char firstVoice[60];
     char lastVoice[60];
 
-    sscanf(pLine, "%d %63s %63s %23s %23s %23s %x %x %15s %d %d %19s %59s %59s", &id, name, txdname, pedtype, pedstats,
+    const int32 num = sscanf(pLine, "%d %63s %63s %23s %23s %23s %x %x %15s %d %d %19s %59s %59s", &id, name, txdname, pedtype, pedstats,
            animtype, &bDrivesCars, &Flags, animFileName, &radio1, &radio2, audioPedType, firstVoice, lastVoice);
+    // a line of common.bpc's that's no ped: "FEET_OFFSET = 1.04"
+    if (gbReadingCommonFile && num < 11)
+        return -1;
 
     id = CModelInfo::GetIndexFromId(id);
     if (id == -1)
         return -1;
 
+    CBaseModelInfo *pOldModel = CModelInfo::GetModelInfo(id);
     pModel = CModelInfo::AddPedModel(id);
     pModel->SetModelName(name);
-    pModel->SetTexDictionary(txdname);
+    pModel->SetTexDictionary(ModelTxdName(txdname, COMMON_TXD_NAME));
     pModel->SetAnimFile(animFileName);
     pModel->SetColModel(&CTempColModels::ms_colModelPed1, false);
 
-    pModel->SetDefaultPedType(CPedType::FindPedType(pedtype));
+    ePedType pedType = CPedType::FindPedType(pedtype);
+    if (gbReadingCommonFile && pedType == PEDTYPE_LAST_PEDTYPE)
+        pedType = PEDTYPE_CIVMALE;  // a type the game hasn't, which it has no data for
+    pModel->SetDefaultPedType(pedType);
     pModel->SetDefaultPedStats(CPedStats::GetPedStatType(pedstats));
 
     for (int32 i = 0; i < CAnimManager::GetNumAnimAssocDefinitions(); i++)
@@ -1777,11 +1819,25 @@ int32 CFileLoader::LoadPedObject(const char *pLine)
         }
     }
 
+    if (gbReadingCommonFile && animGrp == CAnimManager::GetNumAnimAssocDefinitions())
+        animGrp = ANIM_STD_PED;  // a group the game hasn't
     pModel->SetMotionAnimGroup(animGrp);
     pModel->SetCanDriveCars(bDrivesCars);
     pModel->SetFlags(Flags);
     pModel->SetRadioStations(radio1 + 1, radio2 + 1);
     pModel->SetRace(CPopulation::FindPedRaceFromName(name));
+
+    // Not PC's: common.bpc's lines have no voices. A ped over one of the game's keeps that one's, another is silent
+    if (gbReadingCommonFile && num < 14)
+    {
+        CPedModelInfo *pOldPed =
+            pOldModel && pOldModel->GetModelType() == MI_TYPE_PED ? (CPedModelInfo *)pOldModel : NULL;
+        pModel->SetAudioPedType(pOldPed ? pOldPed->GetAudioPedType() : -1);
+        pModel->SetFirstVoice(pOldPed ? pOldPed->GetFirstVoice() : -1);
+        pModel->SetLastVoice(pOldPed ? pOldPed->GetLastVoice() : -1);
+        pModel->SetNextVoice(pModel->GetFirstVoice());
+        return id;
+    }
 
     audioPedTypeNum = CAEPedSpeechAudioEntity::GetAudioPedType(audioPedType);
     // peds.ide's SBFYSTR and SWFYSTR lines, which gave them SBFYST's and SWFYST's voices, are fixed in the file
@@ -2138,7 +2194,12 @@ void CFileLoader::LoadScene(const char *pFilename)
 
     gNumLoadedBuildings = 0;
 
-    id = CFileMgr::OpenFile(pFilename, "rb");
+    id = gbReadingCommonFile ? CFileMgr::OpenCommonFile(pFilename) : CFileMgr::OpenFile(pFilename, "rb");
+    if (gbReadingCommonFile && id == 0)
+    {
+        fprintf(stderr, "common.bpc has no %s\n", pFilename);
+        return;
+    }
 
     while ((pLine = LoadLine(id)) != NULL)
     {
@@ -2179,12 +2240,21 @@ void CFileLoader::LoadScene(const char *pFilename)
         {
             if (*pLine == 'e' && *(pLine + 1) == 'n' && *(pLine + 2) == 'd')
                 status = LOADING_NOTHING;
+            // Not PC's: of common.bpc's, only these two are read
+            else if (gbReadingCommonFile && status != LOADING_INSTANCES && status != LOADING_OCCLUSION)
+                continue;
+            // nor of the game's these, with its map switched off (GameMapSetting). The zones, garages, entrances,
+            // pickups, parked cars and stunt jumps stay, for the scripts and the saves
+            else if (!gbReadingCommonFile && IsGameMapOff() &&
+                     (status == LOADING_INSTANCES || status == LOADING_OCCLUSION || status == LOADING_CULLZONES ||
+                      status == LOADING_TIMECYCLEMODS || status == LOADING_AUDIOZONES))
+                continue;
             else
             {
                 switch (status)
                 {
                 case LOADING_INSTANCES:
-                    pEntity = LoadObjectInstance(pLine);
+                    pEntity = gbReadingCommonFile ? LoadCommonObjectInstance(pLine) : LoadObjectInstance(pLine);
                     // one that's left out keeps its place, as the LOD indices count the file's lines
                     if (gNumLoadedBuildings < MAX_LOADED_BUILDINGS)
                         gpLoadedBuildings[gNumLoadedBuildings++] = pEntity;
@@ -2257,6 +2327,9 @@ void CFileLoader::LoadScene(const char *pFilename)
 
     CFileMgr::CloseFile(id);
 
+    if (gbReadingCommonFile)
+        AddBuildingInstancesToWorld(0);  // they have no LODs, and no binary IPL goes with them
+    else if (!IsGameMapOff())
     {
         int32 iplIndex = -1;
         if (gNumLoadedBuildings > 0)
@@ -3011,6 +3084,93 @@ void CStreaming::Init()
     Init2();
 }
 
+// Not PC's: sa.ini's SAMap ([Game]), on by default. A sa.ini without it gets "1", so the choice is there to find. The
+// map is loaded once, so a change counts from the next start: IsGameMapOff keeps what the start read
+static int32 gGameMapSetting = -1;
+
+bool CFileLoader::GameMapSetting()
+{
+    if (gGameMapSetting < 0)
+    {
+        char value[8];
+        const bool bFound = UserSettingsGetNamed("SAMap", value, sizeof(value));
+        if (!bFound)
+            UserSettingsSetNamed("SAMap", "1");
+        gGameMapSetting = !bFound || atoi(value) != 0;
+    }
+    return gGameMapSetting == 1;
+}
+
+void CFileLoader::SetGameMapSetting(bool bOn)
+{
+    IsGameMapOff();
+    gGameMapSetting = bOn;
+    UserSettingsSetNamed("SAMap", bOn ? "1" : "0");
+}
+
+bool CFileLoader::IsGameMapOff()
+{
+    static const bool bOff = !GameMapSetting();
+    return bOff;
+}
+
+// Not PC's: whether a file data/config.dat names is one that's read: the cars', the peds' and the map's
+static bool IsCommonFileRead(const char *pPath)
+{
+    char path[255];
+    int32 i;
+    for (i = 0; pPath[i] != '\0'; i++)
+        path[i] = pPath[i] == '\\' ? '/' : (char)tolower((uint8)pPath[i]);
+    path[i] = '\0';
+    return !strcmp(path, "data/vehicles.ide") || !strcmp(path, "data/peds.ide") || !strncmp(path, "data/maps/", 10);
+}
+
+// Not PC's: common.bpc (CFileMgr::OpenCommonFile) has a list of its own, as gta.dat's. LoadLevel reads its IDEs after
+// the game's, so that a model of the same id is common.bpc's, and its IPLs after the game's IPLs
+void CFileLoader::LoadCommonFiles(bool bIpls)
+{
+    char *pLine;
+    char path[255];
+    int32 numFiles = 0;
+
+    s_native fd = CFileMgr::OpenCommonFile("data/config.dat");
+    if (fd == 0)
+        return;
+
+    while ((pLine = LoadLine(fd)) != NULL)
+    {
+        if (!strncmp("EXIT", pLine, 4))
+            break;
+        if (strncmp(bIpls ? "IPL " : "IDE ", pLine, 4))
+            continue;
+
+        pLine += 4;
+        while (*pLine == ' ')
+            pLine++;
+        size_t len = strlen(pLine);
+        while (len > 0 && pLine[len - 1] == ' ')
+            len--;
+        if (len == 0 || len >= sizeof(path))
+            continue;
+        memcpy(path, pLine, len);
+        path[len] = '\0';
+        if (!IsCommonFileRead(path))
+            continue;
+
+        LoadingScreenLoadingFile(path);
+        gbReadingCommonFile = true;
+        if (bIpls)
+            LoadScene(path);
+        else
+            LoadObjectTypes(path);
+        gbReadingCommonFile = false;
+        numFiles++;
+    }
+
+    CFileMgr::CloseFile(fd);
+    printf("common.bpc: %d %s files read\n", numFiles, bIpls ? "IPL" : "IDE");
+}
+
 void CFileLoader::LoadLevel(const char *pDatFilename)
 {
     s_native fd;
@@ -3077,10 +3237,13 @@ void CFileLoader::LoadLevel(const char *pDatFilename)
         }
         else if (!strncmp("IPL", pLine, 3))
         {
-            if (!startedLoadingIPLs)
-                MatchAllModelStrings();
-
             strcpy(filename, pLine + 4);
+
+            if (!startedLoadingIPLs)
+            {
+                LoadCommonFiles(false);
+                MatchAllModelStrings();
+            }
 
             if (!startedLoadingIPLs)
             {
@@ -3119,6 +3282,7 @@ void CFileLoader::LoadLevel(const char *pDatFilename)
 
     if (startedLoadingIPLs)
     {
+        LoadCommonFiles(true);
         CIplStore::LoadAllRemainingIpls();
         CColStore::BoundingBoxesPostProcess();
         CTrain::InitTrains();

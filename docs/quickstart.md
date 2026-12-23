@@ -158,6 +158,27 @@ The game reads `.bpc` archives (ZIP files) from two folders in its own folder. B
 - The start's output has lines that begin with `bpc:`: how many files were found, how many of the game's models they
   replace, and any archive or file that is damaged.
 
+### Cars, peds and a map from common.bpc
+
+With a `common.bpc` in its folder (one ZIP file, XORed with a fixed key, or plain) the game also reads these text files
+from it, and nothing else yet:
+
+- `data/handling.cfg`: over the game's. A name the game has gets the archive's numbers, a new one is added. Cranes' lines
+  (`&`) are left out.
+- `data/vehicles.ide`, `data/peds.ide` and the `IDE` and `IPL` files under `data/maps/`, those that the archive's
+  `data/config.dat` lists, in its order. They're read after the game's, so an id both have is the archive's.
+- From an IPL file only `inst` (with a scale, if the line has one) and `occl`. The archive's LODs (`data/lods.info`)
+  aren't read, so a building is seen only as far as its own draw distance.
+- Its peds have no voices: one with the id of a ped of the game's keeps that one's, another is silent.
+
+Its models and textures come from `mesh/` and `textures/`, above. As `.cls` collisions aren't read yet, **nothing in such
+a map can be stood on**.
+
+**The game's own map** can be switched off: Display > Other > GTA SA Map, or `SAMap=0` in sa.ini's `[Game]`. It counts
+from the next start. With both maps on they stand in the same place, and the game's buildings with an id the archive has
+too show the archive's model. With the game's off, its roads' traffic and passers-by, trains, entrances, garages, stunt
+jumps and parked cars stop too; its zone names, radar picture, water and missions stay.
+
 ## Build it yourself
 
 To get changes that are newer than the latest release. The README's [Building](../README.md#building) section has

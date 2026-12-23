@@ -28,7 +28,7 @@ have ids as large and as far apart as it likes. Past 29999 such ids, a model is 
 | --- | --- | --- |
 | The world's edge | ±10000 m | ±3000 m |
 | Buildings, dummies in memory at once (message) | 200000, 60000 | 13000, 2500 |
-| Objects, collision models, matrices | 3000, 100000, 60000 | 350, 10150, 900 |
+| Objects, collision models, matrices | 3000, 100000, 160000 | 350, 10150, 900 |
 | The sectors' lists (`CPtrNode`) | no limit: past the pool, the heap | 70000, 3200 |
 | Things drawn in a frame: visible, LODs | 30000 each | 1000 each |
 | Occluders: outside, interior, in use | 8000, 1000, 64 | 1000, 40, 28 |

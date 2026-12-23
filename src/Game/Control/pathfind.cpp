@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../Core/Arch64Serialize.h"
+#include "../Core/FileLoader.h"  // IsGameMapOff
 
 // CPathNode as nodes*.dat stores it (#4421; Android's Arch64Serialize.h has it, the arm64 DWARF's): PC's 28 bytes, the
 // list pointers as plain 32-bit values
@@ -2405,6 +2406,9 @@ void CPathFind::SetPathsNeededAtPosition(const CVector &posn)
 
 void CPathFind::UpdateStreaming(bool bForceLoad)
 {
+    if (CFileLoader::IsGameMapOff())
+        return;  // its roads go with the map: no traffic or passers-by on them
+
     if (bForceLoad || gNeedExtraPaths ||
         (CTimer::GetTimeInMilliseconds() & ~PF_STREAMING_PERIOD_MASK) !=
             (CTimer::GetPreviousTimeInMilliseconds() & ~PF_STREAMING_PERIOD_MASK))
@@ -2551,6 +2555,9 @@ bool CPathFind::AreNodesLoadedForArea(float MinX, float MaxX, float MinY, float 
 // calls 44db60); `inline`, or the definition below this function, leaves the call under both.
 void CPathFind::LoadSceneForPathNodes(CVector CenterCoors)
 {
+    if (CFileLoader::IsGameMapOff())
+        return;  // UpdateStreaming's
+
     Int32 RegionX, RegionY;
 
     memset(ToBeStreamed, 0, sizeof(ToBeStreamed));

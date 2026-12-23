@@ -187,6 +187,7 @@ enum
     MENUOPT_DISPLAY_MONITOR,
     MENUOPT_ONOFF_FRAME_PACING,
     MENUOPT_ONOFF_SKIP_INTRO,
+    MENUOPT_ONOFF_GAME_MAP,  // Other's GTA SA Map: sa.ini's SAMap
     // not PC's rows of Display's HUD page (Frontend_PC.cpp, CSprite2d::SetHudAnchor): HUD Aspect and HUD Scale
     MENUOPT_HUD_ASPECT,
     MENUOPT_HUD_SCALE,

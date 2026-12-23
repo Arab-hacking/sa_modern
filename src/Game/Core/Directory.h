@@ -49,10 +49,13 @@ public:
     // Lists the files called *pFileExt in the folder's archives called *pArchiveExt (both in lower case, with their
     // dots). False if there's none. A second call does nothing
     bool Open(const char *pFolder, const char *pArchiveExt, const char *pFileExt);
+    // Lists every file of one archive in the game's root, by its whole path there: any case, either slash. *pKey is
+    // what the archive is XORed with (NULL for a plain one). False if it isn't there or can't be read
+    bool OpenArchive(const char *pArchive, const char *pKey);
     bool IsOpen() const { return m_pContents != NULL; }
     int32 GetNumFiles() const;
     int32 FindFile(const char *pName) const;  // -1 if no archive has it
-    const char *GetFileName(int32 file) const;  // lower case, no extension
+    const char *GetFileName(int32 file) const;  // lower case, no extension (OpenArchive's: the whole path)
     uint32 GetFileSize(int32 file) const;  // in bytes, unpacked
     uint32 GetFileSector(int32 file) const;
     uint32 GetFileNumSectors(int32 file) const;
@@ -63,9 +66,11 @@ public:
     bool ReadSectors(void *pBuffer, uint32 sector, uint32 numSectors) const;
 private:
     struct Contents;
+    bool SetContents(Contents *pContents, bool bFound);
     Contents *m_pContents;  // NULL for a static one before Open
 };
 
 extern CBpcFolder gMeshArchives;  // mesh/*.bpc's .mod models (CStreaming::InitImageList)
 extern CBpcFolder gTextureArchives;  // textures/*.bpc's .btx textures (CTxdStore::Initialise)
 extern CBpcFolder gTexturePreviews;  // their small copies, textures/*.bpc.tmb's
+extern CBpcFolder gCommonArchive;  // common.bpc's data files (CFileMgr::OpenCommonFile)

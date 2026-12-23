@@ -16,6 +16,7 @@
 #include "../FrontEnd/hud.h"
 #include "../Text/messages.h"
 #include "../Text/text.h"
+#include "../Core/FileLoader.h"  // IsGameMapOff
 
 int32 CStuntJumpManager::m_iNumCompleted;
 int32 CStuntJumpManager::m_iNumJumps;
@@ -66,6 +67,9 @@ void CStuntJumpManager::ShutdownForRestart()
 
 void CStuntJumpManager::Update()
 {
+    if (CFileLoader::IsGameMapOff())
+        return;  // the game's jumps, in a map that isn't there
+
     if (mp_poolStuntJumps == NULL || CReplay::Mode == REPLAY_MODE_PLAYBACK)
         return;
 

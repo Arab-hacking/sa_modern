@@ -918,7 +918,17 @@ void cHandlingDataMgr::LoadHandlingData()
     CFileMgr::SetDir("DATA");
     fid = CFileMgr::OpenFile("HANDLING.CFG", "rb");
     CFileMgr::SetDir("");
+    ReadHandlingData(fid);
 
+    // Not PC's: then common.bpc's, whose lines count over the game's of the same names, and add the others
+    fid = CFileMgr::OpenCommonFile("data/handling.cfg");
+    if (fid)
+        ReadHandlingData(fid);
+}
+
+// PC's LoadHandlingData from its open file on. Real name unknown
+void cHandlingDataMgr::ReadHandlingData(s_native fid)
+{
     int veh;
     char *pLine;
     tHandlingData *pHand = NULL;
@@ -931,7 +941,8 @@ void cHandlingDataMgr::LoadHandlingData()
         if (!strcmp(pLine, ";the end"))
             break;
 
-        if (pLine[0] == ';')
+        // the last two only in common.bpc's: an empty line, and a crane's, which the game has nothing for
+        if (pLine[0] == ';' || pLine[0] == '\0' || pLine[0] == '&')
         {
         }
         else if (pLine[0] == '!')

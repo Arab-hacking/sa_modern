@@ -195,7 +195,11 @@ CBike::CBike(int nModelIndex, UInt8 CreatedBy)
 
     if (pModelInfo->GetVehicleClass() == VEHICLE_TYPE_BIKE)
     {
-        RideAnimData.m_animGroup = CAnimManager::GetAnimationBlock(pModelInfo->GetAnimFileIndex())->m_firstAssocGroup;
+        // a bike whose IFP the game hasn't got rides as BIKES' do: PC crashed
+        RideAnimData.m_animGroup = ANIM_BIKE_PED;
+        if (pModelInfo->GetAnimFileIndex() != -1)
+            RideAnimData.m_animGroup =
+                CAnimManager::GetAnimationBlock(pModelInfo->GetAnimFileIndex())->m_firstAssocGroup;
 
         if (RideAnimData.m_animGroup < ANIM_BIKE_PED || RideAnimData.m_animGroup > ANIM_BIKEW_PED)
             RideAnimData.m_animGroup = ANIM_BIKE_PED;

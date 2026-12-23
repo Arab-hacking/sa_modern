@@ -38,6 +38,7 @@
 #include "../RwStuff/VisibilityPlugins.h"
 #include "../Core/ModelIds.h"
 #include "../Control/replay.h"
+#include "../Core/FileLoader.h"  // IsGameMapOff
 
 // The numbers left bare in this file (#4452) are Android's literals too: the ground probe from 1000 up to 1000 down
 // when no z is given, the hot dog vendor's place 3 units to the van's side and 0.6 up, looking the attach direction 3,
@@ -701,6 +702,9 @@ Bool8 CCarGenerator::CheckIfWithinRangeOfAnyPlayers()
 
 void CTheCarGenerators::Process()
 {
+    if (CFileLoader::IsGameMapOff())
+        return;  // the game's parked cars, in a map that isn't there
+
     if (FindPlayerTrain() || CCutsceneMgr::IsCutsceneProcessing() || CReplay::Mode == REPLAY_MODE_PLAYBACK)
         return;
 

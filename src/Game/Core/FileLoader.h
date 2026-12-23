@@ -40,6 +40,7 @@
 #define PATH_FILE_FLAG_DONT_WANDER 0x800  // real name unknown
 
 class CEntity;
+class CVector;
 
 class CFileObjectInstance
 {
@@ -137,6 +138,12 @@ public:
     // libGTASA's DWARF declares LoadMapZones(const char *) here (FileLoader.h:140): left out, as no libGTASA unit
     // defines it and PC has no copy (a count payment, wid)
     static void LoadLevel(const char *pDatFilename);
+    // Not PC's. common.bpc's data/config.dat: its cars', peds' and map's IDE files, or its map's IPL files
+    static void LoadCommonFiles(bool bIpls);
+    // sa.ini's SAMap (Display > Other's GTA SA Map row): whether the game's own map is loaded, from the next start on
+    static bool GameMapSetting();
+    static void SetGameMapSetting(bool bOn);
+    static bool IsGameMapOff();  // in this run, as the setting was at the start
     // libGTASA's DWARF declares this (FileLoader.h:142); no libGTASA unit defines it
     static void LoadCollisionFromDatFile(uint32);
     static void LoadAtomicFile(const char *pFilename);
@@ -194,7 +201,9 @@ private:
     // :194, private): left out, as no libGTASA unit defines them and PC has no copy (a count payment, wid)
 public:
     static CEntity *LoadObjectInstance(const char *pLine);
-    static CEntity *LoadObjectInstance(CFileObjectInstance *pObject, const char *pName);
+    // *pScale: the size of each axis, for common.bpc's (not PC's)
+    static CEntity *LoadObjectInstance(CFileObjectInstance *pObject, const char *pName, const CVector *pScale = NULL);
+    static CEntity *LoadCommonObjectInstance(const char *pLine);  // real name unknown: a line of common.bpc's
     static void LoadZone(const char *pLine);
     static void LoadPickup(const char *pLine);
     static void LoadCarGenerator(const char *pLine, int32 level);

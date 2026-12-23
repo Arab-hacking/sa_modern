@@ -732,6 +732,16 @@ void CText::Unload(bool8 bKeepMissionText)
     }
 }
 
+// Not PC's: texts of this source's own that no GXT has: sa_data_files' has the other ones. One a GXT does have counts
+// first. In every language: the game doesn't know which letters a translation's font has
+static const struct
+{
+    const char *pKey;
+    const char *pText;
+} aBuiltInTexts[] = {
+    {"FED_SAM", "GTA SA Map"},  // Display > Other's row, Menus.cpp
+};
+
 char *CText::Get(const char *Ident)
 {
     char *pReturnText;
@@ -755,6 +765,15 @@ char *CText::Get(const char *Ident)
         pReturnText = MissionTextKeyArray.Search(Ident, &Found);
         if (Found)
             return pReturnText;
+    }
+
+    for (size_t i = 0; i < sizeof(aBuiltInTexts) / sizeof(aBuiltInTexts[0]); i++)
+    {
+        if (!strcmp(Ident, aBuiltInTexts[i].pKey))
+        {
+            strncpy(GxtErrorString, aBuiltInTexts[i].pText, sizeof(GxtErrorString) - 1);
+            return GxtErrorString;
+        }
     }
 
     sprintf(ErrorString, "");

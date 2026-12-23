@@ -1057,6 +1057,28 @@ CEntity *CFileLoader::LoadObjectInstance(const char *pLine)
     return LoadObjectInstance(&objectInstance, name);
 }
 
+// Not PC's: common.bpc's instances have a size for each axis after the rotation, or SA's LOD index, which doesn't count
+// there. A line with fewer numbers is no instance
+CEntity *CFileLoader::LoadCommonObjectInstance(const char *pLine)
+{
+    char name[64];
+    CFileObjectInstance objectInstance;
+    CVector scale;
+    memset(&objectInstance, 0, sizeof(objectInstance));
+
+    const int32 num =
+        sscanf(pLine, "%d %63s %d %f %f %f %f %f %f %f %f %f %f", &objectInstance.instanceIndex, name,
+               &objectInstance.areaCodeAndFlags, &objectInstance.posx, &objectInstance.posy, &objectInstance.posz,
+               &objectInstance.quatx, &objectInstance.quaty, &objectInstance.quatz, &objectInstance.quatw, &scale.x,
+               &scale.y, &scale.z);
+    if (num < 10)
+        return NULL;
+
+    objectInstance.lodIndex = -1;
+    const bool bScaled = num == 13 && (scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f);
+    return LoadObjectInstance(&objectInstance, name, bScaled ? &scale : NULL);
+}
+
 void CFileLoader::LoadCarGenerator(CFileCarGenerator *pFileCarGen, int32 level)
 {
     int32 modelIndex = -1;  // none given: a car of the zone's
@@ -1096,7 +1118,7 @@ static void LogInstanceLeftOut(const CFileObjectInstance *pObject, const char *p
 
 // NULL for an instance whose model no IDE has, or with no room left for it. PC returned NULL for the first alone, which
 // its callers didn't test, and crashed with a full pool
-CEntity *CFileLoader::LoadObjectInstance(CFileObjectInstance *pObject, const char *pName)
+CEntity *CFileLoader::LoadObjectInstance(CFileObjectInstance *pObject, const char *pName, const CVector *pScale)
 {
     pObject->instanceIndex = CModelInfo::GetIndexFromId(pObject->instanceIndex);
     CBaseModelInfo *pModel = pObject->instanceIndex == -1 ? NULL : CModelInfo::GetModelInfo(pObject->instanceIndex);
@@ -1136,7 +1158,7 @@ CEntity *CFileLoader::LoadObjectInstance(CFileObjectInstance *pObject, const cha
             pEntity->m_nFlags.bIsVisible = false;
     }
 
-    if (CMaths::Abs(pObject->quatx) > 0.05f || CMaths::Abs(pObject->quaty) > 0.05f ||
+    if (pScale || CMaths::Abs(pObject->quatx) > 0.05f || CMaths::Abs(pObject->quaty) > 0.05f ||
         ((pObject->aaf.flags & CFileObjectInstance::FLAG_FULLMATRIX) && pObject->quatx != 0.0f &&
          pObject->quaty != 0.0f))
     {
@@ -1145,6 +1167,12 @@ CEntity *CFileLoader::LoadObjectInstance(CFileObjectInstance *pObject, const cha
         pObject->quatz = -pObject->quatz;
         pEntity->AllocateStaticMatrix();
         pEntity->GetMatrix().SetRotate(CQuaternion(pObject->quatx, pObject->quaty, pObject->quatz, pObject->quatw));
+        if (pScale)
+        {
+            pEntity->GetMatrix().GetRight() *= pScale->x;
+            pEntity->GetMatrix().GetForward() *= pScale->y;
+            pEntity->GetMatrix().GetUp() *= pScale->z;
+        }
     }
     else
     {

@@ -26,6 +26,9 @@ public:
     // FILE *, #4421)
     static int32 LoadFile(const char *pFilename, uint8 *pBuffer, int32 bufferSize, const char *pReadString);
     static s_native OpenFile(const char *pFilename, const char *pReadString);
+    // a data file of common.bpc, by its path there ("data/handling.cfg"), for ReadLine and CloseFile alone. 0 if there's
+    // no such file or archive. Not PC's, as the archive isn't
+    static s_native OpenCommonFile(const char *pFilename);
     static s_native OpenFileForWriting(const char *pFilename);
     static s_native OpenFileForAppending(const char *pFilename);
     // Android's ReadBytes, which the label here calls Read

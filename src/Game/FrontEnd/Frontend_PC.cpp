@@ -55,6 +55,7 @@ bool ReadRegistryNumber(const char *name, int32 *value);  // osw.cpp's (osw_linu
 LONG WriteRegistryString(const char *name, const char *value);
 
 #include "../Core/Main.h"
+#include "../Core/FileLoader.h"  // GameMapSetting
 
 // The numbers left bare in this file (#4452) are the PC menus' layout: places and sizes on the DEFAULT_HUD_WIDTH x
 // DEFAULT_HUD_HEIGHT screen that StretchX/StretchY scale (the redefine screen's box, titles and back button, its mouse
@@ -1060,6 +1061,7 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen)
     case SCR_DISPLAY_OTHER:
         SetDiscordPresence(true);
         CLoadingScreen::SetSkipIntroSetting(true);  // on by default (the user's choice, 2026-12-14)
+        CFileLoader::SetGameMapSetting(true);
         m_PrefsSavePhotosToGallery = true;
         break;
     case SCR_DISPLAY_SUBTITLES:
@@ -1152,6 +1154,9 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
         break;
     case MENUOPT_ONOFF_SKIP_INTRO:
         CLoadingScreen::SetSkipIntroSetting(!CLoadingScreen::SkipIntroSetting());  // #5539: for the next start
+        break;
+    case MENUOPT_ONOFF_GAME_MAP:
+        CFileLoader::SetGameMapSetting(!CFileLoader::GameMapSetting());  // for the next start
         break;
     // Display's HUD page: kept in sa.ini at once, and drawn so from the next frame
     case MENUOPT_HUD_ASPECT:

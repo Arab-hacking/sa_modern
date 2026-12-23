@@ -500,8 +500,10 @@ static void TestFile()
     CHECK(!UserSettingsGetNamed("SkipIntro", value, sizeof(value)));
     CHECK(ReadFile(path + ".bad") == std::string("\x00\xff\xfe[\x01=\n\x7f", 8));
     UserSettingsSetNamed("SkipIntro", "1");
+    UserSettingsSetNamed("SAMap", "0");
     UserSettingsSetFolder(NULL);
     CHECK(UserSettingsGetNamed("SkipIntro", value, sizeof(value)) && strcmp(value, "1") == 0);
+    CHECK(UserSettingsGetNamed("SAMap", value, sizeof(value)) && strcmp(value, "0") == 0);
 
     // a folder that can't be written: false, and the old file as it was
     std::string before = ReadFile(path);

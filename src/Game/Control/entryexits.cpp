@@ -59,6 +59,7 @@
 
 // PC_Scratch
 #include "../win/osw.h"
+#include "../Core/FileLoader.h"  // IsGameMapOff
 
 
 
@@ -154,6 +155,9 @@ void CEntryExitManager::ShutdownForRestart()
 
 void CEntryExitManager::Update()
 {
+    if (CFileLoader::IsGameMapOff())
+        return;  // the game's entrances, in a map that isn't there
+
     bool bDisabled = CCutsceneMgr::IsCutsceneProcessing() || CPad::GetPad(0)->IsDisabled() ||
                      CGameLogic::IsCoopGameGoingOn() || CReplay::Mode == REPLAY_MODE_PLAYBACK || ms_bDisabled;
 

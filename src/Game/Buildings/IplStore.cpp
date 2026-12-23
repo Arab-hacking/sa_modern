@@ -231,6 +231,13 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
 {
     IplDef *pIplDef = ms_pPool->GetSlot(index);
 
+    // the game's map is switched off: nothing of it, when a script asks for one
+    if (CFileLoader::IsGameMapOff())
+    {
+        pIplDef->loaded = true;
+        return true;
+    }
+
     if (pIplDef->bb.IsInvalid())
     {
         bool rt = LoadIplBoundingBox(index, pData, size);
@@ -736,7 +743,7 @@ static float gfIplLoadMargin;
 
 static const char *const IplPoolNames[NUM_IPL_POOLS] = {"buildings", "dummies", "PtrNode singles", "PtrNode doubles",
                                                          "matrices"};
-#define NUM_MATRICES_KNOWN 60000      // Placeable.cpp's NUM_MATRICES, for the log
+#define NUM_MATRICES_KNOWN 160000     // Placeable.cpp's NUM_MATRICES, for the log
 static int32 IplPoolFree(int32 pool)
 {
     switch (pool)
@@ -1092,6 +1099,9 @@ void CIplStore::RemoveAllIpls()
 
 void CIplStore::LoadAllRemainingIpls()
 {
+    if (CFileLoader::IsGameMapOff())
+        return;
+
     for (int32 i = 1; i < MAX_IPLDEFS; i++)
     {
         IplDef *pIplDef = ms_pPool->GetSlot(i);

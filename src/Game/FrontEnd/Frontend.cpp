@@ -58,6 +58,7 @@ int32 AntiAliasingInUse();  // Frontend_PC.cpp's: the Antialiasing row's value i
 #include "../Control/replay.h"
 
 #include "../Core/Main.h"
+#include "../Core/FileLoader.h"  // GameMapSetting
 
 // Android's strcasecmp calls, by the CRT's own name: General.h's strcasecmp is the old name, which only the
 // original's files before AnimManager.cpp, its first direct reference, call (#3752)
@@ -1142,6 +1143,9 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
             }
             case MENUOPT_ONOFF_SKIP_INTRO:
                 pExtraString = TheText.Get(CLoadingScreen::SkipIntroSetting() ? "FEM_ON" : "FEM_OFF");
+                break;
+            case MENUOPT_ONOFF_GAME_MAP:
+                pExtraString = TheText.Get(CFileLoader::GameMapSetting() ? "FEM_ON" : "FEM_OFF");
                 break;
             case MENUOPT_STARTUP_WINDOW:
             {
