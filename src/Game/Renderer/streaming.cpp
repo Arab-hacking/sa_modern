@@ -555,12 +555,19 @@ bool CStreaming::AddMeshCollisionFile(int32 file, const char *pName, int32 imgIn
     // the game these archives come from leaves out these two as well
     if (!strcmp(pName, "procobj") || !strncmp(pName, "levelxre", 8))
         return false;
-    const int32 slot = CColStore::AddColSlot(pName);
+    // the game's own files, which come after, keep their room: with none left for them (thousands of .cls files) its
+    // models had no collision, and it crashed on the first it needed (FurnitureManager_c::LoadFurniture)
+    static int32 numFiles = 0;
+    const int32 slot = numFiles < NUM_MESH_COL_SLOTS ? CColStore::AddColSlot(pName) : -1;
     if (slot == -1)
     {
-        fprintf(stderr, "bpc: no room for the collision file %s%s\n", pName, MESH_COLLISION_EXT);
+        static bool bSaid = false;
+        if (!bSaid)
+            fprintf(stderr, "bpc: no room for the collision file %s%s, and any more\n", pName, MESH_COLLISION_EXT);
+        bSaid = true;
         return false;
     }
+    numFiles++;
     CColStore::SetIsFromMesh(slot);
     CStreamingInfo &info = ms_aInfoForModel[slot + RESOURCE_ID_COL];
     info.SetCdImage(imgIndex);

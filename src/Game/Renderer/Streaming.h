@@ -31,13 +31,13 @@ enum
 // are PC's ids, which a saved game has
 #define RESOURCE_ID_TXD 200000
 #define RESOURCE_ID_COL 220000
-#define RESOURCE_ID_IPL 221024
-#define RESOURCE_ID_DAT 222048
-#define RESOURCE_ID_IFP 222112
-#define RESOURCE_ID_RRR 223136
-#define RESOURCE_ID_SCM 223611
-#define RESOURCE_ID_LISTS 223693
-#define NUM_RESOURCE_IDS 223697
+#define RESOURCE_ID_IPL 253792
+#define RESOURCE_ID_DAT 254816
+#define RESOURCE_ID_IFP 254880
+#define RESOURCE_ID_RRR 255904
+#define RESOURCE_ID_SCM 256379
+#define RESOURCE_ID_LISTS 256461
+#define NUM_RESOURCE_IDS 256465
 // PC's ids, those of the flags in a saved game (CStreaming::Save). Real names unknown
 #define SAVED_RESOURCE_ID_TXD 20000  // real name unknown
 #define SAVED_RESOURCE_ID_COL 25000  // real name unknown

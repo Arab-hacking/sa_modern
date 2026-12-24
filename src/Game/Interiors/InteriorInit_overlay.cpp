@@ -68,6 +68,19 @@ int32 FurnitureManager_c::Init()
     return true;
 }
 
+// Not PC's: a collision that nothing hits, with the bounds of a piece of furniture of one tile. The item isn't left out
+// instead, as the interiors use what GetFurniture finds with no test
+static void GiveOneTileCollision(CBaseModelInfo *pModelInfo, const char *pName)
+{
+    fprintf(stderr, "furniture: %s has no collision, so its size isn't known: one tile is used\n", pName);
+    CColModel *pColModel = new CColModel;
+    pColModel->SetBoundBoxMin(CVector(-0.5f, -0.5f, 0.0f));
+    pColModel->SetBoundBoxMax(CVector(0.5f, 0.5f, 1.0f));
+    pColModel->SetBoundOffset(CVector(0.0f, 0.0f, 0.5f));
+    pColModel->SetBoundRadius(0.87f);  // to the box's corners
+    pModelInfo->SetColModel(pColModel, true);
+}
+
 void FurnitureManager_c::LoadFurniture()
 {
     s_native fileId = CFileMgr::OpenFile("data\\furnitur.dat", "rb");
@@ -107,8 +120,12 @@ void FurnitureManager_c::LoadFurniture()
             sscanf(pLine, "%31s %63s %d %d %d %d", tag, filename, &id, &statusMin, &statusMax, &maxAngle);
 
             int32 modelIndex;
-            if (CModelInfo::GetModelInfo(filename, &modelIndex))
+            CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(filename, &modelIndex);
+            if (pModelInfo)
             {
+                // Fix: PC crashed on a model with no collision, whose box is the furniture's size
+                if (!pModelInfo->HasColModel())
+                    GiveOneTileCollision(pModelInfo, filename);
                 m_groups[groupId].AddFurniture(subGroupId, modelIndex, id, statusMin, statusMax, maxAngle);
             }
             else
