@@ -39,6 +39,9 @@ bool displayCollisionInMemory;
 static CVector gCollisionPosn;
 static bool gCheckCollisionPosn;
 static int32 entityAreaCode;
+// Not PC's, which went through the whole pool: the slots there have been, all below this. LoadCollision and
+// EnsureCollisionIsInMemory go through them every frame, and the pool is 130 times PC's now. Real name unknown
+static int32 NumSlotsUsed;
 
 void CColStore::Initialise()
 {
@@ -97,7 +100,9 @@ int32 CColStore::AddColSlot(const char *pName)
         !strcasecmp(pName, "props2") || !strncasecmp(pName, "levelmap", 8) || !strncasecmp(pName, "stadint", 7))
         pColDef->interior = true;
 
-    return ms_pColPool->GetJustIndex(pColDef);
+    const int32 index = ms_pColPool->GetJustIndex(pColDef);
+    NumSlotsUsed = MAX(NumSlotsUsed, index + 1);
+    return index;
 }
 
 // Equivalent: 4 bytes: GetSlot gives cmp byte ptr [index + flags], where the original has [flags + index], a single byte of the SIB.
@@ -315,7 +320,7 @@ void CColStore::LoadCollision(CVector posn, bool bLoadScene)
         }
     }
 
-    for (int32 i = 1; i < NUM_COL_SLOTS; i++)
+    for (int32 i = 1; i < NumSlotsUsed; i++)
     {
         if (IsValidSlot(i))
         {
@@ -354,14 +359,16 @@ void CColStore::EnsureCollisionIsInMemory(const CVector &posn)
 
     SetCollisionRequired(posn, -1);
 
-    for (int32 i = 1; i < NUM_COL_SLOTS; i++)
+    for (int32 i = 1; i < NumSlotsUsed; i++)
     {
         ColDef *pColDef = ms_pColPool->GetSlot(i);
 
         if (pColDef && pColDef->required)
         {
             if (pColDef->bb.DoesIntersect(CVector2D(posn), COLDEF_LOAD_INSET) &&
-                !CStreaming::HasModelLoaded(i + RESOURCE_ID_COL))
+                !CStreaming::HasModelLoaded(i + RESOURCE_ID_COL) &&
+                // not PC's: this waits for all that's asked for, and would each frame for one that never comes
+                !CStreaming::IsModelGivenUp(i + RESOURCE_ID_COL))
             {
                 CStreaming::RequestCollisionModels(i, STRFLAG_FORCE_LOAD | STRFLAG_PRIORITY_LOAD);
                 if (TheCamera.GetScreenFadeStatus() == 0)
@@ -379,7 +386,7 @@ void CColStore::RequestCollision(const CVector &posn, int32 areaCode)
 {
     SetCollisionRequired(posn, areaCode);
 
-    for (int32 i = 1; i < NUM_COL_SLOTS; i++)
+    for (int32 i = 1; i < NumSlotsUsed; i++)
     {
         ColDef *pColDef = ms_pColPool->GetSlot(i);
 
@@ -396,7 +403,7 @@ bool CColStore::HasCollisionLoaded(const CVector &posn, int32 areaCode)
 {
     SetCollisionRequired(posn, areaCode);
 
-    for (int32 i = 1; i < NUM_COL_SLOTS; i++)
+    for (int32 i = 1; i < NumSlotsUsed; i++)
     {
         ColDef *pColDef = ms_pColPool->GetSlot(i);
 
@@ -405,7 +412,7 @@ bool CColStore::HasCollisionLoaded(const CVector &posn, int32 areaCode)
             pColDef->required = false;
             if (pColDef->bb.DoesIntersect(CVector2D(posn), COLDEF_LOAD_INSET) && !pColDef->loaded)
             {
-                while (i < NUM_COL_SLOTS)
+                while (i < NumSlotsUsed)
                 {
                     pColDef = ms_pColPool->GetSlot(i++);
                     if (pColDef)
@@ -421,7 +428,7 @@ bool CColStore::HasCollisionLoaded(const CVector &posn, int32 areaCode)
 
 void CColStore::RemoveAllCollision()
 {
-    for (int32 i = 1; i < NUM_COL_SLOTS; i++)
+    for (int32 i = 1; i < NumSlotsUsed; i++)
     {
         if (IsValidSlot(i))
         {
@@ -442,7 +449,7 @@ void CColStore::LoadAllBoundingBoxes()
 // requested with no flags, where Android asks for a priority request
 void CColStore::LoadAllCollision()
 {
-    for (int32 i = 1; i < NUM_COL_SLOTS; i++)
+    for (int32 i = 1; i < NumSlotsUsed; i++)
     {
         if (IsValidSlot(i))
         {
@@ -456,7 +463,7 @@ void CColStore::LoadAllCollision()
 
 void CColStore::BoundingBoxesPostProcess()
 {
-    for (int32 i = 1; i < NUM_COL_SLOTS; i++)
+    for (int32 i = 1; i < NumSlotsUsed; i++)
     {
         if (IsValidSlot(i))
         {

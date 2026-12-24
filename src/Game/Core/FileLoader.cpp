@@ -185,6 +185,18 @@ RpAtomic *CFileLoader::SetRelatedModelInfoCB(RpAtomic *pAtomic, void *data)
     else
     {
         pModelInfo->SetAtomic(pAtomic);
+
+        // Not PC's: what CEntity::GetDrawnBounds has for a model without a collision. The file has a sphere too, but
+        // nothing has needed it to be right
+        RpGeometry *pGeometry = RpAtomicGetGeometry(pAtomic);
+        RpMorphTarget *pMorphTarget = RpGeometryGetMorphTarget(pGeometry, 0);
+        if (HasMadeUpBounds(pModelInfo) && RpGeometryGetNumVertices(pGeometry) > 0 &&
+            RpMorphTargetGetVertices(pMorphTarget))
+        {
+            RwSphere sphere;
+            RpMorphTargetCalcBoundingSphere(pMorphTarget, &sphere);
+            RpMorphTargetSetBoundingSphere(pMorphTarget, &sphere);
+        }
     }
 
     RpClumpRemoveAtomic(pClump, pAtomic);
@@ -1745,7 +1757,9 @@ CEntity *CFileLoader::LoadObjectInstance(CFileObjectInstance *pObject, const cha
         else if (colModel.GetLevel() != 0)
             CColStore::GetBoundingBox(colModel.GetLevel()) += pEntity->GetBoundRect();
 
-        if (pEntity->GetPosition().z + pModel->GetBoundingBox().GetBoundBoxMin().z < 0.0f)
+        // not with made-up bounds (CEntity::Add), whose 50 m down put anything lower than that under the water
+        if (!HasMadeUpBounds(pModel) &&
+            pEntity->GetPosition().z + pModel->GetBoundingBox().GetBoundBoxMin().z < 0.0f)
             pEntity->m_nFlags.bUnderwater = true;
     }
 

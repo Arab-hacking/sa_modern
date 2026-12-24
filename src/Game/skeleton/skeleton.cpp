@@ -59,8 +59,9 @@ static RwUInt8 KeysShifted[256] = {
 // RsInitialize's window size and frame limit, before psInitialize and the video mode change them
 #define RS_DEFAULT_MAX_FPS 30  // real name unknown
 
-// the resource arena RsRwInitialize asks RwEngineInit for: 4 MB
-#define RS_RESOURCE_ARENA_SIZE 0x400000  // real name unknown
+// the resource arena RsRwInitialize asks RwEngineInit for: 16 MB, 4 on PC. It has an entry for each mesh drawn, and with
+// it full an old one goes, with its vertex buffer, and is made again when it's next drawn
+#define RS_RESOURCE_ARENA_SIZE 0x1000000  // real name unknown
 
 // a line of the preset views file, and the numbers a view's line starts with (position, elevation, azimuth and the
 // near and far clip planes; a description may follow)

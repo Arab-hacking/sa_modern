@@ -210,6 +210,8 @@ public:
     CColModel &GetColModel();
     bool GetIsTouching(CEntity *pEntity) const;
     bool GetIsTouching(const CVector &centre, float radius) const;
+    // not PC's: the bounds of what's drawn. GetBoundCentre and GetBoundRadius', but for a model with made-up ones
+    float GetDrawnBounds(CVector &centre) const;  // real name unknown
     bool GetIsOnScreen();
     bool GetIsBoundingBoxOnScreen();
     bool IsEntityOccluded();
@@ -294,4 +296,7 @@ inline float CEntity::GetBoundRadius() const
 // Entity.cpp's: whether an entity pointer points at a live object in one of the pools, and the wind sway table the
 // plant manager reads too
 bool IsEntityPointerValid(CEntity *pEntity);
+// not PC's: whether a model has the collision model CEntity::Add gives one that no file has any for, whose bounds are a
+// guess. Real name unknown
+bool HasMadeUpBounds(CBaseModelInfo *pModelInfo);
 extern float WindTabel[16];  // #4452: the wind's 16 steps, as Android has them

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "../Collision/ColModel.h"
+#include "../Core/Entity.h"
 #include "../Core/UserSettings.h"
 #include "../ModelInfo/ModelInfo.h"
 #include "../RwStuff/MemoryMgr.h"
@@ -128,7 +129,7 @@ RpAtomic *MissingAssetsCreateAtomic(int32 index)
 
     if (gMissingTexture == NULL)
         return NULL;
-    if (pModelInfo && pModelInfo->HasColModel())
+    if (pModelInfo && pModelInfo->HasColModel() && !HasMadeUpBounds(pModelInfo))
     {
         const CVector &min = pModelInfo->GetBoundingBox().GetBoundBoxMin();
         const CVector &max = pModelInfo->GetBoundingBox().GetBoundBoxMax();

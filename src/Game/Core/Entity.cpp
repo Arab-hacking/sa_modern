@@ -1011,11 +1011,48 @@ bool CEntity::IsVisible()
     return false;
 }
 
+// Not PC's: the collision model of the models that have none (GiveEmptyColModel). Real name unknown
+static CColModel *pEmptyColModel;
+
+bool HasMadeUpBounds(CBaseModelInfo *pModelInfo)
+{
+    return pEmptyColModel && pModelInfo->HasColModel() && &pModelInfo->GetColModel() == pEmptyColModel;
+}
+
+// The made-up bounds are 100 m wide, and with them everything near the camera without a collision was drawn, behind it
+// too, and nothing of it was hidden by an occluder. Once such a model is loaded its own mesh's bounds are used
+// (CFileLoader::SetRelatedModelInfoCB works them out). The world's sector lists keep the made-up ones, as Remove has to
+// find the sectors Add put the entity in
+float CEntity::GetDrawnBounds(CVector &centre) const
+{
+    CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(m_nModelIndex);
+
+    if (HasMadeUpBounds(pModelInfo) && pModelInfo->GetRwObject() &&
+        RwObjectGetType(pModelInfo->GetRwObject()) == rpATOMIC)
+    {
+        RpGeometry *pGeometry = RpAtomicGetGeometry((RpAtomic *)pModelInfo->GetRwObject());
+        const RwSphere *pSphere = &RpGeometryGetMorphTarget(pGeometry, 0)->boundingSphere;
+        if (pSphere->radius > 0.0f)
+        {
+            TransformIntoWorldSpace(centre, CVector(pSphere->center.x, pSphere->center.y, pSphere->center.z));
+            if (!HasFullTransform())
+                return pSphere->radius;
+            // common.bpc's instances can have a size
+            const CMatrix &mat = *m_pMat;
+            const float scaleSqr = CMaths::Max(CMaths::Max(mat.GetRight().MagnitudeSqr(), mat.GetForward().MagnitudeSqr()),
+                                               mat.GetUp().MagnitudeSqr());
+            return pSphere->radius * CMaths::Sqrt(CMaths::Max(scaleSqr, 1.0f));
+        }
+    }
+    GetBoundCentre(centre);
+    return GetBoundRadius();
+}
+
 bool CEntity::GetIsOnScreen()
 {
     CVector centre;
-    GetBoundCentre(centre);
-    return TheCamera.IsSphereVisible(centre, GetBoundRadius());
+    const float radius = GetDrawnBounds(centre);
+    return TheCamera.IsSphereVisible(centre, radius);
 }
 
 bool CEntity::GetIsBoundingBoxOnScreen()
@@ -1067,7 +1104,6 @@ bool CEntity::GetIsBoundingBoxOnScreen()
 #define NO_COL_MODEL_BOUND_RADIUS 50.0f
 
 // Not PC's, which crashed: a building's or dummy's model with no collision model by now gets one with nothing to hit
-static CColModel *pEmptyColModel;  // real name unknown
 static void GiveEmptyColModel(CEntity *pEntity)
 {
     static int32 numGiven = 0;
@@ -1091,7 +1127,7 @@ void CEntity::Add()
 {
     if (!CModelInfo::GetModelInfo(m_nModelIndex)->HasColModel())
         GiveEmptyColModel(this);
-    if (pEmptyColModel && &CModelInfo::GetModelInfo(m_nModelIndex)->GetColModel() == pEmptyColModel)
+    if (HasMadeUpBounds(CModelInfo::GetModelInfo(m_nModelIndex)))
         SetUsesCollision(false);  // as LoadObjectInstance does with a model that has nothing to hit
 
     CRect rect = GetBoundRect();

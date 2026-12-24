@@ -441,7 +441,8 @@ static bool DrawsAlphaEdgesLast(CEntity *pEntity, RwUInt32 alphaRef, float dist)
     // as PC drew it, and so is the rest of that frame (and the reflection's own)
     if (alphaRef >= ALPHA_EDGES_OPAQUE_REF || !GetFixAlphaEdges() || CMirrors::TypeOfMirror != CMirrors::MIRTYPE_NONE)
         return false;
-    if (CGame::currArea == AREA_MAIN_MAP && dist - pEntity->GetBoundRadius() > ALPHA_EDGES_NEAR_DIST)
+    CVector centre;
+    if (CGame::currArea == AREA_MAIN_MAP && dist - pEntity->GetDrawnBounds(centre) > ALPHA_EDGES_NEAR_DIST)
         return false;
     if (!(pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy() || pEntity->GetIsTypeObject()))
         return false;
@@ -1623,7 +1624,10 @@ void CRenderer::ScanSectorList(Int32 BlockX, Int32 BlockY)
                 switch (visState)
                 {
                 case ENTITY_STREAM_MODEL:
-                    if (!CStreaming::IsStreamingDisabled() && pEntity->GetIsOnScreen() && bRequestOnScreen)
+                    // not PC's: a model the streaming gave up on, with no stand-in, never comes, and waiting for it
+                    // (m_loadingPriority) would keep the ones out of the priority sectors from being asked for
+                    if (!CStreaming::IsStreamingDisabled() && !CStreaming::IsModelGivenUp(pEntity->GetModelIndex()) &&
+                        pEntity->GetIsOnScreen() && bRequestOnScreen)
                     {
                         bool bPriorityEntity = false;
                         if (CStreaming::HasModelLoaded(pEntity->GetModelIndex()))

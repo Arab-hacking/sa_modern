@@ -169,6 +169,7 @@ public:
     int32 GetNumRefs() { return m_numRefs; }
     void SetTexDictionary(const char *pName);
     int32 GetTexDictionary() { return m_txdIndex; }
+    void ShareTexDictionary(CBaseModelInfo *pOther) { m_txdIndex = pOther->m_txdIndex; }  // not PC's
     void ClearTexDictionary();
     void AddTexDictionaryRef();
     void RemoveTexDictionaryRef();

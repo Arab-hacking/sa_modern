@@ -41,7 +41,9 @@ class CVehicle;
 // gpMadeInvisibleEntities' size: the peds (and what they hold) the camera hides
 #define MAX_MADE_INVISIBLE_ENTITIES 10  // real name unknown
 // CCollision::ms_colModelCache's links
-#define COL_MODEL_CACHE_SIZE 50  // real name unknown
+// The models near the camera, peds and cars whose triangles' planes are kept. With more of them than this in use, each
+// line and collision test works them out again
+#define COL_MODEL_CACHE_SIZE 512  // real name unknown; PC 50
 
 // CCollision::ProcessColModels' static lists: model A's lines and spheres, and the volumes of each model that the
 // other's bounding sphere touches (the triangle lists stop one short of their size). Real names unknown: Android has

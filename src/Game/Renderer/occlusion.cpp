@@ -559,23 +559,26 @@ bool CEntity::IsEntityOccluded()
     Int32 ActiveOcc;
 
     CVector Coors;
-    GetBoundCentre(Coors);
+    const float Radius = GetDrawnBounds(Coors);  // PC's GetBoundCentre and GetBoundRadius
+    const bool bMadeUpBox = HasMadeUpBounds(CModelInfo::GetModelInfo(GetModelIndex()));  // not PC's
 
     if (!COcclusion::NumActiveOccluders)
         return false;
 
     if (CalcScreenCoors(Coors, &OnScreenCoors, &ScaleX, &ScaleY))
     {
-        Size = CMaths::Max(ScaleX, ScaleY) * GetBoundRadius() * OCCLUSION_ENTITY_RADIUS_SCALE;
+        Size = CMaths::Max(ScaleX, ScaleY) * Radius * OCCLUSION_ENTITY_RADIUS_SCALE;
 
         for (ActiveOcc = 0; ActiveOcc < COcclusion::NumActiveOccluders; ActiveOcc++)
         {
-            if (OnScreenCoors.z - GetBoundRadius() > COcclusion::aActiveOccluders[ActiveOcc].DistToCam)
+            if (OnScreenCoors.z - Radius > COcclusion::aActiveOccluders[ActiveOcc].DistToCam)
             {
                 if (COcclusion::aActiveOccluders[ActiveOcc].IsPointWithinOcclusionArea(OnScreenCoors.x, OnScreenCoors.y,
                                                                                        Size) &&
-                    COcclusion::aActiveOccluders[ActiveOcc].IsPointBehindOccluder(Coors, GetBoundRadius()))
+                    COcclusion::aActiveOccluders[ActiveOcc].IsPointBehindOccluder(Coors, Radius))
                     return true;
+                if (bMadeUpBox)
+                    continue;
 
                 if (COcclusion::aActiveOccluders[ActiveOcc].IsPointWithinOcclusionArea(OnScreenCoors.x, OnScreenCoors.y,
                                                                                        0.0f))

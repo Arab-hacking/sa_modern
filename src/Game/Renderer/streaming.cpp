@@ -278,7 +278,9 @@ bool CStreaming::HasStandIn(int32 index)
     if (index < RESOURCE_ID_TXD)
     {
         CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(index);
-        return pModelInfo && pModelInfo->GetRwModelType() == rpATOMIC && pModelInfo->AsAtomicModelInfoPtr();
+        // common.bpc's IDE files name models that no archive has, and the game they're from draws nothing for them
+        return pModelInfo && pModelInfo->GetRwModelType() == rpATOMIC && pModelInfo->AsAtomicModelInfoPtr() &&
+               !CModelInfo::IsCommonModel(index);
     }
     return false;
 }
@@ -2855,7 +2857,7 @@ static uint32 ArchiveTexturesInBudget(uint32 budget)
     const uint32 most = budget / 2;
     const uint32 others = budget - most;
     const uint32 used = CStreaming::GetMemoryInUse();
-    CTxdStore::RemoveUnusedArchiveTextures(used < others ? budget - used : most);
+    CTxdStore::RemoveUnusedArchiveTextures(used < others ? budget - used : most);  // at most once a frame
     return MIN(CTxdStore::GetArchiveTextureMemory(), most);
 }
 

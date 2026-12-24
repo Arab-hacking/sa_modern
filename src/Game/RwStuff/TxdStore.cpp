@@ -428,7 +428,7 @@ RwTexture *CTxdStore::FindTextureInTxds(const char *pTexname)
 #define ARCHIVE_TEXTURE_THREADS 2
 // the bytes of pictures UpdateArchiveTextures makes in a frame (at least one picture), and those the threads may have
 // waiting for it
-#define ARCHIVE_TEXTURE_FRAME_BYTES (4 * 1024 * 1024)
+#define ARCHIVE_TEXTURE_FRAME_BYTES (2 * 1024 * 1024)
 #define ARCHIVE_TEXTURE_WAITING_BYTES (48 * 1024 * 1024)
 #define ARCHIVE_TEXTURE_PLAIN_GREY 128
 
@@ -456,6 +456,7 @@ struct ArchivePicture
 std::map<std::string, ArchiveTexture *> &gArchiveTextures = *new std::map<std::string, ArchiveTexture *>;
 uint32 gArchiveTextureMemory;
 uint32 gAskedCount;
+bool gUnusedJustRemoved;  // in this frame: RemoveUnusedArchiveTextures
 
 // the threads' side: the lists are under gPictureLock, and gPicturesToDo counts what gPictureQueue has
 CRITICAL_SECTION gPictureLock;
@@ -627,6 +628,7 @@ RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
 
 void CTxdStore::UpdateArchiveTextures()
 {
+    gUnusedJustRemoved = false;
     if (!gPictureThreadsStarted)
         return;
 
@@ -665,10 +667,14 @@ void CTxdStore::UpdateArchiveTextures()
     }
 }
 
+// It goes through all the textures, and CStreaming::MakeSpaceFor calls it for each file that comes in and each model it
+// lets go. So it's done once a frame, and makes some more room than it's asked for
 void CTxdStore::RemoveUnusedArchiveTextures(uint32 maxBytes)
 {
-    if (gArchiveTextureMemory <= maxBytes)
+    if (gArchiveTextureMemory <= maxBytes || gUnusedJustRemoved)
         return;
+    gUnusedJustRemoved = true;
+    maxBytes -= maxBytes / 16;
 
     // the oldest first
     std::map<uint32, std::map<std::string, ArchiveTexture *>::iterator> unused;

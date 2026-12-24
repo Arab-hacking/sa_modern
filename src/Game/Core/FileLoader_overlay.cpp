@@ -2536,8 +2536,43 @@ void CStreaming::LoadCdDirectory()
         i++;
     }
 
+    GiveCommonModelsGameFiles();
+
     ms_lastImageRead = 0;
     ms_imageSize /= CDSTREAM_SECTOR_SIZE;
+}
+
+// Not PC's. An image gives a file to one model of its name. common.bpc has models of the game's names with other ids,
+// and one that mesh/ has no file for takes the file and TXD of the game's model
+void CStreaming::GiveCommonModelsGameFiles()
+{
+    int32 numModels = 0;
+    int32 numWithout = 0;
+
+    for (int32 i = 0; i < NUM_MODEL_INFOS; i++)
+    {
+        if (!CModelInfo::IsCommonModel(i) || ms_aInfoForModel[i].GetCdSize() != 0)
+            continue;
+        CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(i);
+        int32 gameIndex = -1;
+        CBaseModelInfo *pGameModel = CModelInfo::GetModelInfoFromHashKey(pModelInfo->GetHashKey(), &gameIndex);
+        if (pGameModel && CModelInfo::IsGameModel(gameIndex) &&
+            pGameModel->GetRwModelType() == pModelInfo->GetRwModelType() &&
+            ms_aInfoForModel[gameIndex].GetCdSize() != 0)
+        {
+            ms_aInfoForModel[i].SetCdImage(ms_aInfoForModel[gameIndex].m_image);
+            ms_aInfoForModel[i].SetCdPosnAndSize(ms_aInfoForModel[gameIndex].m_cdPosn,
+                                                 ms_aInfoForModel[gameIndex].GetCdSize());
+            ms_aInfoForModel[i].ClearFlags();
+            pModelInfo->ShareTexDictionary(pGameModel);
+            numModels++;
+        }
+        else
+            numWithout++;
+    }
+    if (numModels || numWithout)
+        printf("bpc: common.bpc's models: %d use the game's file of their name, %d have no file and aren't drawn\n",
+               numModels, numWithout);
 }
 
 // Android's, with PC's reads, and the unused `isValid` Android declares put to use: the unknown extension's arm clears
