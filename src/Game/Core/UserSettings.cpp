@@ -312,7 +312,6 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Display", "Subtitles", "0 or 1"},
     {"Display", "HUD", "0 or 1"},
     {"Display", "RadarMode", "0 the map and blips, 1 the blips only, 2 off"},
-    {"Display", "MapLegend", "0 or 1"},
     {"Display", "Widescreen", "PC's Widescreen row: kept, not used (the game is always widescreen)"},
     {"Display", "HudAspect", "0 the HUD in a 4:3 box in the middle, 1 at the screen's edges (Widescreen, the default)"},
     {"Display", "HudScale", "The HUD's size in percent, 50 to 150 (100 the default); not the menus"},
@@ -600,7 +599,6 @@ void MenuSettingsWrite(const CMenuSettings &settings, CIniDocument &document)
     document.Set("Display", "Subtitles", IntText(settings.subtitles));
     document.Set("Display", "HUD", IntText(settings.hud));
     document.Set("Display", "RadarMode", IntText(settings.radarMode));
-    document.Set("Display", "MapLegend", IntText(settings.legend));
     document.Set("Display", "Widescreen", IntText(settings.wideScreen));
     document.Set("Audio", "SfxVolume", IntText(settings.sfxVolume));
     document.Set("Audio", "RadioVolume", IntText(settings.musicVolume));
@@ -642,7 +640,6 @@ bool MenuSettingsRead(const CIniDocument &document, CMenuSettings *settings)
     ReadBool(document, "Display", "HUD", &settings->hud, &present);
     if (ReadInt(document, "Display", "RadarMode", 0, 2, &number, &present))
         settings->radarMode = number;
-    ReadBool(document, "Display", "MapLegend", &settings->legend, &present);
     ReadBool(document, "Display", "Widescreen", &settings->wideScreen, &present);
     if (ReadInt(document, "Audio", "SfxVolume", 0, USER_SETTINGS_VOLUME_MAX, &number, &present))
         settings->sfxVolume = number;
@@ -1107,7 +1104,7 @@ void ReadSetFile(const unsigned char *data, size_t size, CSetFile *file)
     unsigned check2 = reader.Byte();
     for (int i = 0; i < 6; i++)
         bytes[6 + i] = reader.Byte();  // the joypad's inversions
-    menu.legend = reader.Byte() != 0;
+    reader.Byte();  // the map's legend, which is gone
     menu.lastUserTrack = reader.UInt32();
     file->subSystem = reader.Int32();
     unsigned check3 = reader.Byte();

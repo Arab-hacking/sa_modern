@@ -1178,7 +1178,7 @@ bool CFileLoader::LoadCollisionFileFirstTime(uint8 *pBuffer, uint32 size, uint16
             pModel = CModelInfo::GetModelInfoFromHashKey(CKeyGen::GetUppercaseKey(colModelName), &index);
 
         // not PC's: a model of mesh/'s archives keeps the collision of theirs (LoadMeshCollisionFile)
-        if (pModel && !(pModel->HasColModel() && CColStore::IsFromMesh(pModel->GetColModel().GetLevel())))
+        if (pModel && !HasMeshCollision(index))
         {
             CColStore::IncludeModelIndex(level, index);
 
@@ -1363,6 +1363,35 @@ struct CommonLodPlace
     }
 };
 
+// An instance of a model after the file's others, where another one is. NULL with no room left. Real name unknown
+static CEntity *AddCopyOfInstance(int32 modelIndex, const CEntity *pEntity)
+{
+    if (!CPools::GetBuildingPool().HasRoom() || gNumLoadedBuildings >= MAX_LOADED_BUILDINGS)
+    {
+        static bool bSaid = false;
+        if (!bSaid)
+            fprintf(stderr, "common.bpc: no room for any more LODs\n");
+        bSaid = true;
+        return NULL;
+    }
+    CEntity *pCopy = new CBuilding;
+    pCopy->SetModelIndexNoCreate(modelIndex);
+    if (pEntity->HasFullTransform())
+    {
+        pCopy->AllocateStaticMatrix();
+        pCopy->GetMatrix() = *pEntity->m_pMat;
+    }
+    else
+        pCopy->m_transform = pEntity->m_transform;
+    pCopy->SetAreaCode(pEntity->GetAreaCode());
+    pCopy->m_nFlags.bUnderwater = pEntity->m_nFlags.bUnderwater;
+    pCopy->m_nFlags.bTunnel = pEntity->m_nFlags.bTunnel;
+    pCopy->m_nFlags.bTunnelTransition = pEntity->m_nFlags.bTunnelTransition;
+    pCopy->SetLodIndex(-1);
+    gpLoadedBuildings[gNumLoadedBuildings++] = pCopy;
+    return pCopy;
+}
+
 // Puts the LODs of the file's instances after them, where the instances are. The furthest of an instance first: the
 // world's lists give the last added first, and a LOD has to know that the nearer one is drawn
 void CFileLoader::AddCommonLods()
@@ -1406,32 +1435,21 @@ void CFileLoader::AddCommonLods()
                     pOwn->SetLodIndex(lodIndex);
                 lodIndex = itPlace->second;
                 places.erase(itPlace);
+                // nothing hits a LOD. What this one has to hit and its building doesn't is left to one that isn't seen
+                if (pOwn->GetUsesCollision() && HasOwnColModel(CModelInfo::GetModelInfo(pOwn->GetModelIndex())) &&
+                    !pEntity->GetUsesCollision())
+                {
+                    CEntity *pSolid = AddCopyOfInstance(pOwn->GetModelIndex(), pOwn);
+                    if (pSolid)
+                        pSolid->SetIsVisible(false);
+                }
                 continue;
             }
-            if (!CPools::GetBuildingPool().HasRoom() || gNumLoadedBuildings >= MAX_LOADED_BUILDINGS)
-            {
-                static bool bSaid = false;
-                if (!bSaid)
-                    fprintf(stderr, "common.bpc: no room for any more LODs\n");
-                bSaid = true;
+            CEntity *pLod = AddCopyOfInstance(it->second[n], pEntity);
+            if (pLod == NULL)
                 break;
-            }
-            CEntity *pLod = new CBuilding;
-            pLod->SetModelIndexNoCreate(it->second[n]);
-            if (pEntity->HasFullTransform())
-            {
-                pLod->AllocateStaticMatrix();
-                pLod->GetMatrix() = pEntity->GetMatrix();
-            }
-            else
-                pLod->m_transform = pEntity->m_transform;
-            pLod->SetAreaCode(pEntity->GetAreaCode());
-            pLod->m_nFlags.bUnderwater = pEntity->m_nFlags.bUnderwater;
-            pLod->m_nFlags.bTunnel = pEntity->m_nFlags.bTunnel;
-            pLod->m_nFlags.bTunnelTransition = pEntity->m_nFlags.bTunnelTransition;
             pLod->SetLodIndex(lodIndex);
-            lodIndex = gNumLoadedBuildings;
-            gpLoadedBuildings[gNumLoadedBuildings++] = pLod;
+            lodIndex = gNumLoadedBuildings - 1;
             NumCommonLodsAdded++;
         }
         pEntity->SetLodIndex(lodIndex);

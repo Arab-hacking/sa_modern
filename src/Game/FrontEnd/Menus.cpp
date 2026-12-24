@@ -475,7 +475,7 @@ sMenuScreen aScreensPC[NUM_MENU_SCREENS] = {
 #endif
          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY, 0, 0, MENU_ALIGN_CENTRE},
      }},
-    // 46: Display's Interface page: PC's Display Setup's Brightness (first, by its slider: SLIDER_Y), Legend and
+    // 46: Display's Interface page: PC's Display Setup's Brightness (first, by its slider: SLIDER_Y) and
     // Subtitles, Menu Style (#5680), and PC's Language screen (Options' row before). HUD Mode and Radar Mode are the
     // HUD page's, and Subtitles leads to the Subtitles page (the user's choices, 2026-12-14)
     {"FED_IFC",
@@ -483,7 +483,7 @@ sMenuScreen aScreensPC[NUM_MENU_SCREENS] = {
      2,
      {
          {MENUOPT_SLIDER_BRIGHTNESS, "FED_BRI", TI_OPTION, SCR_DISPLAY_INTERFACE, 57, 127, MENU_ALIGN_LEFT},
-         // HUD Mode, Radar Mode and Legend are the HUD page's, and Subtitles leads to its own page (the user's
+         // HUD Mode and Radar Mode are the HUD page's, and Subtitles leads to its own page (the user's
          // choices, 2026-12-14)
          {MENUOPT_JUMP, "FED_STP", TI_ENTER, SCR_DISPLAY_SUBTITLES, 0, 0, MENU_ALIGN_LEFT},
          {MENUOPT_MENU_STYLE, "FED_MNS", TI_OPTION, SCR_DISPLAY_INTERFACE, 0, 0, MENU_ALIGN_LEFT},
@@ -533,15 +533,15 @@ sMenuScreen aScreensPC[NUM_MENU_SCREENS] = {
      }},
     // 51: Display's HUD page (FED_HPG; the user's request and layout, 2026-12-14): PC's HUD Mode and Radar Mode
     // (Interface's before), and not PC's, HUD Aspect, 4:3 (the HUD in the 4:3 box in the middle, #5554) or Widescreen
-    // (at the screen's edges), and HUD Scale, 50% to 150% (CSprite2d::SetHudAnchor; the menus' text too); and PC's
-    // Legend, with Radar Mode. Its Display row is fourth, so Display's Back is 25 lower than #5683's 290
+    // (at the screen's edges), and HUD Scale, 50% to 150% (CSprite2d::SetHudAnchor; the menus' text too).
+    // PC's Legend is gone, as the map's legend is. Its Display row is fourth, so Display's Back is 25 lower than
+    // #5683's 290
     {"FED_HPG",
      SCR_DISPLAY,
      3,
      {
          {MENUOPT_HUD_MODE, "FED_HUD", TI_OPTION, SCR_DISPLAY_HUD, 57, 127, MENU_ALIGN_LEFT},
          {MENUOPT_RADAR_MODE, "FED_RDR", TI_OPTION, SCR_DISPLAY_HUD, 0, 0, MENU_ALIGN_LEFT},
-         {MENUOPT_ONOFF_LEGEND, "MAP_LEG", TI_OPTION, SCR_DISPLAY_HUD, 0, 0, MENU_ALIGN_LEFT},
          {MENUOPT_HUD_ASPECT, "FED_HAS", TI_OPTION, SCR_DISPLAY_HUD, 0, 0, MENU_ALIGN_LEFT},
          {MENUOPT_HUD_SCALE, "FED_HSC", TI_OPTION, SCR_DISPLAY_HUD, 0, 0, MENU_ALIGN_LEFT},
          {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_HUD, 320, 330, MENU_ALIGN_CENTRE},
@@ -550,7 +550,7 @@ sMenuScreen aScreensPC[NUM_MENU_SCREENS] = {
     // 52: the HUD page's Restore Defaults, as the other pages'
     {"FED_HPG",
      SCR_DISPLAY_HUD,
-     5,
+     4,
      {
          {MENU_SUBTITLE, "FED_RDP", TI_STRING, 0, 0, 0, 0},
          {MENUOPT_JUMP, "FEM_NO", TI_ENTER, SCR_DISPLAY_HUD, 320, 215, MENU_ALIGN_CENTRE},

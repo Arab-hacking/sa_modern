@@ -196,7 +196,6 @@ static CMenuSettings SampleMenu()
     menu.savePhotos = false;
     for (int i = 0; i < 6; i++)
         menu.joyInvert[i] = i % 2 == 0;
-    menu.legend = true;
     menu.lastUserTrack = 1234567;
     return menu;
 }
@@ -256,7 +255,7 @@ static std::vector<unsigned char> SampleSetFile(const CMenuSettings &menu, bool 
     w.Byte(check2);
     for (int i = 0; i < 6; i++)
         w.Byte(menu.joyInvert[i]);
-    w.Byte(menu.legend);
+    w.Byte(1);  // the map's legend, which is gone
     w.Raw(&menu.lastUserTrack, 4);
     w.Int32(0);
     w.Byte(0x5f);
@@ -273,7 +272,7 @@ static bool SameMenu(const CMenuSettings &a, const CMenuSettings &b)
                 a.lod == b.lod && a.subtitles == b.subtitles && a.wideScreen == b.wideScreen &&
                 a.controlMethod == b.controlMethod && a.language == b.language && a.hud == b.hud &&
                 a.radarMode == b.radarMode && a.playMode == b.playMode && a.savePhotos == b.savePhotos &&
-                a.legend == b.legend && a.lastUserTrack == b.lastUserTrack;
+                a.lastUserTrack == b.lastUserTrack;
     for (int i = 0; i < 6; i++)
         same = same && a.joyInvert[i] == b.joyInvert[i];
     return same;

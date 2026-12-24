@@ -60,10 +60,6 @@
 #define LEGEND_ARROW_OTHER (-5)  // real name unknown
 #define NUM_LEGEND_ARROW_COLOURS 6  // real name unknown: ArrowBlipColour's size, indexed 1 to 5
 
-// the share of the map's zones revealed (CTheZones::ZonesRevealed, in percent) from which the frontend map shows every
-// short-range blip. Real name unknown: Android has the literal
-#define MAP_ZONES_REVEALED_FOR_ALL_BLIPS 80  // real name unknown
-
 // the frontend map's timings, in milliseconds: the legend's arrow icon steps through its three shapes, and the player's
 // sprite flashes on and off. Real names unknown: Android has the literals
 #define LEGEND_ARROW_SHAPE_TIME 600  // real name unknown

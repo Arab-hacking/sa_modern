@@ -1117,17 +1117,9 @@ void CRadar::ChangeBlipColour(int32 nIndex, UInt32 nNewColour)
         ms_RadarTrace[ActualIndex].nColour = nNewColour;
 }
 
-bool8 CRadar::HasThisBlipBeenRevealed(int32 nIndex)
-{
-    if (FrontEndMenuManager.DisplayingMap && ms_RadarTrace[nIndex].bShortRange)
-    {
-        if (CTheZones::ZonesRevealed >= MAP_ZONES_REVEALED_FOR_ALL_BLIPS ||
-            CTheZones::GetCurrentZoneLockedOrUnlocked(ms_RadarTrace[nIndex].position.x, ms_RadarTrace[nIndex].position.y))
-            return true;
-        return false;
-    }
-    return true;
-}
+// PC hides the short-range blips in the squares the player hasn't been to (CTheZones::ZonesVisited) on the menu's map;
+// here the whole map is open
+bool8 CRadar::HasThisBlipBeenRevealed(int32 nIndex) { return true; }
 
 // Android's `default: return false;` inside the interior switch (no return after the if/else) keeps the first case's
 // `return true` where the original has it, and each group's tests in one `||` stop cl turning the last into a setcc.

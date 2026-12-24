@@ -4,7 +4,6 @@
 void CColTrianglePlane::Set(const CollisionVector *aVectors, CColTriangle &tri)
 {
     CVector normal;
-    float normalOffset;
 
     CVector vec1, vec2, vec3;
     DecompressTranslationVector(vec1, aVectors[tri.m_nIndex1]);
@@ -14,13 +13,8 @@ void CColTrianglePlane::Set(const CollisionVector *aVectors, CColTriangle &tri)
     normal = CrossProduct(vec3 - vec1, vec2 - vec1);
     normal.Normalise();
 
-    // compressed, and the plane's offset worked out from the compressed normal, not from normal itself
-    m_compressedNormal.x = CompressNormalFloat(normal.x);
-    m_compressedNormal.y = CompressNormalFloat(normal.y);
-    m_compressedNormal.z = CompressNormalFloat(normal.z);
-    GetNormal(normal);
-    normalOffset = DotProduct(vec1, normal);
-    m_compressedNormalOffset = CompressTranslationFloat(normalOffset);
+    m_vecNormal = normal;
+    m_fNormalOffset = DotProduct(vec1, normal);
 
     if (ABS(normal.x) > ABS(normal.y) && ABS(normal.x) > ABS(normal.z))
     {

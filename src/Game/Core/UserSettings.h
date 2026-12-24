@@ -94,7 +94,6 @@ struct CMenuSettings
     int playMode;               // m_PrefsPlayMode
     bool savePhotos;            // m_PrefsSavePhotosToGallery
     bool joyInvert[6];          // m_PrefsJoyLeftXInvert to m_PrefsJoyRightAxisInvert, in that order
-    bool legend;                // m_PrefsShowLegend
     unsigned lastUserTrack;     // m_PrefsLastUserTrackID
 };
 

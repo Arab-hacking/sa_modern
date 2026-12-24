@@ -507,8 +507,20 @@ RwMatrix *CMatrix::CopyToRwMatrix(RwMatrix *pMatrix) const
     return pMatrix;
 }
 
+// Not PC's, whose matrices only turn: one part of the inverse of a matrix with a size of its own, as common.bpc's
+// instances can have, where the transposed one is that size's square out. Real name unknown
+static float GetInverseScale(const CVector &axis)
+{
+    const float sizeSqr = axis.MagnitudeSqr();
+    return fabsf(sizeSqr - 1.0f) > 0.001f && sizeSqr > 1.0e-8f ? 1.0f / sizeSqr : 1.0f;
+}
+
 CMatrix &Invert(const CMatrix &m, CMatrix &output)
 {
+    const float scaleX = GetInverseScale(m.GetRight());
+    const float scaleY = GetInverseScale(m.GetForward());
+    const float scaleZ = GetInverseScale(m.GetUp());
+
     output.tx = 0.0f;
     output.ty = 0.0f;
     output.tz = 0.0f;
@@ -521,6 +533,18 @@ CMatrix &Invert(const CMatrix &m, CMatrix &output)
     output.xz = m.zx;
     output.yz = m.zy;
     output.zz = m.zz;
+    if (scaleX != 1.0f || scaleY != 1.0f || scaleZ != 1.0f)
+    {
+        output.xx *= scaleX;
+        output.xy *= scaleX;
+        output.xz *= scaleX;
+        output.yx *= scaleY;
+        output.yy *= scaleY;
+        output.yz *= scaleY;
+        output.zx *= scaleZ;
+        output.zy *= scaleZ;
+        output.zz *= scaleZ;
+    }
     output.tx += output.xx * m.tx;
     output.ty += output.yx * m.tx;
     output.tz += output.zx * m.tx;

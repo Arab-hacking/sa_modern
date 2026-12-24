@@ -4268,22 +4268,22 @@ void CVehicle::DoSunGlare()
         {
             TriangleIndices[0] = pColData->m_pTriangleArray[TranglesDone].m_nIndex1;
             TriangleCoors[0] =
-                CVector((pColData->m_pTriCompressedVectorArray[TriangleIndices[0]].x / COMPRESSED_TRANSLATION_SCALE),
-                        (pColData->m_pTriCompressedVectorArray[TriangleIndices[0]].y / COMPRESSED_TRANSLATION_SCALE),
-                        (pColData->m_pTriCompressedVectorArray[TriangleIndices[0]].z / COMPRESSED_TRANSLATION_SCALE));
+                CVector(pColData->m_pTriCompressedVectorArray[TriangleIndices[0]].x,
+                        pColData->m_pTriCompressedVectorArray[TriangleIndices[0]].y,
+                        pColData->m_pTriCompressedVectorArray[TriangleIndices[0]].z);
 
             if (TriangleCoors[0].z > 0.0f)
             {
                 TriangleIndices[1] = pColData->m_pTriangleArray[TranglesDone].m_nIndex2;
                 TriangleCoors[1] = CVector(
-                    (pColData->m_pTriCompressedVectorArray[TriangleIndices[1]].x / COMPRESSED_TRANSLATION_SCALE),
-                    (pColData->m_pTriCompressedVectorArray[TriangleIndices[1]].y / COMPRESSED_TRANSLATION_SCALE),
-                    (pColData->m_pTriCompressedVectorArray[TriangleIndices[1]].z / COMPRESSED_TRANSLATION_SCALE));
+                    pColData->m_pTriCompressedVectorArray[TriangleIndices[1]].x,
+                    pColData->m_pTriCompressedVectorArray[TriangleIndices[1]].y,
+                    pColData->m_pTriCompressedVectorArray[TriangleIndices[1]].z);
                 TriangleIndices[2] = pColData->m_pTriangleArray[TranglesDone].m_nIndex3;
                 TriangleCoors[2] = CVector(
-                    (pColData->m_pTriCompressedVectorArray[TriangleIndices[2]].x / COMPRESSED_TRANSLATION_SCALE),
-                    (pColData->m_pTriCompressedVectorArray[TriangleIndices[2]].y / COMPRESSED_TRANSLATION_SCALE),
-                    (pColData->m_pTriCompressedVectorArray[TriangleIndices[2]].z / COMPRESSED_TRANSLATION_SCALE));
+                    pColData->m_pTriCompressedVectorArray[TriangleIndices[2]].x,
+                    pColData->m_pTriCompressedVectorArray[TriangleIndices[2]].y,
+                    pColData->m_pTriCompressedVectorArray[TriangleIndices[2]].z);
 
                 PointsNotShared = 0;
                 TestIndex = pColData->m_pTriangleArray[TranglesDone + 1].m_nIndex1;
@@ -4291,9 +4291,9 @@ void CVehicle::DoSunGlare()
                     TestIndex != TriangleIndices[2])
                 {
                     TriangleCoors[3] =
-                        CVector((pColData->m_pTriCompressedVectorArray[TestIndex].x / COMPRESSED_TRANSLATION_SCALE),
-                                (pColData->m_pTriCompressedVectorArray[TestIndex].y / COMPRESSED_TRANSLATION_SCALE),
-                                (pColData->m_pTriCompressedVectorArray[TestIndex].z / COMPRESSED_TRANSLATION_SCALE));
+                        CVector(pColData->m_pTriCompressedVectorArray[TestIndex].x,
+                                pColData->m_pTriCompressedVectorArray[TestIndex].y,
+                                pColData->m_pTriCompressedVectorArray[TestIndex].z);
                     PointsNotShared++;
                 }
                 TestIndex = pColData->m_pTriangleArray[TranglesDone + 1].m_nIndex2;
@@ -4301,9 +4301,9 @@ void CVehicle::DoSunGlare()
                     TestIndex != TriangleIndices[2])
                 {
                     TriangleCoors[3] =
-                        CVector((pColData->m_pTriCompressedVectorArray[TestIndex].x / COMPRESSED_TRANSLATION_SCALE),
-                                (pColData->m_pTriCompressedVectorArray[TestIndex].y / COMPRESSED_TRANSLATION_SCALE),
-                                (pColData->m_pTriCompressedVectorArray[TestIndex].z / COMPRESSED_TRANSLATION_SCALE));
+                        CVector(pColData->m_pTriCompressedVectorArray[TestIndex].x,
+                                pColData->m_pTriCompressedVectorArray[TestIndex].y,
+                                pColData->m_pTriCompressedVectorArray[TestIndex].z);
                     PointsNotShared++;
                 }
                 TestIndex = pColData->m_pTriangleArray[TranglesDone + 1].m_nIndex3;
@@ -4311,9 +4311,9 @@ void CVehicle::DoSunGlare()
                     TestIndex != TriangleIndices[2])
                 {
                     TriangleCoors[3] =
-                        CVector((pColData->m_pTriCompressedVectorArray[TestIndex].x / COMPRESSED_TRANSLATION_SCALE),
-                                (pColData->m_pTriCompressedVectorArray[TestIndex].y / COMPRESSED_TRANSLATION_SCALE),
-                                (pColData->m_pTriCompressedVectorArray[TestIndex].z / COMPRESSED_TRANSLATION_SCALE));
+                        CVector(pColData->m_pTriCompressedVectorArray[TestIndex].x,
+                                pColData->m_pTriCompressedVectorArray[TestIndex].y,
+                                pColData->m_pTriCompressedVectorArray[TestIndex].z);
                     PointsNotShared++;
                 }
 

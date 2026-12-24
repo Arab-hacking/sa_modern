@@ -25,6 +25,10 @@
 #include "../ModelInfo/PedModelInfo.h"
 #include "../ModelInfo/VehicleModelInfo.h"
 #include "../Peds/population.h"
+#include "../FrontEnd/Frontend.h"
+#include "../Core/TimeCycle.h"
+#include "../Vehicles/WaterLevel.h"
+#include "../Core/Game.h"
 #include "../Renderer/HierarchyIds.h"
 #include "../Renderer/PostEffects.h"
 #include "../Renderer/Streaming.h"
@@ -47,6 +51,7 @@
 #include "../Task/TaskJumpFall.h"
 #include "../Task/TaskTypes.h"
 #include "entryexits.h"
+#include "shopping.h"
 #include "gamelogic.h"
 #include "pickups.h"
 #include "replay.h"
@@ -641,6 +646,7 @@ void CCheat::ResetCheats()
     m_bHasPlayerCheated = false;
     m_bFlying = false;
     m_fFlightLandingTime = 0.0f;
+    m_bMapTeleport = false;
     gSpawnedVehicle = -1;
 }
 
@@ -731,6 +737,102 @@ void CCheat::EndFlight(CPlayerPed *pPlayerPed)
     }
 }
 
+bool CCheat::m_bMapTeleport = false;
+CVector2D CCheat::m_MapTeleportCoors(0.0f, 0.0f);
+
+// As the flight, and not in a train, which can't leave its rails
+bool CCheat::CanPlayerTeleport(CPlayerPed *pPlayerPed)
+{
+    if (!CanPlayerFly(pPlayerPed) || CEntryExitManager::GetEnterState() != EE_DOING_NOTHING)
+        return false;
+    CVehicle *pVehicle = pPlayerPed->m_nPedFlags.bInVehicle ? pPlayerPed->m_pMyVehicle : NULL;
+    return !pVehicle || pVehicle->GetBaseVehicleType() != VEHICLE_TYPE_TRAIN;
+}
+
+bool CCheat::RequestMapTeleport(float x, float y)
+{
+    CPlayerPed *pPlayerPed = FindPlayerPed();
+    if (!pPlayerPed || CReplay::Mode == REPLAY_MODE_PLAYBACK || !CanPlayerTeleport(pPlayerPed))
+        return false;
+    m_MapTeleportCoors = CVector2D(x, y);
+    m_bMapTeleport = true;
+    return true;
+}
+
+// The highest ground there or the water above it, with the player's vehicle if he's in one. False, and he stays where
+// he is, when there's nothing to stand on
+bool CCheat::TeleportToMap(CPlayerPed *pPlayerPed, float x, float y)
+{
+    if (CMaths::Abs(x) > FLIGHT_MAX_XY || CMaths::Abs(y) > FLIGHT_MAX_XY)
+        return false;
+
+    CVehicle *pVehicle = pPlayerPed->m_nPedFlags.bInVehicle ? pPlayerPed->m_pMyVehicle : NULL;
+    CEntity *pEntity = pVehicle ? (CEntity *)pVehicle : (CEntity *)pPlayerPed;
+    const int32 oldArea = CGame::currArea;
+    const float fHeading = pEntity->GetHeading();
+
+    // the place's IPLs and collisions come first, as nothing can be stood on without them
+    CTimer::Suspend();
+    CGame::currArea = AREA_MAIN_MAP;
+    CVector Position(x, y, 0.0f);
+    CStreaming::LoadSceneCollision(Position);
+
+    bool bGround = false;
+    float fWater = 0.0f;
+    Position.z = CWorld::FindGroundZFor3DCoord(x, y, FLIGHT_MAX_Z, &bGround, NULL);
+    if (CWaterLevel::GetWaterLevelNoWaves(x, y, Position.z, &fWater, NULL, NULL) && (!bGround || fWater > Position.z))
+    {
+        Position.z = fWater;
+        bGround = false;
+    }
+    else if (!bGround)
+    {
+        CGame::currArea = oldArea;
+        CTimer::Resume();
+        return false;
+    }
+
+    // out of an interior, as CGameLogic::RestorePlayerStuffDuringResurrection takes him
+    if (oldArea != AREA_MAIN_MAP)
+    {
+        pPlayerPed->SetAreaCode(AREA_MAIN_MAP);
+        if (pVehicle)
+            pVehicle->SetAreaCode(AREA_MAIN_MAP);
+        pPlayerPed->m_pLastEntryExit = NULL;
+        CEntryExitManager::ClearEntryExitStack();
+        CPopulation::bInPoliceStation = false;
+        CStreaming::RemoveBuildingsNotInArea(AREA_MAIN_MAP);
+        CShopping::RemoveLoadedShop();
+        CTimeCycle::StopExtraColour(false);
+    }
+    CStreaming::LoadScene(Position);
+
+    Position.z += pEntity->GetDistanceFromCentreOfMassToBaseOfModel();
+    if (pVehicle)
+    {
+        pVehicle->Teleport(Position, true);
+        pVehicle->SetHeading(fHeading);
+        if (bGround && pVehicle->GetBaseVehicleType() == VEHICLE_TYPE_BIKE)
+            ((CBike *)pVehicle)->PlaceOnRoadProperly();
+        else if (bGround && pVehicle->GetBaseVehicleType() == VEHICLE_TYPE_CAR)
+            ((CAutomobile *)pVehicle)->PlaceOnRoadProperly();
+    }
+    else
+    {
+        pPlayerPed->ClearWeaponTarget();
+        pPlayerPed->Teleport(Position, false);
+        // he may have been falling
+        m_bFlightLanded = false;
+        m_fFlightLandingTime = m_bFlying ? 0.0f : FLIGHT_SAFE_LANDING_TIME;
+    }
+    CTheScripts::ClearSpaceForMissionEntity(pEntity->GetPosition(), pEntity);
+
+    TheCamera.SetCameraDirectlyBehindForFollowPed_CamOnAString();
+    TheCamera.RestoreWithJumpCut();
+    CTimer::Resume();
+    return true;
+}
+
 // Once a frame, before the scripts and the world: the key, and what ends the flight
 void CCheat::UpdateFlight()
 {
@@ -742,7 +844,17 @@ void CCheat::UpdateFlight()
     {
         m_bFlying = false;
         m_fFlightLandingTime = 0.0f;
+        m_bMapTeleport = false;
         return;
+    }
+
+    if (m_bMapTeleport)
+    {
+        m_bMapTeleport = false;
+        if (CanPlayerTeleport(pPlayerPed) && TeleportToMap(pPlayerPed, m_MapTeleportCoors.x, m_MapTeleportCoors.y))
+            FrontEndMenuManager.ClearWaypoint();  // he's there
+        else
+            CHud::SetHelpMessage("There's no ground at the marker.", true, false, false);
     }
 
     bool bKey = ControlsManager.GetIsKeyboardKeyJustDown(rsF10);

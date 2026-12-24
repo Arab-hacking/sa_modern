@@ -356,7 +356,6 @@ void CMenuManager::SaveSettings()
     Settings.joyInvert[3] = m_PrefsJoyRightYInvert;
     Settings.joyInvert[4] = m_PrefsJoyLeftAxisInvert;
     Settings.joyInvert[5] = m_PrefsJoyRightAxisInvert;
-    Settings.legend = m_PrefsShowLegend != 0;
     Settings.lastUserTrack = m_PrefsLastUserTrackID;
     MenuSettingsWrite(Settings, UserSettings());
     UserSettingsMarkChanged();
@@ -469,7 +468,6 @@ void CMenuManager::LoadSettings()
     Settings.joyInvert[3] = m_PrefsJoyRightYInvert;
     Settings.joyInvert[4] = m_PrefsJoyLeftAxisInvert;
     Settings.joyInvert[5] = m_PrefsJoyRightAxisInvert;
-    Settings.legend = m_PrefsShowLegend != 0;
     Settings.lastUserTrack = m_PrefsLastUserTrackID;
     bool bSaved = MenuSettingsRead(UserSettings(), &Settings);
 
@@ -501,7 +499,6 @@ void CMenuManager::LoadSettings()
     m_PrefsJoyRightYInvert = Settings.joyInvert[3];
     m_PrefsJoyLeftAxisInvert = Settings.joyInvert[4];
     m_PrefsJoyRightAxisInvert = Settings.joyInvert[5];
-    m_PrefsShowLegend = Settings.legend;
     m_PrefsLastUserTrackID = Settings.lastUserTrack;
 
     // the Frame Limiter: PC's on/off is the limit 30 (GetFrameLimit)
@@ -1108,9 +1105,8 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen)
             SetSubtitleSetting(i, SubtitleSettings[i].Default);
         break;
     case SCR_DISPLAY_HUD:
-        m_PrefsDisplayHud = true;  // HUD Mode, Radar Mode and Legend (Interface's before the HUD page): PC's defaults
+        m_PrefsDisplayHud = true;  // HUD Mode and Radar Mode (Interface's before the HUD page): PC's defaults
         m_PrefsRadarMode = 0;
-        m_PrefsShowLegend = false;
         for (int32 i = 0; i < NUM_MAP_LEGEND_GROUPS; i++)
             m_bShowLegendGroup[i] = true;
         SetHudWidescreen(true);

@@ -133,7 +133,7 @@ The release notes list each fix. `data/script/README.txt` and `data/README-data-
 ### Your own font in the menus
 
 Make a folder `fonts/` in the game's folder and put a TrueType or OpenType font in it (`.ttf` or `.otf`). The main and
-pause menus, their settings, statistics, briefs, map and legend, and the save and load screens are drawn with it from
+pause menus, their settings, statistics, briefs and map, and the save and load screens are drawn with it from
 the next start. The HUD, subtitles, area and vehicle names, help boxes and the scripts' shop menus keep the game's
 fonts. Without a font, or with a file that can't be read, the menus keep theirs too (the start's output says why).
 
@@ -152,7 +152,8 @@ The game reads `.bpc` archives (ZIP files) from two folders in its own folder. B
   `gta3.img`. A model no `.ide` file names isn't used, unless a script asks for it as a special character. The archives'
   animations (`.ani`) aren't read yet.
 - `mesh/*.bpc`: collisions, `.cls`, many models' in one file, by the models' names. They're used for the models that
-  come from `mesh/` or `common.bpc`, in place of the game's own; the first one of a name counts. `procobj.cls` and
+  come from `mesh/` or `common.bpc`, in place of the game's own; the first one of a name that has something in it counts. All are read at the start and
+  stay in memory. `procobj.cls` and
   `levelxre*.cls` are left out. A vehicle with none, there or in its own file, gets a simple one: a box with spheres of
   its size.
 - `textures/*.bpc` and `*.astc.bpc`: textures, `.btx` (ASTC, or plain pixels). A model from `mesh/` looks for its
@@ -186,6 +187,17 @@ camera. Bullets and cars pass through him.
   flying off and walk.
 - Turned off in the air, he falls, and that fall doesn't hurt him. Turned off under the map, he's put on the ground
   above.
+
+### The map's marker teleports
+
+On the pause menu's map, placing the marker (the right mouse button or T, at the crosshair) closes the menu and takes the
+player there, with the vehicle he's in, on the highest ground at that place or on the water. The marker goes when he
+arrives.
+
+- Where there's nothing to stand on he stays where he was, and the marker stays on the map.
+- In a cutscene, a train or an entrance, or when he's dead or arrested, it's the game's own marker only: the key puts it
+  on the map and takes it off.
+- The whole map is shown from the start, with no squares over the places he hasn't been to, and there's no legend.
 
 ### Changing the skin, spawning cars
 

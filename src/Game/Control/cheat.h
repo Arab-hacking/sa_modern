@@ -144,6 +144,8 @@ public:
     static void ProcessFlight(CPlayerPed *pPlayerPed);
     static bool IsPlayerFlying() { return m_bFlying; }
     static bool IsLandingFromFlight(const CPed *pPed);
+    // The menu's map: its marker takes the player there. False when something holds him, and it's a mark only
+    static bool RequestMapTeleport(float x, float y);
     static void UpdateModelKeys();
     // the PlayStation 2's button-sequence cheats on the pads (#5701), beside PC's typed ones: cheat.cpp's DoCheats
     static void DoPadCheats();
@@ -230,6 +232,8 @@ protected:
     static bool CanPlayerFly(CPlayerPed *pPlayerPed);
     static void StartFlight(CPlayerPed *pPlayerPed);
     static void EndFlight(CPlayerPed *pPlayerPed);
+    static bool CanPlayerTeleport(CPlayerPed *pPlayerPed);
+    static bool TeleportToMap(CPlayerPed *pPlayerPed, float x, float y);
 
     static bool SetPlayerSkin(CPlayerPed *pPlayerPed, int32 model);
     static void ChangePlayerSkin(CPlayerPed *pPlayerPed, int32 step);
@@ -238,6 +242,8 @@ protected:
     static bool m_bFlying;
     static bool m_bFlightLanded;
     static float m_fFlightLandingTime;
+    static bool m_bMapTeleport;  // the marker's, for when the menu has closed
+    static CVector2D m_MapTeleportCoors;
 
     // libGTASA's DWARF declares this (cheat.h:324, protected), as Android's header does (its cheat.h:129-130); no
     // libGTASA unit defines it, nor does PC: a payment (#3499) for Stats.cpp's count window (55a780), after the members

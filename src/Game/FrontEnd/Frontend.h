@@ -443,10 +443,7 @@ public:
     // CRadar::DisplayThisBlip reads 0, 1 and 3, CRadar::DrawCoordBlip 2 (normal blips on the frontend map) and
     // CRadar::DrawRadarGangOverlay 4
     bool8 m_bShowLegendGroup[NUM_MAP_LEGEND_GROUPS];
-    // libGTASA's DWARF name (0x2d there, between m_PrefsShowSubtitles and m_PrefsUseWideScreen as here, after PC's
-    // legend groups): MENUOPT_ONOFF_LEGEND toggles it, SetDefaultPreferences clears it after m_PrefsUseWideScreen, as
-    // Android's do (was m_field4a)
-    bool8 m_PrefsShowLegend;  // 0x4a: saved with the settings
+    // PC's m_PrefsShowLegend was here (0x4a): the map has no legend now
     bool8 m_PrefsUseWideScreen;  // 0x4b; PC's Widescreen row, kept in sa.ini and ignored (#5554: always on)
     bool8 m_PrefsFrameLimiter;  // 0x4c
     bool8 m_PrefsAutoRetune;  // 0x4d
@@ -634,6 +631,7 @@ public:
     void UserInput();
     void DoSettingsBeforeStartingAGame();
     void AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu);
+    void ClearWaypoint();  // the map's marker
     void ProcessUserInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8 EnterMenuOption, bool8 GoBackOneMenu, Int8 LeftRight);
     float StretchX(float x);
     float StretchY(float y);

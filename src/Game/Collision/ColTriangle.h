@@ -59,25 +59,19 @@ enum ePrincipalAxis
     COLTRIANGLE_AXIS_NEGZ,
 };
 
-// 10 bytes here (CCollisionData::CalculateTrianglePlanes's stride)
+// PC's was 10 bytes: the normal's floats 1/4096 to a unit, and the offset compressed as the vertices were
+// (CompressedFloat.h). A triangle hundreds of metres long was centimetres off its plane at its far end
 class CColTrianglePlane
 {
 public:
-    CollisionVector m_compressedNormal;
-    CompressedFloat m_compressedNormalOffset;
+    CVector m_vecNormal;
+    CollisionFloat m_fNormalOffset;
     uint8 m_nPrincipalAxis;  // ePrincipalAxis
     void Set(const CollisionVector *aVectors, CColTriangle &tri);
-    void GetNormal(CVector &normal) const
-    {
-        normal.x = DecompressNormalFloat(m_compressedNormal.x);
-        normal.y = DecompressNormalFloat(m_compressedNormal.y);
-        normal.z = DecompressNormalFloat(m_compressedNormal.z);
-    }
+    void GetNormal(CVector &normal) const { normal = m_vecNormal; }
     // out of line at 706c30 and 706c50, Shadows.cpp's (CastShadowEntityXYZ's, Android's calls)
-    float GetNormalX() const { return DecompressNormalFloat(m_compressedNormal.x); }
-    float GetNormalY() const { return DecompressNormalFloat(m_compressedNormal.y); }
-    float GetNormalZ() const { return DecompressNormalFloat(m_compressedNormal.z); }
-    // compressed like the vertices, 1/128 to a unit; the parentheses are SphereCastVersusVsPoly's (#2213). After
-    // GetNormalZ, as in libGTASA's DWARF (ColTriangle.h:97, :98) and the original's copies (Collision.obj 411d60, 411d80)
-    float GetNormalOffset() const { return (m_compressedNormalOffset / COMPRESSED_TRANSLATION_SCALE); }
+    float GetNormalX() const { return m_vecNormal.x; }
+    float GetNormalY() const { return m_vecNormal.y; }
+    float GetNormalZ() const { return m_vecNormal.z; }
+    float GetNormalOffset() const { return m_fNormalOffset; }
 };

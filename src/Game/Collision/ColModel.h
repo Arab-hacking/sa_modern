@@ -129,6 +129,7 @@ public:
     // Android's third bit, by its place. Here the constructor sets it and the destructor frees the data only when
     // it's set, and nothing frees uncompressed data, so what it means here is unconfirmed
     uint8 m_deleteUncompressed : 1;
+    uint8 m_isInMemoryForGood : 1;  // not PC's: a .cls file's (CFileLoader's AddMeshCollision)
     CCollisionData *m_pColData;  // 0x2c
     void SetLevel(uint16 level) { m_level = level; }
     uint16 GetLevel() { return m_level; }

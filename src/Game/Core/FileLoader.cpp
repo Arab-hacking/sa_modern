@@ -12,6 +12,7 @@
 #include "../ModelInfo/AtomicModelInfo.h"
 #include "../ModelInfo/ClumpModelInfo.h"
 #include "../ModelInfo/ModelInfo.h"
+#include "../ModelInfo/TimeModelInfo.h"
 #include "../ModelInfo/VehicleModelInfo.h"
 #include "../Collision/ColTriangle.h"
 #include "../Maths/Quaternion.h"
@@ -28,8 +29,10 @@
 #include "../Vehicles/cargen.h"
 #include "Pools.h"
 #include <math.h>
+#include <algorithm>
 #include <new>
 #include <map>
+#include <set>
 #include <vector>
 #include <stdio.h>
 #include <string.h>
@@ -510,10 +513,10 @@ bool CFileLoader::LoadCollisionFile(uint8 *pBuffer, uint32 size, uint16 level)
 
         if (pModel == NULL || pModel->GetHashKey() != CKeyGen::GetUppercaseKey(colModelName))
             // PC looked from the slot's first model to its last, which is where LoadCollisionFileFirstTime's one is
-            pModel = CModelInfo::GetModelInfoFromHashKey(CKeyGen::GetUppercaseKey(colModelName), NULL);
+            pModel = CModelInfo::GetModelInfoFromHashKey(CKeyGen::GetUppercaseKey(colModelName), &index);
 
         // not PC's: a model of mesh/'s archives keeps the collision of theirs (LoadMeshCollisionFile)
-        if (pModel && !(pModel->HasColModel() && CColStore::IsFromMesh(pModel->GetColModel().GetLevel())))
+        if (pModel && !HasMeshCollision(index))
         {
             if (pModel->DoesItOwnTheColModel())
             {
@@ -583,7 +586,7 @@ bool CFileLoader::LoadCollisionFile(uint8 *pBuffer, uint32 size, uint16 level)
 #define COLL_TRIANGLE_SIZE 16
 #define NUM_OLD_ARRAYS 5  // COLL's spheres, lines, boxes, vertices and triangles
 #define CLS_MAX_COORD 100000.0f  // no map is this big
-#define CLS_MAX_LOCAL_COORD 255.9f  // the furthest a CollisionVector goes
+#define CLS_BOUNDS_MARGIN 0.05f  // so that a flat model's box isn't
 // CCollision::ProcessColModels has room for a model's spheres and its wheels' disks
 #define CLS_MAX_SPHERES (MAX_COLMODEL_TEST_SPHERES - 16)
 
@@ -625,10 +628,31 @@ static uint8 GetKnownSurface(uint8 surface)
     return surface < NUM_SURFACE_TYPES ? surface : SURFACE_TYPE_DEFAULT;
 }
 
+// Real names unknown, both
+static void AddToBox(CBox &box, const CVector &min, const CVector &max)
+{
+    box.m_vecMin = CVector(MIN(box.m_vecMin.x, min.x), MIN(box.m_vecMin.y, min.y), MIN(box.m_vecMin.z, min.z));
+    box.m_vecMax = CVector(MAX(box.m_vecMax.x, max.x), MAX(box.m_vecMax.y, max.y), MAX(box.m_vecMax.z, max.z));
+}
+
+static void AddToBox(CBox &box, const CVector &point)
+{
+    AddToBox(box, point, point);
+}
+
+// from the point to the box's furthest corner. Real name unknown
+static float GetRadiusOfBox(const CBox &box, const CVector &centre)
+{
+    return CVector(MAX(box.m_vecMax.x - centre.x, centre.x - box.m_vecMin.x),
+                   MAX(box.m_vecMax.y - centre.y, centre.y - box.m_vecMin.y),
+                   MAX(box.m_vecMax.z - centre.z, centre.z - box.m_vecMin.z))
+        .Magnitude();
+}
+
 static bool ReadColSphere(const uint8 *p, bool bRadiusFirst, std::vector<CColSphere> &spheres)
 {
     float f[4];
-    if (!ReadFloats(p, 4, f))
+    if (!ReadFloats(p, 4, f) || f[bRadiusFirst ? 0 : 3] < 0.0f)
         return false;
     CColSphere sphere;
     if (bRadiusFirst)
@@ -637,7 +661,7 @@ static bool ReadColSphere(const uint8 *p, bool bRadiusFirst, std::vector<CColSph
         sphere.Set(f[3], CVector(f[0], f[1], f[2]), GetKnownSurface(p[16]), p[17], p[18]);
     if (spheres.size() < CLS_MAX_SPHERES)
         spheres.push_back(sphere);
-    return sphere.m_fRadius >= 0.0f;
+    return true;
 }
 
 static bool ReadColBox(const uint8 *p, bool bOldLighting, std::vector<CColBox> &boxes)
@@ -653,7 +677,8 @@ static bool ReadColBox(const uint8 *p, bool bOldLighting, std::vector<CColBox> &
     return true;
 }
 
-// CLST and COL3: the arrays are where their offsets say
+// CLST and COL3: the arrays are where their offsets say, so a wrong sphere, box or triangle is left out alone: without
+// the rest of its model there'd be nothing to stand on
 static bool ReadMeshShape(const uint8 *pRecord, uint32 size, uint32 modelSize, MeshCollisionShape &shape)
 {
     const uint8 *pModel = pRecord + CLS_HEADER_SIZE;
@@ -675,15 +700,13 @@ static bool ReadMeshShape(const uint8 *pRecord, uint32 size, uint32 modelSize, M
     if (numSpheres && (spheres < first || !ArrayFits(size, spheres, numSpheres, CLS_SPHERE_SIZE)))
         return false;
     for (i = 0; i < numSpheres; i++)
-        if (!ReadColSphere(pRecord + spheres + i * CLS_SPHERE_SIZE, false, shape.spheres))
-            return false;
+        ReadColSphere(pRecord + spheres + i * CLS_SPHERE_SIZE, false, shape.spheres);
 
     const uint32 boxes = boxOffset + CLS_ARRAY_BASE;
     if (numBoxes && (boxes < first || !ArrayFits(size, boxes, numBoxes, CLS_BOX_SIZE)))
         return false;
     for (i = 0; i < numBoxes; i++)
-        if (!ReadColBox(pRecord + boxes + i * CLS_BOX_SIZE, false, shape.boxes))
-            return false;
+        ReadColBox(pRecord + boxes + i * CLS_BOX_SIZE, false, shape.boxes);
 
     if (numTriangles == 0)
         return true;
@@ -691,22 +714,30 @@ static bool ReadMeshShape(const uint8 *pRecord, uint32 size, uint32 modelSize, M
     const uint32 triangles = triangleOffset + CLS_ARRAY_BASE;
     if (vertices < first || triangles < first || !ArrayFits(size, triangles, numTriangles, CLS_TRIANGLE_SIZE))
         return false;
-    uint32 numVertices = 0;  // which the file doesn't say
+    if (vertices > size)
+        return false;
+    // how many vertices there are the file doesn't say
+    const uint32 maxVertices = ((vertices < triangles ? triangles : size) - vertices) / CLS_VERTEX_SIZE;
+    uint32 numVertices = 0;
     for (i = 0; i < numTriangles; i++)
     {
         const uint8 *p = pRecord + triangles + i * CLS_TRIANGLE_SIZE;
         CColTriangle triangle;
         triangle.Set(ReadAs<uint16>(p), ReadAs<uint16>(p + 2), ReadAs<uint16>(p + 4), GetKnownSurface(p[6]), p[7]);
         const uint32 last = MAX(MAX(triangle.m_nIndex1, triangle.m_nIndex2), triangle.m_nIndex3);
+        if (last >= maxVertices || last >= 0xffff)  // CCollisionData::Copy counts them in 16 bits
+            continue;
         numVertices = MAX(numVertices, last + 1);
         shape.triangles.push_back(triangle);
     }
-    // CCollisionData::Copy counts them in 16 bits
-    if (numVertices > 0xffff ||
-        !ArrayFits(vertices < triangles ? triangles : size, vertices, numVertices, CLS_VERTEX_SIZE))
-        return false;
     for (i = 0; i < (int32)numVertices; i++)
-        shape.vertices.push_back(ReadAs<CollisionVector>(pRecord + vertices + i * CLS_VERTEX_SIZE));
+    {
+        CollisionVector vertex;
+        DecompressFileCollisionVector(vertex, ReadAs<FileCollisionVector>(pRecord + vertices + i * CLS_VERTEX_SIZE));
+        shape.vertices.push_back(vertex);
+    }
+    if ((int32)shape.triangles.size() != numTriangles)
+        return true;  // the groups count those left out
 
     // the groups of triangles go backwards from their number, which is just before the triangles. The game does without
     // them if they aren't right, only slower
@@ -716,29 +747,35 @@ static bool ReadMeshShape(const uint8 *pRecord, uint32 size, uint32 modelSize, M
     const uint32 numSections = ReadAs<uint32>(pRecord + countPosn);
     if (numSections == 0 || numSections > (countPosn - first) / CLS_SECTION_SIZE)
         return true;
-    int32 numInSections = 0;
+    std::vector<bool> isInSection(numTriangles, false);
     for (i = 0; i < (int32)numSections; i++)
     {
-        const CColModelSection section =
-            ReadAs<CColModelSection>(pRecord + countPosn - (i + 1) * CLS_SECTION_SIZE);
+        CColModelSection section = ReadAs<CColModelSection>(pRecord + countPosn - (i + 1) * CLS_SECTION_SIZE);
         if (section.startIndex < 0 || section.endIndex >= numTriangles)
         {
             shape.sections.clear();
             return true;
         }
-        numInSections += MAX(section.endIndex - section.startIndex + 1, 0);
+        // a triangle outside of its group's box would never be hit
+        for (int32 j = section.startIndex; j <= section.endIndex; j++)
+        {
+            const CColTriangle &triangle = shape.triangles[j];
+            AddToBox(section.bb, shape.vertices[triangle.m_nIndex1]);
+            AddToBox(section.bb, shape.vertices[triangle.m_nIndex2]);
+            AddToBox(section.bb, shape.vertices[triangle.m_nIndex3]);
+            isInSection[j] = true;
+        }
         shape.sections.push_back(section);
     }
-    if (numInSections < numTriangles)
+    if (std::find(isInSection.begin(), isInSection.end(), false) != isInSection.end())
         shape.sections.clear();
     return true;
 }
 
-// COLL's vertices and triangles. One with a vertex further than a CollisionVector goes is left out
+// COLL's vertices and triangles
 static bool ReadOldMesh(const uint8 *pVertices, uint32 numVertices, const uint8 *pTriangles, uint32 numTriangles,
                         MeshCollisionShape &shape)
 {
-    std::vector<bool> isTooFar(numVertices, false);
     uint32 i;
 
     if (numVertices > 0xffff || numTriangles > 0x7fff)
@@ -748,11 +785,7 @@ static bool ReadOldMesh(const uint8 *pVertices, uint32 numVertices, const uint8 
         float f[3];
         if (!ReadFloats(pVertices + i * COLL_VERTEX_SIZE, 3, f))
             return false;
-        CollisionVector vertex = {0, 0, 0};
-        isTooFar[i] = MAX(MAX(fabsf(f[0]), fabsf(f[1])), fabsf(f[2])) > CLS_MAX_LOCAL_COORD;
-        if (!isTooFar[i])
-            CompressTranslationVector(vertex, CVector(f[0], f[1], f[2]));
-        shape.vertices.push_back(vertex);
+        shape.vertices.push_back(CVector(f[0], f[1], f[2]));
     }
     for (i = 0; i < numTriangles; i++)
     {
@@ -760,8 +793,6 @@ static bool ReadOldMesh(const uint8 *pVertices, uint32 numVertices, const uint8 
         const uint32 a = ReadAs<uint32>(p), b = ReadAs<uint32>(p + 4), c = ReadAs<uint32>(p + 8);
         if (a >= numVertices || b >= numVertices || c >= numVertices)
             return false;
-        if (isTooFar[a] || isTooFar[b] || isTooFar[c])
-            continue;
         CColTriangle triangle;
         triangle.Set(a, b, c, GetKnownSurface(p[12]), p[15]);
         shape.triangles.push_back(triangle);
@@ -854,16 +885,16 @@ static bool ReadMeshCollision(const uint8 *pRecord, uint32 size, CColModel &colM
     const uint32 modelSize = tag == CLS_FILE_TAG_CLST ? CLST_MODEL_SIZE
                              : tag == COL_FILE_TAG_COL3 ? COL3_MODEL_SIZE
                                                         : COL_BOUNDS_SIZE;
-    if (size < CLS_HEADER_SIZE + modelSize ||
-        !ReadFloats(pRecord + CLS_HEADER_SIZE, COL_BOUNDS_SIZE / sizeof(float), f))
+    if (size < CLS_HEADER_SIZE + modelSize)
         return false;
+    const bool bNumbers = ReadFloats(pRecord + CLS_HEADER_SIZE, COL_BOUNDS_SIZE / sizeof(float), f);
     // the sphere is the centre and the radius, but COLL's the radius and the centre
     const float *pSphere = bSphereFirst ? f : f + 6;
     const float *pBox = bSphereFirst ? f + 4 : f;
     const float radius = tag == COL_FILE_TAG_COLL ? pSphere[0] : pSphere[3];
     const float *pCentre = tag == COL_FILE_TAG_COLL ? pSphere + 1 : pSphere;
-    if (radius <= 0.0f || pBox[0] > pBox[3] || pBox[1] > pBox[4] || pBox[2] > pBox[5])
-        return false;
+    const bool bBounds =
+        bNumbers && radius > 0.0f && pBox[0] <= pBox[3] && pBox[1] <= pBox[4] && pBox[2] <= pBox[5];
 
     if (tag == CLS_FILE_TAG_CLST || tag == COL_FILE_TAG_COL3)
     {
@@ -881,11 +912,57 @@ static bool ReadMeshCollision(const uint8 *pRecord, uint32 size, CColModel &colM
     if (!rt)
         return false;
 
-    colModel.SetBoundRadius(radius);
-    colModel.SetBoundOffset(CVector(pCentre[0], pCentre[1], pCentre[2]));
-    colModel.SetBoundBoxMin(CVector(pBox[0], pBox[1], pBox[2]));
-    colModel.SetBoundBoxMax(CVector(pBox[3], pBox[4], pBox[5]));
-    colModel.m_hasCollisionVolumes = !shape.spheres.empty() || !shape.boxes.empty() || !shape.triangles.empty();
+    const bool bVolumes = !shape.spheres.empty() || !shape.boxes.empty() || !shape.triangles.empty();
+    if (!bBounds && !bVolumes)
+        return false;
+
+    // The record's bounds, with all that's in it: what's outside of them would never be hit
+    CBox box;
+    CVector centre;
+    float boundRadius = 0.0f;
+    if (bBounds)
+    {
+        box.Set(CVector(pBox[0], pBox[1], pBox[2]), CVector(pBox[3], pBox[4], pBox[5]));
+        centre = CVector(pCentre[0], pCentre[1], pCentre[2]);
+        boundRadius = radius;
+    }
+    else
+    {
+        const CVector first = !shape.spheres.empty() ? shape.spheres[0].m_vecCentre
+                              : !shape.boxes.empty() ? shape.boxes[0].m_vecMin
+                                                     : shape.vertices[shape.triangles[0].m_nIndex1];
+        box.Set(first, first);
+    }
+    if (bVolumes)
+    {
+        const CVector margin(CLS_BOUNDS_MARGIN, CLS_BOUNDS_MARGIN, CLS_BOUNDS_MARGIN);
+        const CBox fileBox = box;
+        uint32 i;
+        for (i = 0; i < shape.spheres.size(); i++)
+        {
+            const float r = shape.spheres[i].m_fRadius;
+            AddToBox(box, shape.spheres[i].m_vecCentre - CVector(r, r, r) - margin,
+                     shape.spheres[i].m_vecCentre + CVector(r, r, r) + margin);
+        }
+        for (i = 0; i < shape.boxes.size(); i++)
+            AddToBox(box, shape.boxes[i].m_vecMin - margin, shape.boxes[i].m_vecMax + margin);
+        for (i = 0; i < shape.triangles.size(); i++)
+        {
+            const uint16 indices[3] = {shape.triangles[i].m_nIndex1, shape.triangles[i].m_nIndex2,
+                                       shape.triangles[i].m_nIndex3};
+            for (int32 j = 0; j < 3; j++)
+                AddToBox(box, shape.vertices[indices[j]] - margin, shape.vertices[indices[j]] + margin);
+        }
+        if (!bBounds)
+            centre = (box.m_vecMin + box.m_vecMax) * 0.5f;
+        if (!bBounds || (box.m_vecMin - fileBox.m_vecMin).MagnitudeSqr() > 0.0f ||
+            (box.m_vecMax - fileBox.m_vecMax).MagnitudeSqr() > 0.0f)
+            boundRadius = MAX(boundRadius, GetRadiusOfBox(box, centre));
+    }
+    colModel.SetBoundRadius(boundRadius);
+    colModel.SetBoundOffset(centre);
+    colModel.GetBoundBox() = box;
+    colModel.m_hasCollisionVolumes = bVolumes;
     if (!colModel.m_hasCollisionVolumes)
         return true;
 
@@ -914,7 +991,7 @@ static bool ReadMeshCollision(const uint8 *pRecord, uint32 size, CColModel &colM
     {
         pColData->m_nNoOfTriangles = shape.triangles.size();
         pColData->m_pTriCompressedVectorArray = (CollisionVector *)(pData + vertices);
-        memcpy(pColData->m_pTriCompressedVectorArray, &shape.vertices[0],
+        memcpy((void *)pColData->m_pTriCompressedVectorArray, &shape.vertices[0],
                shape.vertices.size() * sizeof(CollisionVector));
         pColData->m_pTriangleArray = (CColTriangle *)(pData + triangles);
         memcpy(pColData->m_pTriangleArray, &shape.triangles[0], shape.triangles.size() * sizeof(CColTriangle));
@@ -926,22 +1003,18 @@ static bool ReadMeshCollision(const uint8 *pRecord, uint32 size, CColModel &colM
     return true;
 }
 
-// a record of a file whose collision a model has
-struct MeshCollision
-{
-    uint32 posn;
-    uint32 size;
-    int32 model;
-};
-static std::map<int32, std::vector<MeshCollision> > MeshCollisions;  // by the files' slots
-// the models a .cls can have the collision of, the first time only
+// the models with a collision of a .cls file
+static std::vector<bool> IsMeshCollision;
+// the models a .cls can have the collision of, while the files are read
 static std::multimap<uint32, int32> MeshModelsByKey;
 static int32 NumMeshRecords, NumMeshModels, NumMeshVehicles, NumEmptyMeshRecords, NumBadMeshRecords, NumMeshNoModel;
+static int32 MeshCollisionBytes;
 
 // A name both games have is the archives' model's, so only a model with a file of mesh/ or one of common.bpc's gets a
 // collision here
 static void FindMeshModels()
 {
+    IsMeshCollision.resize(NUM_MODEL_INFOS, false);
     for (int32 i = 0; i < NUM_MODEL_INFOS; i++)
     {
         CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(i);
@@ -951,19 +1024,28 @@ static void FindMeshModels()
     }
 }
 
-// The model's collision from its record, the first time. A vehicle's stays in memory, as no place on the map asks for
-// it
-static void AddMeshCollision(const uint8 *pRecord, uint32 size, uint16 level, uint32 posn, int32 index)
+bool CFileLoader::HasMeshCollision(int32 index)
+{
+    return index >= 0 && index < (int32)IsMeshCollision.size() && IsMeshCollision[index];
+}
+
+// The model's collision from its record. It stays in memory for good, as in the game the files come from: a file is one
+// for a whole archive, whose models stand all over the map, and one that wasn't loaded in time was a hole in the ground
+static void AddMeshCollision(const uint8 *pRecord, uint32 size, int32 index)
 {
     CBaseModelInfo *pModel = CModelInfo::GetModelInfo(index);
     const bool bVehicle = pModel->GetModelType() == MI_TYPE_VEHICLE;
+    const bool bFromMesh = IsMeshCollision[index];
 
-    // the first of a name is the one used. One that has a time model's collision doesn't own it
-    if (pModel->HasColModel() || !pModel->DoesItOwnTheColModel() || (bVehicle && !CStreaming::IsFileFromMesh(index)))
+    if (bVehicle && (pModel->HasColModel() || !CStreaming::IsFileFromMesh(index)))
+        return;
+    // The first of a name that has something to hit is the one used: a file can have an empty one of a model whose own
+    // is in another file. A col file of the game's own can have one of the name too, which doesn't count
+    if (bFromMesh && pModel->GetColModel().m_hasCollisionVolumes)
         return;
 
     CColModel *pColModel = new CColModel;
-    if (!ReadMeshCollision(pRecord, size, *pColModel))
+    if (!ReadMeshCollision(pRecord, size, *pColModel) || (bFromMesh && !pColModel->m_hasCollisionVolumes))
     {
         delete pColModel;
         return;
@@ -982,24 +1064,29 @@ static void AddMeshCollision(const uint8 *pRecord, uint32 size, uint16 level, ui
         NumMeshVehicles++;
         return;
     }
-    pColModel->SetLevel(level);
-    pModel->SetColModel(pColModel, true);
-    CColStore::IncludeModelIndex(level, index);
-    if (pColModel->m_hasCollisionVolumes)
+
+    // a time model has its collision with another, which one of them owns: they both get this one
+    CTimeInfo *pTimeInfo = pModel->GetTimeInfo();
+    const int32 otherModel = pTimeInfo ? pTimeInfo->GetOtherTimeModel() : -1;
+    pModel->DeleteCollisionModel();
+    if (otherModel != -1)
     {
-        const MeshCollision collision = {posn, size, index};
-        MeshCollisions[level].push_back(collision);
+        CModelInfo::GetModelInfo(otherModel)->DeleteCollisionModel();
+        IsMeshCollision[otherModel] = true;
     }
-    NumMeshModels++;
+    pModel->SetColModel(pColModel, true);
+    pColModel->m_isInMemoryForGood = true;
+    IsMeshCollision[index] = true;
+    NumMeshModels += !bFromMesh;
+    MeshCollisionBytes += size;
 }
 
-static void LoadMeshCollisionsFirstTime(const uint8 *pBuffer, uint32 size, uint16 level)
+static void LoadMeshCollisions(const uint8 *pBuffer, uint32 size)
 {
     uint32 posn = 0;
 
     if (MeshModelsByKey.empty())
         FindMeshModels();
-    MeshCollisions[level];
     while (size - posn > sizeof(ColTag))
     {
         if (pBuffer[posn] == 0)  // between the records, or after them
@@ -1040,7 +1127,7 @@ static void LoadMeshCollisionsFirstTime(const uint8 *pBuffer, uint32 size, uint1
             NumEmptyMeshRecords += !test.m_hasCollisionVolumes;
             NumMeshNoModel += it == end;
             for (; it != end; ++it)
-                AddMeshCollision(pRecord, recordSize, level, posn, it->second);
+                AddMeshCollision(pRecord, recordSize, it->second);
         }
         posn += recordSize;
     }
@@ -1048,35 +1135,25 @@ static void LoadMeshCollisionsFirstTime(const uint8 *pBuffer, uint32 size, uint1
 
 bool CFileLoader::LoadMeshCollisionFile(uint8 *pBuffer, uint32 size, uint16 level)
 {
-    if (MeshCollisions.find(level) == MeshCollisions.end())
-    {
-        LoadMeshCollisionsFirstTime(pBuffer, size, level);
-        return true;
-    }
+    static std::set<uint16> levelsRead;  // once each: what they have stays
 
-    const std::vector<MeshCollision> &collisions = MeshCollisions[level];
-    for (uint32 i = 0; i < collisions.size(); i++)
-    {
-        const MeshCollision &collision = collisions[i];
-        CBaseModelInfo *pModel = CModelInfo::GetModelInfo(collision.model);
-        // a LOD's collision can have become its child's since
-        if (pModel == NULL || !pModel->HasColModel() || !pModel->DoesItOwnTheColModel() ||
-            pModel->GetColModel().GetLevel() != level || !ArrayFits(size, collision.posn, 1, collision.size))
-            continue;
-        CColModel &colModel = pModel->GetColModel();
-        colModel.RemoveCollisionVolumes();
-        ReadMeshCollision(pBuffer + collision.posn, collision.size, colModel);
-        if (pModel->GetModelType() == MI_TYPE_ATOMIC && colModel.GetCollisionData())
-            CPlantMgr::SetPlantFriendlyFlagInAtomicMI((CAtomicModelInfo *)pModel);
-    }
+    if (levelsRead.insert(level).second)
+        LoadMeshCollisions(pBuffer, size);
     return true;
 }
 
 void CFileLoader::EndMeshCollisionsFirstTime()
 {
     if (NumMeshRecords || NumBadMeshRecords)
-        printf("bpc: %d collisions (%d empty, %d damaged, %d of no model here) for %d models and %d vehicles\n",
-               NumMeshRecords, NumEmptyMeshRecords, NumBadMeshRecords, NumMeshNoModel, NumMeshModels, NumMeshVehicles);
+        printf("bpc: %d collisions (%d empty, %d damaged, %d of no model here) for %d models and %d vehicles, %d KB\n",
+               NumMeshRecords, NumEmptyMeshRecords, NumBadMeshRecords, NumMeshNoModel, NumMeshModels, NumMeshVehicles,
+               MeshCollisionBytes / 1024);
+    for (uint32 i = 0; i < IsMeshCollision.size(); i++)
+    {
+        CBaseModelInfo *pModel = IsMeshCollision[i] ? CModelInfo::GetModelInfo(i) : NULL;
+        if (pModel && pModel->GetModelType() == MI_TYPE_ATOMIC && pModel->GetColModel().GetCollisionData())
+            CPlantMgr::SetPlantFriendlyFlagInAtomicMI((CAtomicModelInfo *)pModel);
+    }
     MeshModelsByKey.clear();
 }
 
@@ -1118,6 +1195,51 @@ static uint32 GetNumOfShadTriangleVerts(const CCollisionData &cCol)
 // (#4421) read it as the 32-bit value it is, as Android's arm64 build does
 #define COLFILE_PTR(T) UInt32
 
+// The vertices of a col file's model, 16 bits a coordinate, as the game's floats. pData is what's after the model's
+// structure, where the file's offset base is. PC used the file's own. Real names unknown
+class CColFileVertices
+{
+    const uint8 *m_pData;
+    uint32 m_size;
+    uint32 m_base;
+
+public:
+    CColFileVertices(const uint8 *pData, uint32 size, uint32 modelSize)
+        : m_pData(pData),
+          m_size(size),
+          m_base(modelSize + 28)
+    {
+    }
+
+    // the most that an array of triangles needs, as the file doesn't say
+    uint32 Count(uint32 trianglePtr, int32 numTriangles) const
+    {
+        uint32 num = 0;
+        if (trianglePtr < m_base || trianglePtr - m_base > m_size)
+            return 0;
+        const uint32 posn = trianglePtr - m_base;
+        for (int32 i = 0; i < numTriangles && (i + 1) * sizeof(CColTriangle) <= m_size - posn; i++)
+        {
+            CColTriangle triangle;
+            memcpy(&triangle, m_pData + posn + i * sizeof(CColTriangle), sizeof(CColTriangle));
+            num = MAX(num, MAX(MAX(triangle.m_nIndex1, triangle.m_nIndex2), triangle.m_nIndex3) + 1u);
+        }
+        return num;
+    }
+
+    void Read(uint32 vertexPtr, uint32 num, CollisionVector *pVertices) const
+    {
+        for (uint32 i = 0; i < num; i++)
+        {
+            FileCollisionVector vertex = {0, 0, 0};
+            const uint32 posn = vertexPtr - m_base + i * sizeof(FileCollisionVector);
+            if (posn < m_size && m_size - posn >= sizeof(FileCollisionVector))
+                memcpy(&vertex, m_pData + posn, sizeof(FileCollisionVector));
+            DecompressFileCollisionVector(pVertices[i], vertex);
+        }
+    }
+};
+
 void CFileLoader::LoadCollisionModelVer4(uint8 *pData, uint32 size, CColModel &colModel, const char *pColModelName)
 {
     struct CColModelFile
@@ -1136,11 +1258,11 @@ void CFileLoader::LoadCollisionModelVer4(uint8 *pData, uint32 size, CColModel &c
         COLFILE_PTR(CColSphere) m_pSphereArray;
         COLFILE_PTR(CColBox) m_pBoxArray;
         COLFILE_PTR(CColLine) m_pLineArray;
-        COLFILE_PTR(CollisionVector) m_pTriCompressedVectorArray;
+        COLFILE_PTR(FileCollisionVector) m_pTriCompressedVectorArray;
         COLFILE_PTR(CColTriangle) m_pTriangleArray;
         COLFILE_PTR(CColTrianglePlane) m_pTrianglePlaneArray;
         int32 m_nNoOfShadTriangles;
-        COLFILE_PTR(CollisionVector) m_pTriCompressedShadVectorArray;
+        COLFILE_PTR(FileCollisionVector) m_pTriCompressedShadVectorArray;
         COLFILE_PTR(CColTriangle) m_pShadTriangleArray;
         COLFILE_PTR(uint16) m_pShadEdges;
         CColModelFile() {}
@@ -1162,7 +1284,16 @@ void CFileLoader::LoadCollisionModelVer4(uint8 *pData, uint32 size, CColModel &c
     if (size == 0)
         return;
 
-    uint8 *pAllocedData = (uint8 *)CMemoryMgr::Malloc(size + sizeof(CCollisionData), 0);
+    // the vertices are put after what the file has
+    const CColFileVertices file(pData, size, sizeof(CColModelFile));
+    const uint32 numVertices = file.Count(colModelFile.m_pTriangleArray, colModelFile.m_nNoOfTriangles);
+    const uint32 numShadVertices = colModelFile.m_pShadTriangleArray && colModelFile.m_pTriCompressedShadVectorArray
+                                       ? file.Count(colModelFile.m_pShadTriangleArray,
+                                                  colModelFile.m_nNoOfShadTriangles)
+                                       : 0;
+    const uint32 vertices = align4bytes(sizeof(CCollisionData) + size);
+    uint8 *pAllocedData = (uint8 *)CMemoryMgr::Malloc(
+        vertices + (numVertices + numShadVertices) * sizeof(CollisionVector), 0);
     colModel.m_pColData = (CCollisionData *)pAllocedData;
     // the file's pointers are offsets from the record's size field, 28 bytes before CColModelFile: the size, the
     // model's name and its index
@@ -1194,8 +1325,11 @@ void CFileLoader::LoadCollisionModelVer4(uint8 *pData, uint32 size, CColModel &c
         colModel.m_pColData->m_pLineArray = NULL;
 
     if (colModelFile.m_pTriCompressedVectorArray)
-        colModel.m_pColData->m_pTriCompressedVectorArray =
-            (CollisionVector *)((u_native)colModelFile.m_pTriCompressedVectorArray + ptrOffset);
+    {
+        colModel.m_pColData->m_pTriCompressedVectorArray = (CollisionVector *)(pAllocedData + vertices);
+        file.Read(colModelFile.m_pTriCompressedVectorArray, numVertices,
+                  colModel.m_pColData->m_pTriCompressedVectorArray);
+    }
     else
         colModel.m_pColData->m_pTriCompressedVectorArray = NULL;
 
@@ -1205,8 +1339,12 @@ void CFileLoader::LoadCollisionModelVer4(uint8 *pData, uint32 size, CColModel &c
         colModel.m_pColData->m_pTriangleArray = NULL;
 
     if (colModelFile.m_pTriCompressedShadVectorArray)
+    {
         colModel.m_pColData->m_pTriCompressedShadVectorArray =
-            (CollisionVector *)((u_native)colModelFile.m_pTriCompressedShadVectorArray + ptrOffset);
+            (CollisionVector *)(pAllocedData + vertices) + numVertices;
+        file.Read(colModelFile.m_pTriCompressedShadVectorArray, numShadVertices,
+                  colModel.m_pColData->m_pTriCompressedShadVectorArray);
+    }
     else
         colModel.m_pColData->m_pTriCompressedShadVectorArray = NULL;
 
@@ -1250,11 +1388,11 @@ void CFileLoader::LoadCollisionModelVer3(uint8 *pData, uint32 size, CColModel &c
         COLFILE_PTR(CColSphere) m_pSphereArray;
         COLFILE_PTR(CColBox) m_pBoxArray;
         COLFILE_PTR(CColLine) m_pLineArray;
-        COLFILE_PTR(CollisionVector) m_pTriCompressedVectorArray;
+        COLFILE_PTR(FileCollisionVector) m_pTriCompressedVectorArray;
         COLFILE_PTR(CColTriangle) m_pTriangleArray;
         COLFILE_PTR(CColTrianglePlane) m_pTrianglePlaneArray;
         int32 m_nNoOfShadTriangles;
-        COLFILE_PTR(CollisionVector) m_pTriCompressedShadVectorArray;
+        COLFILE_PTR(FileCollisionVector) m_pTriCompressedShadVectorArray;
         COLFILE_PTR(CColTriangle) m_pShadTriangleArray;
         CColModelFile() {}
     };
@@ -1275,7 +1413,16 @@ void CFileLoader::LoadCollisionModelVer3(uint8 *pData, uint32 size, CColModel &c
     if (size == 0)
         return;
 
-    uint8 *pAllocedData = (uint8 *)CMemoryMgr::Malloc(size + sizeof(CCollisionData), 0);
+    // the vertices are put after what the file has
+    const CColFileVertices file(pData, size, sizeof(CColModelFile));
+    const uint32 numVertices = file.Count(colModelFile.m_pTriangleArray, colModelFile.m_nNoOfTriangles);
+    const uint32 numShadVertices = colModelFile.m_pShadTriangleArray && colModelFile.m_pTriCompressedShadVectorArray
+                                       ? file.Count(colModelFile.m_pShadTriangleArray,
+                                                  colModelFile.m_nNoOfShadTriangles)
+                                       : 0;
+    const uint32 vertices = align4bytes(sizeof(CCollisionData) + size);
+    uint8 *pAllocedData = (uint8 *)CMemoryMgr::Malloc(
+        vertices + (numVertices + numShadVertices) * sizeof(CollisionVector), 0);
     colModel.m_pColData = (CCollisionData *)pAllocedData;
     ptrOffset = (u_native)pAllocedData + sizeof(CCollisionData) - sizeof(CColModelFile) - 28;
 
@@ -1305,8 +1452,11 @@ void CFileLoader::LoadCollisionModelVer3(uint8 *pData, uint32 size, CColModel &c
         colModel.m_pColData->m_pLineArray = NULL;
 
     if (colModelFile.m_pTriCompressedVectorArray)
-        colModel.m_pColData->m_pTriCompressedVectorArray =
-            (CollisionVector *)((u_native)colModelFile.m_pTriCompressedVectorArray + ptrOffset);
+    {
+        colModel.m_pColData->m_pTriCompressedVectorArray = (CollisionVector *)(pAllocedData + vertices);
+        file.Read(colModelFile.m_pTriCompressedVectorArray, numVertices,
+                  colModel.m_pColData->m_pTriCompressedVectorArray);
+    }
     else
         colModel.m_pColData->m_pTriCompressedVectorArray = NULL;
 
@@ -1316,8 +1466,12 @@ void CFileLoader::LoadCollisionModelVer3(uint8 *pData, uint32 size, CColModel &c
         colModel.m_pColData->m_pTriangleArray = NULL;
 
     if (colModelFile.m_pTriCompressedShadVectorArray)
+    {
         colModel.m_pColData->m_pTriCompressedShadVectorArray =
-            (CollisionVector *)((u_native)colModelFile.m_pTriCompressedShadVectorArray + ptrOffset);
+            (CollisionVector *)(pAllocedData + vertices) + numVertices;
+        file.Read(colModelFile.m_pTriCompressedShadVectorArray, numShadVertices,
+                  colModel.m_pColData->m_pTriCompressedShadVectorArray);
+    }
     else
         colModel.m_pColData->m_pTriCompressedShadVectorArray = NULL;
 
@@ -1360,7 +1514,7 @@ void CFileLoader::LoadCollisionModelVer2(uint8 *pData, uint32 size, CColModel &c
         COLFILE_PTR(CColSphere) m_pSphereArray;
         COLFILE_PTR(CColBox) m_pBoxArray;
         COLFILE_PTR(CColLine) m_pLineArray;
-        COLFILE_PTR(CollisionVector) m_pTriCompressedVectorArray;
+        COLFILE_PTR(FileCollisionVector) m_pTriCompressedVectorArray;
         COLFILE_PTR(CColTriangle) m_pTriangleArray;
         COLFILE_PTR(CColTrianglePlane) m_pTrianglePlaneArray;
         CColModelFile() {}
@@ -1382,7 +1536,12 @@ void CFileLoader::LoadCollisionModelVer2(uint8 *pData, uint32 size, CColModel &c
     if (size == 0)
         return;
 
-    uint8 *pAllocedData = (uint8 *)CMemoryMgr::Malloc(size + sizeof(CCollisionData), 0);
+    // the vertices are put after what the file has
+    const CColFileVertices file(pData, size, sizeof(CColModelFile));
+    const uint32 numVertices = file.Count(colModelFile.m_pTriangleArray, colModelFile.m_nNoOfTriangles);
+    const uint32 vertices = align4bytes(sizeof(CCollisionData) + size);
+    uint8 *pAllocedData = (uint8 *)CMemoryMgr::Malloc(
+        vertices + numVertices * sizeof(CollisionVector), 0);
     colModel.m_pColData = (CCollisionData *)pAllocedData;
     ptrOffset = (u_native)pAllocedData + sizeof(CCollisionData) - sizeof(CColModelFile) - 28;
 
@@ -1412,8 +1571,11 @@ void CFileLoader::LoadCollisionModelVer2(uint8 *pData, uint32 size, CColModel &c
         colModel.m_pColData->m_pLineArray = NULL;
 
     if (colModelFile.m_pTriCompressedVectorArray)
-        colModel.m_pColData->m_pTriCompressedVectorArray =
-            (CollisionVector *)((u_native)colModelFile.m_pTriCompressedVectorArray + ptrOffset);
+    {
+        colModel.m_pColData->m_pTriCompressedVectorArray = (CollisionVector *)(pAllocedData + vertices);
+        file.Read(colModelFile.m_pTriCompressedVectorArray, numVertices,
+                  colModel.m_pColData->m_pTriCompressedVectorArray);
+    }
     else
         colModel.m_pColData->m_pTriCompressedVectorArray = NULL;
 
@@ -1540,7 +1702,7 @@ void CFileLoader::LoadCollisionModel(uint8 *p, CColModel &colModel, const char *
     if (nNoOfTriangleVectors > 0)
     {
         pColData->m_pTriCompressedVectorArray =
-            (CollisionVector *)CMemoryMgr::Malloc(nNoOfTriangleVectors * sizeof(CompressedVector), 0);
+            (CollisionVector *)CMemoryMgr::Malloc(nNoOfTriangleVectors * sizeof(CollisionVector), 0);
 
         for (i = 0; i < nNoOfTriangleVectors; i++)
         {
@@ -1752,6 +1914,14 @@ CEntity *CFileLoader::LoadObjectInstance(CFileObjectInstance *pObject, const cha
     if (CModelInfo::GetModelInfo(pEntity->GetModelIndex())->HasColModel())
     {
         CColModel &colModel = CModelInfo::GetModelInfo(pEntity->GetModelIndex())->GetColModel();
+        if (pScale)
+        {
+            // the bounding box turns into the entity's place with its size, but the sphere's radius is the model's
+            const float maxScale = MAX(MAX(fabsf(pScale->x), fabsf(pScale->y)), fabsf(pScale->z));
+            const float radius = maxScale * GetRadiusOfBox(colModel.GetBoundBox(), colModel.GetBoundOffset());
+            if (maxScale > 1.0f)
+                colModel.SetBoundRadius(MAX(colModel.GetBoundRadius(), radius));
+        }
         if (!colModel.m_hasCollisionVolumes)
             pEntity->SetUsesCollision(false);
         else if (colModel.GetLevel() != 0)

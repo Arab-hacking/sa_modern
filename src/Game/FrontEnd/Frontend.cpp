@@ -1000,12 +1000,6 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
             case MENUOPT_CHANNEL:
                 pExtraString = (char *)AudioEngine.GetRadioStationName(m_PrefsRadioStation);
                 break;
-            case MENUOPT_ONOFF_LEGEND:
-                if (m_PrefsShowLegend)
-                    pExtraString = TheText.Get("FEM_ON");
-                else
-                    pExtraString = TheText.Get("FEM_OFF");
-                break;
             case MENUOPT_ONOFF_SUBTITLES:
                 if (m_PrefsShowSubtitles)
                     pExtraString = TheText.Get("FEM_ON");
@@ -1876,8 +1870,8 @@ void CMenuManager::PrintStats()
 // multiplies from memory (fxch; fmul [mem]). Operand order, casts, nested ifs and the loop variables' scope made no
 // difference
 // PC only: Android's is empty (its map is MobileMenuMap.cpp's Menu_MapRender, whose names these are). Until the menu
-// is open (InOptionsMenu) the map is a small frame round the player; then the whole map, with the zones not yet visited
-// shaded, the blips, the place under the cursor and the legend. Z hides the menu
+// is open (InOptionsMenu) the map is a small frame round the player; then the whole map, all of it
+// open, the blips and the place under the cursor. PC's legend (L) isn't here (the user's request). Z hides the menu
 // Also tried (p2c, 2026-11-12): the section loop's products, sums, right-hand sides and CRect arguments bracketed at
 // all sites at once (alone and in pairs): 658 bytes at best, the same 115-odd instructions off.
 // (asm2, 2026-11-15) 1 to 24 identity inline probes (KeepIt(InOptionsMenu) or KeepIt(true)) at the end of the section test
@@ -1959,7 +1953,6 @@ void CMenuManager::PrintMap()
     // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2970).
     // the brackets round the two scales and xxx's argument are 3 more of the section test's late temps
     float SECTION_SCALE = (NEW_MAP_SCALE / (CRadar::ms_nNumTiles / 2.0f));
-    float SECTION_BLANK_SCALE = (NEW_MAP_SCALE / 5.0f);
 
     const CRect MapWindow = GetMapWindow();
     const bool8 bFullscreen = IsMapFullscreen();
@@ -2059,30 +2052,7 @@ void CMenuManager::PrintMap()
     if (status || !InOptionsMenu)
     {
         CRadar::DrawRadarGangOverlay(true);
-        if (CTheZones::ZonesRevealed < MAP_ZONES_REVEALED_FOR_ALL_BLIPS)
-        {
-            // the zones are the game's own map's, in the middle of an archive's larger one (nothing changes on PC's)
-            const float blankScale = SECTION_BLANK_SCALE * (RADAR_MAP_HALF_WIDTH / CRadar::ms_fMapHalfWidth);
-            const float blankX = StretchX(MAP_OFFSET_X - blankScale * 5.0f);
-            const float blankY = StretchY(MAP_OFFSET_Y - blankScale * 5.0f);
-            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2970).
-            // do-whiles for for loops (same bytes, 4 early temporaries fewer)
-            i = 0;
-            do
-            {
-                j = 0;
-                do
-                {
-                    if (!CTheZones::ZonesVisited[i][j])
-                        CSprite2d::DrawRect(CRect(blankX + StretchX(blankScale) * i, blankY + StretchY(blankScale) * j,
-                                                  blankX + StretchX(blankScale) * (i + 1),
-                                                  blankY + StretchY(blankScale) * (j + 1)),
-                                            CRGBA(111, 137, 170, 200));
-                    j++;
-                } while (j < 10);
-                i++;
-            } while (i < 10);
-        }
+        // PC covers the squares the player hasn't been to (CTheZones::ZonesVisited); here the whole map is open
         if (!CTheScripts::HideAllFrontEndMapBlips && !CTheScripts::bPlayerIsOffTheMap)
             CRadar::DrawBlips();
     }
@@ -2118,9 +2088,7 @@ void CMenuManager::PrintMap()
 
         if (status)
         {
-            if (CTheZones::ZonesRevealed >= MAP_ZONES_REVEALED_FOR_ALL_BLIPS ||
-                (CTheZones::GetCurrentZoneLockedOrUnlocked(MAP_AREA_X, MAP_AREA_Y) &&
-                 !CPad::GetPad(CurrentPadInUse)->GetLeftMouseButtonOn()))
+            if (!CPad::GetPad(CurrentPadInUse)->GetLeftMouseButtonOn())
             {
                 CFont::SetFontStyle(FO_FONT_STYLE_HEADING);
                 // Fix from SilentPatch (MIT, by Silent): the area name may run to the screen's right edge.
@@ -2132,49 +2100,6 @@ void CMenuManager::PrintMap()
                 CFont::SetEdge(2);
                 CFont::SetOrientation(FO_RIGHT);
                 CFont::PrintString(max_e - StretchX(30.0f), max_s - StretchY(30.0f), AreaName);
-            }
-
-            if (m_PrefsShowLegend)
-            {
-                Int32 halfy = (CRadar::MapLegendCounter - 1) / 2;
-                Int32 y_bottom = StretchY(100.0f);
-                for (i = 0; i < halfy + 3; i++)
-                    y_bottom += StretchY(19.0f);
-                DrawWindow(CRect(StretchX(95.0f), StretchY(100.0f), StretchX(555.0f), y_bottom), "FE_MLG", 0,
-                           CRGBA(0, 0, 0, 190), SWIRLS_BOTH, true);
-
-                // Fix from SilentPatch (MIT, by Silent): the legend's wraps scale to the resolution, as the
-                // legend's window (StretchX) does; PC's were pixels
-                CFont::SetWrapx(RsGlobal.screenWidth - StretchX(40.0f));
-                CFont::SetRightJustifyWrap(StretchX(84.0f));
-                CFont::SetDropShadowPosition(1);
-                CFont::SetDropColor(CRGBA(0, 0, 0, 255));
-                CFont::SetOrientation(FO_LEFT);
-                CFont::SetFontStyle(FO_FONT_STYLE_SPACEAGE);
-                CFont::SetScale(StretchX(0.3f), StretchY(0.55f));
-                CFont::SetColor(CRGBA(172, 203, 241, 255));
-
-                Int32 y_position = StretchY(127.0f);
-                Int32 x_position = StretchX(160.0f);
-                // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2970).
-                // a guarded do-while for the for loop (same bytes, early temporaries fewer)
-                i = 0;
-                if (CRadar::MapLegendCounter > 0)
-                {
-                    do
-                    {
-                        CRadar::DrawLegend(x_position, y_position, CRadar::MapLegendList[i]);
-                        // two columns
-                        if (i == halfy)
-                        {
-                            x_position = StretchX(350.0f);
-                            y_position = StretchY(127.0f);
-                        }
-                        else
-                            y_position += StretchY(19.0f);
-                        i++;
-                    } while (i < CRadar::MapLegendCounter);
-                }
             }
         }
     }
@@ -2651,9 +2576,6 @@ void CMenuManager::ProcessMenuOptions(int8 LeftRight, bool8 *GoBackOneMenu, bool
         m_PrefsShowSubtitles = !m_PrefsShowSubtitles;
         SaveSettings();
         break;
-    case MENUOPT_ONOFF_LEGEND:
-        m_PrefsShowLegend = !m_PrefsShowLegend;
-        break;
     case MENUOPT_HUD_MODE:
         m_PrefsDisplayHud = !m_PrefsDisplayHud;
         SaveSettings();
@@ -3031,6 +2953,13 @@ void CMenuManager::ScrollRadioStations(Int8 direction)
     }
 }
 
+void CMenuManager::ClearWaypoint()
+{
+    if (waypoint_blip)
+        CRadar::ClearBlip(waypoint_blip);
+    waypoint_blip = 0;
+}
+
 void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu)
 {
     switch (CurrentScreen)
@@ -3070,11 +2999,18 @@ void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu)
                 {
                     if (!CTheScripts::HideAllFrontEndMapBlips && !CTheScripts::bPlayerIsOffTheMap)
                     {
+                        // Not PC's: the marker takes the player there, so the menu closes (CCheat::UpdateFlight does
+                        // the rest). When something holds him it's PC's marker, which the key also takes off
+                        const bool bTeleport = CCheat::RequestMapTeleport(MAP_AREA_X, MAP_AREA_Y);
+                        if (bTeleport)
+                        {
+                            ClearWaypoint();
+                            m_bWantsToCloseMenu = true;
+                        }
                         if (waypoint_blip)
                         {
                             AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_BACK, 0.0f, 1.0f);
-                            CRadar::ClearBlip(waypoint_blip);
-                            waypoint_blip = 0;
+                            ClearWaypoint();
                         }
                         else
                         {
@@ -3461,13 +3397,6 @@ void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu)
                 }
             }
 
-            // L shows and hides the legend
-            if ((CPad::GetPad(CurrentPadInUse)->NewKeyState.kAscii['L'] &&
-                 !CPad::GetPad(CurrentPadInUse)->OldKeyState.kAscii['L']) ||
-                (CPad::GetPad(CurrentPadInUse)->NewKeyState.kAscii['l'] &&
-                 !CPad::GetPad(CurrentPadInUse)->OldKeyState.kAscii['l']))
-                m_PrefsShowLegend = !m_PrefsShowLegend;
-
             if (MAP_PRESS_DUE(LastMapPress))
                 LastMapPress = GETTIMEINMILLISECONDS();
 
@@ -3635,7 +3564,6 @@ void CMenuManager::SetDefaultPreferences(int8 ScreenToDefault)
         m_PrefsAntiAliasing = 1;
         m_PrefsAntiAliasingDisp = 1;
         m_PrefsUseWideScreen = false;
-        m_PrefsShowLegend = false;
         m_PrefsRadarMode = 0;
         m_PrefsResolutionDisp = m_PrefsResolution;
         for (int32 i = 0; i < NUM_MAP_LEGEND_GROUPS; i++)

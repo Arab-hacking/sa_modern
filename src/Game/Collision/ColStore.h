@@ -65,11 +65,6 @@ public:
         pColDef->interior = false;
         pColDef->inMemoryAlways = false;
     }
-    static bool IsFromMesh(int32 index)
-    {
-        ColDef *pColDef = ms_pColPool->GetSlot(index);
-        return pColDef && pColDef->fromMesh;
-    }
     static void AddRef(int32 index);
     static void RemoveRef(int32 index);
     static void LoadCol(int32 index, const char *pFilename);
