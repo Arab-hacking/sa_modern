@@ -743,7 +743,7 @@ static float gfIplLoadMargin;
 
 static const char *const IplPoolNames[NUM_IPL_POOLS] = {"buildings", "dummies", "PtrNode singles", "PtrNode doubles",
                                                          "matrices"};
-#define NUM_MATRICES_KNOWN 160000     // Placeable.cpp's NUM_MATRICES, for the log
+#define NUM_MATRICES_KNOWN 260000     // Placeable.cpp's NUM_MATRICES, for the log
 static int32 IplPoolFree(int32 pool)
 {
     switch (pool)

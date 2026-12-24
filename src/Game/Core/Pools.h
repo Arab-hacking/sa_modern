@@ -40,7 +40,8 @@ class CVehicle;
 #define NUM_ENTRYINFONODES 8000  // real name unknown; PC 500
 #define NUM_PEDS 500  // real name unknown; PC 140
 #define NUM_VEHICLES 500  // real name unknown; PC 110
-#define NUM_BUILDINGS 200000  // real name unknown; PC 13000
+// common.bpc's map is 100824 instances, and as many LODs at most (CFileLoader::AddCommonLods)
+#define NUM_BUILDINGS 300000  // real name unknown; PC 13000
 #define NUM_OBJECTS 3000  // real name unknown; PC 350
 #define NUM_DUMMIES 60000  // real name unknown; #5729: PC 2500
 // #5778: PC's 10150 held the map's collision with about 160 to spare: the models' CColModels (one per model with

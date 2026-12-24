@@ -178,6 +178,15 @@ float CRenderer::GetFogDrawDistance(CEntity *pEntity, float boundRadius)
 {
     if (ms_fFogDrawDist <= 0.0f)
         return 0.0f;
+    // not PC's: a model without a collision is as large as its mesh, not as its made-up bounds, with which a bush was
+    // drawn as far as a 100 m building. Until it's loaded only its own range counts, or it would be asked for too far
+    // off, be let go as too small, and be asked for again
+    CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(pEntity->GetModelIndex());
+    if (HasMadeUpBounds(pModelInfo))
+    {
+        CVector centre;
+        boundRadius = pModelInfo->GetRwObject() ? pEntity->GetDrawnBounds(centre) : 0.0f;
+    }
     float pixels = pEntity->GetLod() ? FOG_DRAW_MIN_PIXELS_DETAIL : FOG_DRAW_MIN_PIXELS;
     float rk = boundRadius * ms_fFogPixelScale;
     float fogStart = CMaths::Max(0.0f, CTimeCycle::GetFogStart());

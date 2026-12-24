@@ -1,4 +1,5 @@
 #include "FileLoader.h"
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -100,9 +101,15 @@ static const char *ModelTxdName(const char *pTxdName, const char *pSharedName)
     return pTxdName;
 }
 // Not PC's: the index for the model of an IDE line. Real name unknown
+static std::set<int32> CommonLineModels;  // the models common.bpc's IDEs have, those that replace the game's too
 static int32 GetIndexForLine(int32 id, const char *pName, int32 type)
 {
-    return gbReadingCommonFile ? CModelInfo::GetCommonIndexFromLine(id, pName, type) : CModelInfo::GetIndexFromId(id);
+    if (!gbReadingCommonFile)
+        return CModelInfo::GetIndexFromId(id);
+    const int32 index = CModelInfo::GetCommonIndexFromLine(id, pName, type);
+    if (index != -1)
+        CommonLineModels.insert(index);
+    return index;
 }
 #define COMMON_TXD_NAME "common_bpc"  // real name unknown
 #define COMMON_VEHICLE_TXD_NAME "common_bpc_vehicle"  // real name unknown: with vehicle.txd as its parent
@@ -1252,6 +1259,185 @@ static void TakeOutInstancesThatCanChange(int32 extra, std::vector<CEntity *> &t
         taken[n]->Remove();
 }
 
+// Not PC's: common.bpc's LODs. They aren't in its IPLs: data/lods.info has them for a model, wherever it stands, each
+// drawn further off than the one before. Real names unknown
+static std::map<int32, std::vector<int32> > CommonLods;  // a model's LODs, the nearest first
+static std::set<int32> CommonLodModels;  // all of them
+static int32 NumCommonLodsAdded;
+
+// Whether a model can be a LOD of the other. One that's there for some hours only isn't of one that always is, or the
+// other way round, as the LOD is drawn whenever its building isn't
+static bool CanBeCommonLod(int32 lodIndex, int32 index)
+{
+    CBaseModelInfo *pModel = CModelInfo::GetModelInfo(index);
+    CBaseModelInfo *pLodModel = CModelInfo::GetModelInfo(lodIndex);
+    return pModel && pLodModel && lodIndex != index && pLodModel->AsAtomicModelInfoPtr() &&
+           (pModel->GetModelType() == MI_TYPE_TIME) == (pLodModel->GetModelType() == MI_TYPE_TIME);
+}
+
+// whether a model has a collision, not the made-up bounds its first instance gives one without (Entity.cpp)
+static bool HasOwnColModel(CBaseModelInfo *pModelInfo)
+{
+    return pModelInfo->HasColModel() && !HasMadeUpBounds(pModelInfo);
+}
+
+// A line has a model's id and those of its LODs. As in the game they come from, one that isn't drawn further than the
+// one before it isn't used
+void CFileLoader::LoadCommonLods()
+{
+    char *pLine;
+    int32 numWrong = 0;
+
+    s_native fd = CFileMgr::OpenCommonFile("data/lods.info");
+    if (fd == 0)
+        return;
+
+    while ((pLine = LoadLine(fd)) != NULL)
+    {
+        if (LINE_IS_EMPTY_OR_COMMENT(pLine))
+            continue;
+
+        std::vector<int32> models;
+        for (;;)
+        {
+            char *pEnd;
+            const int32 id = strtol(pLine, &pEnd, 10);
+            if (pEnd == pLine)
+                break;
+            pLine = pEnd;
+            // an id that only the game has isn't what the line means
+            const int32 index = CModelInfo::GetCommonIndexFromId(id);
+            const bool bKnown = index != -1 && CommonLineModels.count(index) != 0;
+            if (models.empty())
+            {
+                if (!bKnown)
+                    break;
+                models.push_back(index);
+            }
+            else if (bKnown && CanBeCommonLod(index, models[0]) &&
+                     CModelInfo::GetModelInfo(index)->GetLodDistanceUnscaled() >
+                         CModelInfo::GetModelInfo(models.back())->GetLodDistanceUnscaled())
+                models.push_back(index);
+        }
+        if (models.size() < 2)
+        {
+            numWrong++;
+            continue;
+        }
+        std::vector<int32> &lods = CommonLods[models[0]];  // of two lines for a model the last counts
+        lods.assign(models.begin() + 1, models.end());
+    }
+    CFileMgr::CloseFile(fd);
+
+    for (std::map<int32, std::vector<int32> >::iterator it = CommonLods.begin(); it != CommonLods.end(); ++it)
+    {
+        CBaseModelInfo *pModel = CModelInfo::GetModelInfo(it->first);
+        for (size_t i = 0; i < it->second.size(); i++)
+        {
+            CommonLodModels.insert(it->second[i]);
+            // its bounds are the building's, as the game's LODs' are (AddBuildingInstancesToWorld), or both could be
+            // on the screen's edge, one in view and the other not
+            CBaseModelInfo *pLodModel = CModelInfo::GetModelInfo(it->second[i]);
+            if (HasOwnColModel(pModel) && !HasOwnColModel(pLodModel))
+                pLodModel->SetColModel(&pModel->GetColModel(), false);
+        }
+    }
+    printf("common.bpc: lods.info has LODs for %d models; %d of its lines not used\n", (int32)CommonLods.size(),
+           numWrong);
+}
+
+// a LOD model's place, to find one that the IPL has itself
+struct CommonLodPlace
+{
+    int32 model;
+    CVector posn;
+    bool operator<(const CommonLodPlace &other) const
+    {
+        if (model != other.model)
+            return model < other.model;
+        if (posn.x != other.posn.x)
+            return posn.x < other.posn.x;
+        if (posn.y != other.posn.y)
+            return posn.y < other.posn.y;
+        return posn.z < other.posn.z;
+    }
+};
+
+// Puts the LODs of the file's instances after them, where the instances are. The furthest of an instance first: the
+// world's lists give the last added first, and a LOD has to know that the nearer one is drawn
+void CFileLoader::AddCommonLods()
+{
+    const int32 numInstances = gNumLoadedBuildings;
+    std::map<CommonLodPlace, int32> places;
+    int32 i;
+
+    if (CommonLods.empty())
+        return;
+    for (i = 0; i < numInstances; i++)
+    {
+        CEntity *pEntity = gpLoadedBuildings[i];
+        if (pEntity && CommonLodModels.count(pEntity->GetModelIndex()))
+        {
+            const CommonLodPlace place = {pEntity->GetModelIndex(), pEntity->GetPosition()};
+            places.insert(std::make_pair(place, i));
+        }
+    }
+
+    for (i = 0; i < numInstances; i++)
+    {
+        CEntity *pEntity = gpLoadedBuildings[i];
+        // not for a dummy: an object that's broken or knocked away would leave its LOD standing
+        if (pEntity == NULL || !pEntity->GetIsTypeBuilding() || !pEntity->GetIsVisible())
+            continue;
+        std::map<int32, std::vector<int32> >::const_iterator it = CommonLods.find(pEntity->GetModelIndex());
+        if (it == CommonLods.end())
+            continue;
+
+        int32 lodIndex = -1;
+        for (size_t n = it->second.size(); n-- > 0;)
+        {
+            const CommonLodPlace place = {it->second[n], pEntity->GetPosition()};
+            std::map<CommonLodPlace, int32>::iterator itPlace = places.find(place);
+            if (itPlace != places.end())
+            {
+                // the IPL's own, for one building
+                CEntity *pOwn = gpLoadedBuildings[itPlace->second];
+                if (pOwn->GetLodIndex() == -1)
+                    pOwn->SetLodIndex(lodIndex);
+                lodIndex = itPlace->second;
+                places.erase(itPlace);
+                continue;
+            }
+            if (!CPools::GetBuildingPool().HasRoom() || gNumLoadedBuildings >= MAX_LOADED_BUILDINGS)
+            {
+                static bool bSaid = false;
+                if (!bSaid)
+                    fprintf(stderr, "common.bpc: no room for any more LODs\n");
+                bSaid = true;
+                break;
+            }
+            CEntity *pLod = new CBuilding;
+            pLod->SetModelIndexNoCreate(it->second[n]);
+            if (pEntity->HasFullTransform())
+            {
+                pLod->AllocateStaticMatrix();
+                pLod->GetMatrix() = pEntity->GetMatrix();
+            }
+            else
+                pLod->m_transform = pEntity->m_transform;
+            pLod->SetAreaCode(pEntity->GetAreaCode());
+            pLod->m_nFlags.bUnderwater = pEntity->m_nFlags.bUnderwater;
+            pLod->m_nFlags.bTunnel = pEntity->m_nFlags.bTunnel;
+            pLod->m_nFlags.bTunnelTransition = pEntity->m_nFlags.bTunnelTransition;
+            pLod->SetLodIndex(lodIndex);
+            lodIndex = gNumLoadedBuildings;
+            gpLoadedBuildings[gNumLoadedBuildings++] = pLod;
+            NumCommonLodsAdded++;
+        }
+        pEntity->SetLodIndex(lodIndex);
+    }
+}
+
 static void AddBuildingInstancesToWorld(int32 extra)
 {
     CEntity *pEntity;
@@ -1275,7 +1461,8 @@ static void AddBuildingInstancesToWorld(int32 extra)
     }
 
     std::vector<CEntity *> taken;
-    TakeOutInstancesThatCanChange(extra, taken);
+    if (!gbReadingCommonFile)  // whose LODs have their collisions already (LoadCommonLods)
+        TakeOutInstancesThatCanChange(extra, taken);
 
     // extra: the related IPLs' instances SetupRelatedIpls put after this file's
     for (i = 0; i < gNumLoadedBuildings + extra; i++)
@@ -1289,8 +1476,14 @@ static void AddBuildingInstancesToWorld(int32 extra)
             if (pEntity == NULL)
                 continue;
 
+            // Not PC's: nothing hits a big building, but common.bpc's models that are drawn that far have collisions
+            // that count, as in the game they come from, so one with a collision isn't one. The near scan draws it as
+            // far (ms_fSectorScanDist), but for sa.ini's DrawDistanceToFog=0, which ends it at 300 m
+            const bool bSolid = gbReadingCommonFile && pEntity->GetUsesCollision() &&
+                                HasOwnColModel(CModelInfo::GetModelInfo(pEntity->GetModelIndex()));
+
             if (pEntity->GetNumLodChildren() > 0 ||
-                CModelInfo::GetModelInfo(pEntity->GetModelIndex())->GetLodDistance() > 300.0f)
+                (CModelInfo::GetModelInfo(pEntity->GetModelIndex())->GetLodDistance() > 300.0f && !bSolid))
                 pEntity->SetupBigBuilding();
 
             pLod = pEntity->GetLod();
@@ -1305,7 +1498,8 @@ static void AddBuildingInstancesToWorld(int32 extra)
                     if (pEntity->m_nFlags.bUnderwater)
                         pLod->m_nFlags.bUnderwater = true;
 
-                    if (&pLodModelInfo->GetColModel() != &pModelInfo->GetColModel() && pModelInfo->HasColModel())
+                    if (&pLodModelInfo->GetColModel() != &pModelInfo->GetColModel() && pModelInfo->HasColModel() &&
+                        !gbReadingCommonFile)
                     {
                         pLodModelInfo->DeleteCollisionModel();
                         pLodModelInfo->SetColModel(&pModelInfo->GetColModel(), false);
@@ -2394,7 +2588,10 @@ void CFileLoader::LoadScene(const char *pFilename)
     CFileMgr::CloseFile(id);
 
     if (gbReadingCommonFile)
-        AddBuildingInstancesToWorld(0);  // they have no LODs, and no binary IPL goes with them
+    {
+        AddCommonLods();
+        AddBuildingInstancesToWorld(0);  // no binary IPL goes with them
+    }
     else if (!IsGameMapOff())
     {
         int32 iplIndex = -1;
@@ -3226,6 +3423,59 @@ static bool IsCommonFileRead(const char *pPath)
     return !strcmp(path, "data/vehicles.ide") || !strcmp(path, "data/peds.ide") || !strncmp(path, "data/maps/", 10);
 }
 
+// Not PC's: the path of a data/config.dat line after its keyword, into `path`: no spaces at its ends, and one slash
+// where it has several. False for none
+static bool GetCommonPath(const char *pLine, char (&path)[255])
+{
+    int32 len = 0;
+    while (*pLine == ' ')
+        pLine++;
+    for (; *pLine != '\0'; pLine++)
+    {
+        const bool bSlash = *pLine == '\\' || *pLine == '/';
+        if (bSlash && len > 0 && path[len - 1] == '\\')
+            continue;
+        if (len == sizeof(path) - 1)
+            return false;
+        path[len++] = bSlash ? '\\' : *pLine;
+    }
+    while (len > 0 && path[len - 1] == ' ')
+        len--;
+    path[len] = '\0';
+    return len > 0;
+}
+
+// Not PC's: a data/config.dat line that a # leaves out, without it, or NULL for another line
+static const char *GetCommonLineLeftOut(const char *pLine)
+{
+    if (*pLine != '#')
+        return NULL;
+    while (*pLine == '#' || *pLine == ' ')
+        pLine++;
+    return pLine;
+}
+
+void CFileLoader::ListCommonArchives()
+{
+    const char *pLine;
+    char path[255];
+
+    s_native fd = CFileMgr::OpenCommonFile("data/config.dat");
+    if (fd == 0)
+        return;
+    while ((pLine = LoadLine(fd)) != NULL)
+    {
+        const char *pLeftOut = GetCommonLineLeftOut(pLine);
+        if (pLeftOut)
+            pLine = pLeftOut;
+        else if (!strncmp("EXIT", pLine, 4))
+            break;
+        if (!strncmp("CDIMAGE ", pLine, 8) && GetCommonPath(pLine + 8, path))
+            gMeshArchives.ListArchive(GetFilename(path), pLeftOut != NULL);
+    }
+    CFileMgr::CloseFile(fd);
+}
+
 // Not PC's: common.bpc (CFileMgr::OpenCommonFile) has a list of its own, as gta.dat's. LoadLevel reads its IDEs after
 // the game's, so that a model both have is common.bpc's (CModelInfo::GetCommonIndexFromLine), and its IPLs after the
 // game's IPLs
@@ -3234,31 +3484,29 @@ void CFileLoader::LoadCommonFiles(bool bIpls)
     char *pLine;
     char path[255];
     int32 numFiles = 0;
+    int32 numLeftOut = 0;
+    const char *pKeyword = bIpls ? "IPL " : "IDE ";
 
     s_native fd = CFileMgr::OpenCommonFile("data/config.dat");
     if (fd == 0)
         return;
-    if (!bIpls)
+    if (bIpls)
+        LoadCommonLods();
+    else
         CModelInfo::KeepGameModels();
 
     while ((pLine = LoadLine(fd)) != NULL)
     {
+        const char *pLeftOut = GetCommonLineLeftOut(pLine);
+        if (pLeftOut)
+        {
+            if (!strncmp(pKeyword, pLeftOut, 4))
+                numLeftOut++;
+            continue;
+        }
         if (!strncmp("EXIT", pLine, 4))
             break;
-        if (strncmp(bIpls ? "IPL " : "IDE ", pLine, 4))
-            continue;
-
-        pLine += 4;
-        while (*pLine == ' ')
-            pLine++;
-        size_t len = strlen(pLine);
-        while (len > 0 && pLine[len - 1] == ' ')
-            len--;
-        if (len == 0 || len >= sizeof(path))
-            continue;
-        memcpy(path, pLine, len);
-        path[len] = '\0';
-        if (!IsCommonFileRead(path))
+        if (strncmp(pKeyword, pLine, 4) || !GetCommonPath(pLine + 4, path) || !IsCommonFileRead(path))
             continue;
 
         LoadingScreenLoadingFile(path);
@@ -3272,7 +3520,9 @@ void CFileLoader::LoadCommonFiles(bool bIpls)
     }
 
     CFileMgr::CloseFile(fd);
-    printf("common.bpc: %d %s files read\n", numFiles, bIpls ? "IPL" : "IDE");
+    printf("common.bpc: %d %s files read, %d with a # left out\n", numFiles, bIpls ? "IPL" : "IDE", numLeftOut);
+    if (bIpls)
+        printf("common.bpc: %d LODs on the map\n", NumCommonLodsAdded);
 }
 
 void CFileLoader::LoadLevel(const char *pDatFilename)

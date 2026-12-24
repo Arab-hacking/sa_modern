@@ -180,9 +180,10 @@ bool EndsWith(const std::string &text, const std::string &end)
 }
 
 // The archives' order, which decides whose file a name gives. The game these archives come from lists them in its
-// common.bpc (data/config.dat and texdb.dat); mesh/ and textures/ can be here without that file, so its
-// order is repeated here: the fixes, the events, the archives it adds with time, then the base ones, the oldest last. The
-// winter cars' textures, which it doesn't list, only count for a name no other archive has. By name within each
+// common.bpc (data/config.dat and texdb.dat). mesh/'s come in that order (CBpcFolder::ListArchive), but mesh/ and
+// textures/ can be here without that file, and texdb.dat isn't read, so an order like it is made here: the fixes, the
+// events, the archives it adds with time, then the base ones, the oldest last. The winter cars' textures, which it
+// doesn't list, only count for a name no other archive has. By name within each
 int32 ArchiveRank(const std::string &name)
 {
     static const char *const starts[] = {"bugfix", "hotfix", "revert", "event"};
@@ -206,6 +207,23 @@ struct ArchiveBefore
     {
         int32 rankA = ArchiveRank(a), rankB = ArchiveRank(b);
         return rankA != rankB ? rankA < rankB : a < b;
+    }
+};
+
+// the places in the list, by name in lower case
+typedef std::map<std::string, int32> ArchivePlaces;
+
+struct ListedArchiveBefore
+{
+    const ArchivePlaces *pPlaces;
+    bool operator()(const std::string &a, const std::string &b) const
+    {
+        ArchivePlaces::const_iterator itA = pPlaces->find(a), itB = pPlaces->find(b);
+        if (itA == pPlaces->end() && itB == pPlaces->end())
+            return ArchiveBefore()(a, b);
+        if (itA == pPlaces->end() || itB == pPlaces->end())
+            return itB == pPlaces->end();
+        return itA->second < itB->second;
     }
 };
 
@@ -519,6 +537,20 @@ CBpcFolder::Contents::Result CBpcFolder::Contents::Read(const BpcFile &file, voi
     return result;
 }
 
+struct CBpcFolder::ArchiveList
+{
+    ArchivePlaces places;
+    ArchivePlaces leftOut;
+};
+
+void CBpcFolder::ListArchive(const char *pArchive, bool bLeftOut)
+{
+    if (m_pList == NULL)
+        m_pList = new ArchiveList;
+    ArchivePlaces &names = bLeftOut ? m_pList->leftOut : m_pList->places;
+    names.insert(std::make_pair(LowerCase(pArchive), (int32)names.size()));  // named twice: the first counts
+}
+
 bool CBpcFolder::Open(const char *pFolder, const char *pArchiveExt, const char *pFileExt, const char *pOtherExt)
 {
     if (m_pContents)
@@ -533,10 +565,26 @@ bool CBpcFolder::Open(const char *pFolder, const char *pArchiveExt, const char *
     {
         const std::string name = LowerCase(found.cFileName);
         if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && EndsWith(name, pArchiveExt))
-            names.push_back(name);
+        {
+            if (m_pList && m_pList->leftOut.count(name) && !m_pList->places.count(name))
+                printf("bpc: %s\\%s is left out (data/config.dat)\n", pFolder, name.c_str());
+            else
+                names.push_back(name);
+        }
     } while (FindNextFileA(hFind, &found));
     FindClose(hFind);
-    std::sort(names.begin(), names.end(), ArchiveBefore());
+    if (m_pList)
+    {
+        ListedArchiveBefore before;
+        before.pPlaces = &m_pList->places;
+        std::sort(names.begin(), names.end(), before);
+        for (size_t i = 0; i < names.size(); i++)
+            if (!m_pList->places.count(names[i]))
+                printf("bpc: %s\\%s isn't in data/config.dat, and comes after those that are\n", pFolder,
+                       names[i].c_str());
+    }
+    else
+        std::sort(names.begin(), names.end(), ArchiveBefore());
 
     Contents *pContents = new Contents;
     pContents->folder = pFolder;

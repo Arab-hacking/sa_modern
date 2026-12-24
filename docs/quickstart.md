@@ -192,8 +192,13 @@ from it, and nothing else yet:
   `data/config.dat` lists, in its order. They're read after the game's: a car or a ped with the id of one of the game's
   replaces it. Any other model replaces the game's only if both the id and the name are the same. If only the id is,
   both stay: the archive's map shows the archive's model, and the game's map, scripts and pickups keep the game's.
-- From an IPL file only `inst` (with a scale, if the line has one) and `occl`. The archive's LODs (`data/lods.info`)
-  aren't read, so a building is seen only as far as its own draw distance.
+- A line of `data/config.dat` with a `#` before it is ignored: its file isn't read. Its `CDIMAGE` lines count too, for
+  the archives of `mesh/`: the first one listed that has a model or a collision gives it, one with a `#` isn't opened,
+  and one the list doesn't name comes after the others.
+- From an IPL file only `inst` (with a scale, if the line has one) and `occl`.
+- `data/lods.info`: a model's LODs, `<model id>,<LOD's id>` with more LODs after it, if there are any. Each building of
+  that model gets them at its own place, seen further off than it is. A LOD whose draw distance isn't greater than the
+  one's before it isn't used, nor is one that no `IDE` file has. A line with a `#` before it is ignored here too.
 - Its peds have no voices: one with the id of a ped of the game's keeps that one's, another is silent.
 
 Its models, textures and collisions come from `mesh/` and `textures/`, above. A model that no `.cls` file has a

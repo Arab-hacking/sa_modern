@@ -512,6 +512,7 @@ void CStreaming::InitImageList()
     gGtaIntImageIndex = AddImageToList("MODELS\\GTA_INT.IMG", true);
 
     // Not PC's: the BPC archives of the game folder's mesh/, as one more image (Directory.h)
+    CFileLoader::ListCommonArchives();
     if (gMeshArchives.Open("mesh", ".bpc", ".mod", MESH_COLLISION_EXT))
         gMeshImageIndex = AddImageToList(MESH_IMAGE_NAME, true);
 }

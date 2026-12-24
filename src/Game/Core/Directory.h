@@ -36,7 +36,7 @@ public:
 
 // The BPC archives of a folder of the game's root (mesh/'s models and collisions, textures/' textures), read as one.
 // Not PC's: a .bpc is a ZIP file, whose files are stored or deflated. Each file is known by its name without folders,
-// case or extension, and the first archive that has a name gives it (CBpcFolder::Open has the archives' order).
+// case or extension, and the first archive that has a name gives it (ListArchive and Open have the archives' order).
 //
 // The files also have places in a stream image that doesn't exist on the disk: file after file, each unpacked and
 // starting a CdStream sector. So the streaming reads mesh/ as it reads gta3.img, in sectors, and the CD stream's
@@ -50,6 +50,9 @@ public:
     // dots), and those called *pOtherExt if it isn't NULL, whose names keep that extension. False if there's none. A
     // second call does nothing
     bool Open(const char *pFolder, const char *pArchiveExt, const char *pFileExt, const char *pOtherExt = NULL);
+    // Before Open: the next archive of the list that says their order (common.bpc's data/config.dat, for mesh/). Those
+    // listed come first, in that order; one left out isn't opened. An archive the list doesn't name comes after them
+    void ListArchive(const char *pArchive, bool bLeftOut);
     // Lists every file of one archive in the game's root, by its whole path there: any case, either slash. *pKey is
     // what the archive is XORed with (NULL for a plain one). False if it isn't there or can't be read
     bool OpenArchive(const char *pArchive, const char *pKey);
@@ -68,8 +71,10 @@ public:
     bool ReadSectors(void *pBuffer, uint32 sector, uint32 numSectors) const;
 private:
     struct Contents;
+    struct ArchiveList;
     bool SetContents(Contents *pContents, bool bFound);
     Contents *m_pContents;  // NULL for a static one before Open
+    ArchiveList *m_pList;  // ListArchive's, NULL without
 };
 
 extern CBpcFolder gMeshArchives;  // mesh/*.bpc's .mod models and .cls collisions (CStreaming::InitImageList)

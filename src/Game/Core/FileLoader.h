@@ -140,6 +140,8 @@ public:
     static void LoadLevel(const char *pDatFilename);
     // Not PC's. common.bpc's data/config.dat: its cars', peds' and map's IDE files, or its map's IPL files
     static void LoadCommonFiles(bool bIpls);
+    // Not PC's: its order of mesh/'s archives, for gMeshArchives (CStreaming::InitImageList)
+    static void ListCommonArchives();
     // sa.ini's SAMap (Display > Other's GTA SA Map row): whether the game's own map is loaded, from the next start on
     static bool GameMapSetting();
     static void SetGameMapSetting(bool bOn);
@@ -208,6 +210,8 @@ public:
     // not PC's: *pScale, the size of each axis, and bCommon, an instance of common.bpc's, whose id is its own model's
     static CEntity *LoadObjectInstance(CFileObjectInstance *pObject, const char *pName, const CVector *pScale = NULL,
                                        bool bCommon = false);
+    static void LoadCommonLods();  // real name unknown: common.bpc's data/lods.info
+    static void AddCommonLods();  // real name unknown: the LODs of a file's instances
     static CEntity *LoadCommonObjectInstance(const char *pLine);  // real name unknown: a line of common.bpc's
     static void LoadZone(const char *pLine);
     static void LoadPickup(const char *pLine);
