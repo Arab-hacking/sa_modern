@@ -1229,7 +1229,9 @@ void CPlayerInfo::Process(Int32 PlayerNumber)
 
     // ME (#3296): libGTASA's CoopPassenger is mobile's co-op test here (`!TheCamera.IsTargetingActive(pPed) ||
     // CoopPassenger`, Android's text); PC tests the pad's target button (rvn2, 2026-11-21)
-    if (!pPad->GetTarget() && pPed->m_nPedFlags.bCanExitCar && !pPed->m_nPedFlags.bUsingMobilePhone &&
+    // Not in flight (F10): he'd walk to the vehicle
+    if (!CCheat::IsPlayerFlying() && !pPad->GetTarget() && pPed->m_nPedFlags.bCanExitCar &&
+        !pPed->m_nPedFlags.bUsingMobilePhone &&
         (pPad->ExitVehicleJustDown() ||
          (m_bTryingToExitCar && pPad->GetExitVehicle() && pPed->m_nPedFlags.bInVehicle)))
     {

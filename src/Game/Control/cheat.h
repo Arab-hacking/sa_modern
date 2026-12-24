@@ -2,6 +2,8 @@
 
 #include "../Core/dma.h"
 
+class CPed;
+class CPlayerPed;
 class CVehicle;
 
 typedef void (*CheatFunction)();
@@ -137,6 +139,11 @@ public:
     static void DoCheats();
     static void ResetCheats();
     static void AddToCheatString(char NewChar);
+    // The player's flight, which F10 turns on and off: he goes through everything, and so does the camera
+    static void UpdateFlight();
+    static void ProcessFlight(CPlayerPed *pPlayerPed);
+    static bool IsPlayerFlying() { return m_bFlying; }
+    static bool IsLandingFromFlight(const CPed *pPed);
     // the PlayStation 2's button-sequence cheats on the pads (#5701), beside PC's typed ones: cheat.cpp's DoCheats
     static void DoPadCheats();
     static void AddToPadCheatString(char NewChar);
@@ -219,6 +226,14 @@ public:
     static void MonsterTruckCheat();
 
 protected:
+    static bool CanPlayerFly(CPlayerPed *pPlayerPed);
+    static void StartFlight(CPlayerPed *pPlayerPed);
+    static void EndFlight(CPlayerPed *pPlayerPed);
+
+    static bool m_bFlying;
+    static bool m_bFlightLanded;
+    static float m_fFlightLandingTime;
+
     // libGTASA's DWARF declares this (cheat.h:324, protected), as Android's header does (its cheat.h:129-130); no
     // libGTASA unit defines it, nor does PC: a payment (#3499) for Stats.cpp's count window (55a780), after the members
     // cheat.h, carctrl.h and gamelogic.h gained (#2746). Stats' room is -2..+0 (crX's cwprobe on main 65ee6d95f with

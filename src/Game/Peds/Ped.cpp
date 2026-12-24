@@ -1917,7 +1917,9 @@ void CPed::ProcessControl()
         CPedGroups::ms_groups[FindPlayerPed()->GetPlayerData()->m_PlayerGroup].GetGroupMembership()->IsMember(this))
         m_nPedFlags.bCheckColAboveHead = false;
 
-    ProcessBuoyancy();
+    // the player flies (F10) through water as through everything else
+    if (!CCheat::IsPlayerFlying() || this != FindPlayerPed())
+        ProcessBuoyancy();
 
     if (GetPlayerData())
     {

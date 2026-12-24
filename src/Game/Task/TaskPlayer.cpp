@@ -29,6 +29,7 @@
 #include "../Peds/PlayerPed.h"
 #include "TaskAttack.h"
 #include "TaskJumpFall.h"
+#include "../Control/cheat.h"
 #include "../Control/gamelogic.h"
 #include "../Maths/Maths.h"
 #include "../Weapons/WeaponEffects.h"
@@ -1357,7 +1358,12 @@ void CTaskSimplePlayerOnFoot::PlayerControlZelda(CPlayerPed *pPlayerPed, const b
 bool CTaskSimplePlayerOnFoot::ProcessPed(CPed *pPed)
 {
     CPlayerPed *pPlayerPed = (CPlayerPed *)pPed;
-    if (pPlayerPed->GetPadFromPlayer())
+    if (CCheat::IsPlayerFlying() && pPed == FindPlayerPed())
+    {
+        // the keys are the flight's (CCheat::ProcessFlight): no walking, jumping, crouching or fighting
+        pPlayerPed->SetMoveState(PEDMOVE_STILL);
+    }
+    else if (pPlayerPed->GetPadFromPlayer())
     {
         bool bWasMoving = pPlayerPed->GetMoveState() >= PEDMOVE_WALK;
         if (pPlayerPed->GetWeapon()->GetWeaponType() == WEAPONTYPE_CHAINSAW &&

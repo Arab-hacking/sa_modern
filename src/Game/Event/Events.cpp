@@ -1523,7 +1523,8 @@ bool CEventDamage::AffectsPed(CPed *pPed) const
     bool bRespondsToWeapon = pPed->CanPhysicalBeDamaged(m_eWeaponUsed, NULL);
     if (m_eWeaponUsed == WEAPONTYPE_FALL)
     {
-        if (pPed->m_nPhysicalFlags.bNotDamagedByCollisions || pPed->m_pAttachToEntity)
+        if (pPed->m_nPhysicalFlags.bNotDamagedByCollisions || pPed->m_pAttachToEntity ||
+            CCheat::IsLandingFromFlight(pPed))
             bRespondsToWeapon = false;
         else if (pPed->m_nHealth > 0.0f && pPed->GetPedIntelligence()->GetTaskJetPack())
             bRespondsToWeapon = false;

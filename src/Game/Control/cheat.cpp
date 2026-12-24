@@ -9,6 +9,7 @@
 #include "../Animation/CutsceneMgr.h"
 #include "../Clothes/clothes.h"
 #include "../Collision/ColModel.h"
+#include "../Core/Camera.h"
 #include "../Core/Clock.h"
 #include "../Core/KeyGen.h"
 #include "../Core/ModelIndices.h"
@@ -17,6 +18,7 @@
 #include "../Core/Stats.h"
 #include "../Core/Timer.h"
 #include "../Core/World.h"
+#include "../Core/controllerconfig.h"
 #include "../Core/player.h"
 #include "../FrontEnd/hud.h"
 #include "../ModelInfo/ModelInfo.h"
@@ -41,7 +43,10 @@
 #include "../Peds/copped.h"
 #include "../Task/TaskJumpFall.h"
 #include "../Task/TaskTypes.h"
+#include "entryexits.h"
+#include "gamelogic.h"
 #include "pickups.h"
+#include "replay.h"
 #include "script.h"
 #include <string.h>
 #include "../Core/ModelIds.h"
@@ -624,6 +629,211 @@ void CCheat::ResetCheats()
     m_CheatString[0] = 0;
     padCheatString[0] = 0;  // the pads' presses too (#5701)
     m_bHasPlayerCheated = false;
+    m_bFlying = false;
+    m_fFlightLandingTime = 0.0f;
+}
+
+// The player's flight (F10). It's not one of the typed cheats: it isn't counted as cheating, and it isn't saved.
+// He's off the collision while it's on, which also keeps gravity, the fall events, bullets and cars from him
+// (CPhysical's and the tasks' own tests), so his place is moved here and not by his speed
+#define FLIGHT_SPEED 20.0f  // metres a second
+#define FLIGHT_FAST_SPEED 100.0f
+#define FLIGHT_SLOW_SPEED 5.0f
+#define FLIGHT_MIN_Z (WORLD_FALLEN_Z + 5.0f)  // CWorld::RemoveFallenPeds puts the player back from below WORLD_FALLEN_Z
+#define FLIGHT_MAX_Z 3000.0f
+#define FLIGHT_MAX_XY (WORLD_HALF_SIZE - WORLD_SECTOR_SIZE)
+#define FLIGHT_SAFE_LANDING_TIME 1.0f  // seconds after the first touch of the ground with no fall damage
+
+bool CCheat::m_bFlying = false;
+bool CCheat::m_bFlightLanded = false;
+float CCheat::m_fFlightLandingTime = 0.0f;
+
+// Not while something else holds the player: a cutscene, a script that has taken the controls away or tied him to
+// something, a vehicle he may not leave, a remote controlled one, an entrance he's walking through
+bool CCheat::CanPlayerFly(CPlayerPed *pPlayerPed)
+{
+    if (!pPlayerPed->IsAlive() || pPlayerPed->GetPedState() == PED_ARRESTED || pPlayerPed->m_pAttachToEntity)
+        return false;
+    if (CGameLogic::GameState != CGameLogic::GAMESTATE_PLAYING || CCutsceneMgr::IsCutsceneProcessing() ||
+        CCutsceneMgr::IsCutsceneRunning())
+        return false;
+    if (CWorld::Players[CWorld::PlayerInFocus].pRemoteVehicle)
+        return false;
+    return true;
+}
+
+void CCheat::StartFlight(CPlayerPed *pPlayerPed)
+{
+    CVector Position = pPlayerPed->GetPosition();
+
+    // out of the vehicle, as the scripts' WARP_CHAR_FROM_CAR_TO_COORD takes him, above its roof
+    if (pPlayerPed->m_nPedFlags.bInVehicle && pPlayerPed->m_pMyVehicle)
+    {
+        Position = pPlayerPed->m_pMyVehicle->GetPosition();
+        Position.z += pPlayerPed->m_pMyVehicle->GetBoundRadius();
+    }
+
+    // stops what he's doing too: running, swimming, climbing, falling, the jetpack
+    pPlayerPed->ClearWeaponTarget();
+    pPlayerPed->Teleport(Position, false);
+    if (pPlayerPed->m_nPedFlags.bInVehicle)
+        return;
+
+    pPlayerPed->SetUsesCollision(false);
+    m_bFlying = true;
+    m_fFlightLandingTime = 0.0f;
+}
+
+void CCheat::EndFlight(CPlayerPed *pPlayerPed)
+{
+    m_bFlying = false;
+
+    // whoever put him in a vehicle or tied him to something has set his collision
+    if (pPlayerPed->m_nPedFlags.bInVehicle || pPlayerPed->m_pAttachToEntity)
+        return;
+
+    pPlayerPed->SetUsesCollision(true);
+    if (!pPlayerPed->IsAlive())
+        return;
+
+    // he falls from where he is, unhurt (IsLandingFromFlight)
+    m_bFlightLanded = false;
+    m_fFlightLandingTime = FLIGHT_SAFE_LANDING_TIME;
+
+    // Under the map there's nothing to fall on: up to the first ground above, the nearest that's found
+    CVector Position = pPlayerPed->GetPosition();
+    bool bFound = false;
+    CWorld::FindGroundZFor3DCoord(Position.x, Position.y, Position.z, &bFound, NULL);
+    for (float fAbove = 25.0f; !bFound && fAbove < FLIGHT_MAX_Z; fAbove *= 4.0f)
+    {
+        float fGround = CWorld::FindGroundZFor3DCoord(Position.x, Position.y, Position.z + fAbove, &bFound, NULL);
+        if (bFound)
+        {
+            // a line that starts inside a collision box finds the box's underside, so once more from head height
+            bool bHigher = false;
+            float fHigher = CWorld::FindGroundZFor3DCoord(Position.x, Position.y, fGround + 2.0f, &bHigher, NULL);
+            if (bHigher)
+                fGround = CMaths::Max(fGround, fHigher);
+            Position.z = fGround + pPlayerPed->GetDistanceFromCentreOfMassToBaseOfModel();
+            pPlayerPed->Teleport(Position, false);
+        }
+    }
+}
+
+// Once a frame, before the scripts and the world: the key, and what ends the flight
+void CCheat::UpdateFlight()
+{
+    if (CReplay::Mode == REPLAY_MODE_PLAYBACK)
+        return;  // the replay's peds; the player's own come back with its end
+
+    CPlayerPed *pPlayerPed = FindPlayerPed();
+    if (!pPlayerPed)
+    {
+        m_bFlying = false;
+        m_fFlightLandingTime = 0.0f;
+        return;
+    }
+
+    bool bKey = ControlsManager.GetIsKeyboardKeyJustDown(rsF10);
+
+    if (m_bFlying)
+    {
+        // a script may have put him in a vehicle
+        if (bKey || !CanPlayerFly(pPlayerPed) || pPlayerPed->m_nPedFlags.bInVehicle)
+        {
+            EndFlight(pPlayerPed);
+            CHud::SetHelpMessage("Flight off.", true, false, false);
+        }
+        return;
+    }
+
+    if (bKey)
+    {
+        if (CanPlayerFly(pPlayerPed) && !CPad::GetPad(0)->IsDisabled() &&
+            CEntryExitManager::GetEnterState() == EE_DOING_NOTHING &&
+            (!pPlayerPed->m_nPedFlags.bInVehicle || pPlayerPed->m_nPedFlags.bCanExitCar))
+            StartFlight(pPlayerPed);
+
+        if (m_bFlying)
+            CHud::SetHelpMessage("Flight on, where the camera looks. Up: ~k~~PED_JUMPING~. Down: ~k~~PED_DUCK~. "
+                                 "Faster: ~k~~PED_SPRINT~. Slower: ~k~~SNEAK_ABOUT~. Off: F10.",
+                                 false, false, false);
+        else
+            CHud::SetHelpMessage("You can't fly right now.", true, false, false);
+        return;
+    }
+
+    if (m_fFlightLandingTime > 0.0f)
+    {
+        if (pPlayerPed->GetIsStanding() || pPlayerPed->m_nPhysicalFlags.bIsInWater ||
+            pPlayerPed->m_nPedFlags.bInVehicle)
+            m_bFlightLanded = true;
+        if (m_bFlightLanded)
+            m_fFlightLandingTime -= CTimer::GetTimeStepInSeconds();
+    }
+}
+
+// From CPlayerPed::ProcessControl, whose CPhysical::ProcessCollision then puts him in his new place's sectors
+void CCheat::ProcessFlight(CPlayerPed *pPlayerPed)
+{
+    if (!m_bFlying || pPlayerPed != FindPlayerPed() || CReplay::Mode == REPLAY_MODE_PLAYBACK)
+        return;
+    if (pPlayerPed->m_nPedFlags.bInVehicle || pPlayerPed->m_pAttachToEntity || !pPlayerPed->IsAlive())
+        return;  // UpdateFlight ends it next frame
+
+    // every frame: tasks and scripts put the collision back on
+    pPlayerPed->SetUsesCollision(false);
+    pPlayerPed->SetIsStanding(false);
+    pPlayerPed->SetMoveSpeed(0.0f, 0.0f, 0.0f);
+    pPlayerPed->SetTurnSpeed(0.0f, 0.0f, 0.0f);
+    pPlayerPed->GetPlayerData()->m_moveBlendRatio = 0.0f;
+
+    // the getters give nothing while the controls are off, so he hangs where he is
+    CPad *pPad = pPlayerPed->GetPadFromPlayer();
+    if (!pPad)
+        return;
+
+    CVector Forward = TheCamera.GetMatrix().GetForward();
+    CVector Right(Forward.y, -Forward.x, 0.0f);
+    if (Right.MagnitudeSqr() < 0.0001f)
+        return;
+    Right.Normalise();
+
+    CVector Move = Forward * (-pPad->GetPedWalkUpDown() / (float)PAD_STICK_MAX) +
+                   Right * (pPad->GetPedWalkLeftRight() / (float)PAD_STICK_MAX);
+    if (pPad->GetJump())
+        Move.z += 1.0f;
+    if (pPad->GetDuck())
+        Move.z -= 1.0f;
+
+    float fLength = Move.Magnitude();
+    if (fLength > 1.0f)
+        Move *= 1.0f / fLength;
+
+    float fSpeed = FLIGHT_SPEED;
+    if (pPad->GetSprint())
+        fSpeed = FLIGHT_FAST_SPEED;
+    else if (pPad->GetPedWalk())
+        fSpeed = FLIGHT_SLOW_SPEED;
+
+    CVector Position = pPlayerPed->GetPosition() + Move * (fSpeed * CTimer::GetTimeStepInSeconds());
+    Position.x = CLAMP(Position.x, -FLIGHT_MAX_XY, FLIGHT_MAX_XY);
+    Position.y = CLAMP(Position.y, -FLIGHT_MAX_XY, FLIGHT_MAX_XY);
+    Position.z = CLAMP(Position.z, FLIGHT_MIN_Z, FLIGHT_MAX_Z);
+    pPlayerPed->SetPosition(Position);
+
+    if (Move.x * Move.x + Move.y * Move.y > 0.0001f)
+    {
+        float fHeading = CMaths::ATan2(-Move.x, Move.y);
+        pPlayerPed->m_fCurrentHeading = fHeading;
+        pPlayerPed->m_fDesiredHeading = fHeading;
+        pPlayerPed->SetHeading(fHeading);
+    }
+}
+
+bool CCheat::IsLandingFromFlight(const CPed *pPed)
+{
+    return m_fFlightLandingTime > 0.0f && pPed == FindPlayerPed();
 }
 
 void CCheat::AddToCheatString(char NewChar)

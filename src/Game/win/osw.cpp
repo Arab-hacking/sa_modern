@@ -4035,7 +4035,8 @@ LRESULT CALLBACK MainWndProc(HWND window, UINT message, WPARAM wParam, LPARAM lP
 
         // Fix from SilentPatch (MIT, by Silent): the system keys go on to DefWindowProcA too, so Alt+F4 closes the
         // game. PC kept every key message from Windows, so Alt+F4 never became WM_CLOSE
-        if (message == WM_SYSKEYDOWN)
+        // But not F10 alone, the flight's key (CCheat::UpdateFlight): it would open the window's menu and stop the game
+        if (message == WM_SYSKEYDOWN && wParam != VK_F10)
             break;
         return 0;
     }
@@ -4056,7 +4057,7 @@ LRESULT CALLBACK MainWndProc(HWND window, UINT message, WPARAM wParam, LPARAM lP
         }
 
         // Fix from SilentPatch (MIT, by Silent): to DefWindowProcA, as WM_SYSKEYDOWN above
-        if (message == WM_SYSKEYUP)
+        if (message == WM_SYSKEYUP && wParam != VK_F10)
             break;
         return 0;
     }

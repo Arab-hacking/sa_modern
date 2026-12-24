@@ -330,6 +330,8 @@ void CPlayerPed::ProcessControl()
 
     CPed::ProcessControl();
 
+    CCheat::ProcessFlight(this);
+
     m_nPedFlags.bCheckColAboveHead = true;
 
     if (GetWasPostponed())

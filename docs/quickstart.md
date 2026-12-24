@@ -163,6 +163,24 @@ The game reads `.bpc` archives (ZIP files) from two folders in its own folder. B
   replace, how many collisions were read (and are empty, damaged or of no model), and any archive or file that is
   damaged.
 
+### Flying (F10)
+
+F10 turns flying on for the player, and off again. He goes through walls, the ground, water and cars, and so does the
+camera. Bullets and cars pass through him.
+
+| What | The key, as the controls have it | By default |
+|---|---|---|
+| fly, where the camera looks | the movement keys | W, A, S, D |
+| up, down | jump, crouch | left Shift, C |
+| faster (100 m/s, not 20), slower (5 m/s) | sprint, walk | Space, left Alt |
+
+- In a vehicle, F10 takes him out of it first. He can't start in a cutscene, while a mission has taken the
+  controls away, or from a vehicle a mission keeps him in.
+- He can't fight, get into a vehicle or use an entrance while flying. Fly out of a building only through its door: turn
+  flying off and walk.
+- Turned off in the air, he falls, and that fall doesn't hurt him. Turned off under the map, he's put on the ground
+  above.
+
 ### Cars, peds and a map from common.bpc
 
 With a `common.bpc` in its folder (one ZIP file, XORed with a fixed key, or plain) the game also reads these text files

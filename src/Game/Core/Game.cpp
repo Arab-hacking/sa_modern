@@ -567,6 +567,7 @@ void CGame::Process()
         CFont::InitPerFrame();
 
         CCheat::DoCheats();
+        CCheat::UpdateFlight();
 
         CClock::Update();
 

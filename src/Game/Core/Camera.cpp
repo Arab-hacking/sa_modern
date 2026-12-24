@@ -29,6 +29,7 @@
 #include "../Clothes/clothes.h"
 #include "../Collision/ColSphere.h"
 #include "../Collision/Collision.h"
+#include "../Control/cheat.h"
 #include "../Control/gamelogic.h"
 #include "../Control/garages.h"
 #include "../Control/script.h"
@@ -2348,9 +2349,12 @@ void CCam::Process_FollowPedWithMouse(const CVector &ThisCamsTarget, float Targe
     CColPoint colPoint;
     CEntity *pHitEntity = NULL;
 
+    // the player's flight (F10) goes through walls, and the camera with him
+    bool bThroughWalls = CCheat::IsPlayerFlying();
+
     CWorld::pIgnoreEntity = CamTargetEntity;
-    if (CWorld::ProcessLineOfSight(vecTargetCoords, Source, colPoint, pHitEntity, true, true, true, true, false, false,
-                                   true, false))
+    if (!bThroughWalls && CWorld::ProcessLineOfSight(vecTargetCoords, Source, colPoint, pHitEntity, true, true, true,
+                                                     true, false, false, true, false))
     {
         float fDistColToPed = (vecTargetCoords - colPoint.GetPosition()).Magnitude();
         float fDistCamToCol = fDefaultDistFromPed - fDistColToPed;
@@ -2391,8 +2395,10 @@ void CCam::Process_FollowPedWithMouse(const CVector &ThisCamsTarget, float Targe
     float fNearClip = RwCameraGetNearClipPlane(Scene.camera);
     float fNearClipWidth = fNearClip * fTanFOV;
 
-    CEntity *pFindEntity = CWorld::TestSphereAgainstWorld(Source + fNearClip * Front, fNearClipWidth, NULL, true, true,
-                                                          false, true, false, false);
+    CEntity *pFindEntity = NULL;
+    if (!bThroughWalls)
+        pFindEntity = CWorld::TestSphereAgainstWorld(Source + fNearClip * Front, fNearClipWidth, NULL, true, true,
+                                                     false, true, false, false);
     while (pFindEntity)
     {
         CVector vecColToSource = gaTempSphereColPoints[0].GetPosition() - Source;
@@ -4608,6 +4614,12 @@ void CCamera::AvoidTheGeometry(const CVector &TheCamPos, const CVector &TheTarge
     CVector PlayerToCam = TheTargetPos - TheCamPos;
     m_vecClearGeometryVec = CVector(0.0f, 0.0f, 0.0f);
 
+    if (CCheat::IsPlayerFlying())
+    {
+        ResultantCameraPos = TheCamPos;  // the flight's camera (F10) goes through walls
+        return;
+    }
+
     fDefaultDistFromPlayer = PlayerToCam.Magnitude();
     fGroundDistance = PlayerToCam.Magnitude2D();
 
@@ -6617,7 +6629,9 @@ bool CCamera::ConeCastCollisionResolve(CVector *pPos, CVector *pLookAt, CVector 
     CColSphere cam;
     cam.Set(rad, *pPos, 0, 0, COL_LIGHTING_FULL);
 
-    bool bCollided = CCollision::CameraConeCastVsWorldCollision(&lookAt, &cam, pDist, minDist);
+    // the flight's camera (F10) goes through walls
+    bool bCollided = !CCheat::IsPlayerFlying() &&
+                     CCollision::CameraConeCastVsWorldCollision(&lookAt, &cam, pDist, minDist);
 
     if (bCollided)
     {

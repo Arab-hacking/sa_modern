@@ -5,6 +5,7 @@
 // GetCentre, 43e090) and ahead of Vector2D.h's precompiled ones (CVector2D(), 43e0e0), so this unit read Placeable.h
 // here, not later through Camera.h (#4475, op)
 #include "../Core/Placeable.h"
+#include "cheat.h"
 #include "gamelogic.h"
 #include "garages.h"
 #include "script.h"
@@ -159,7 +160,8 @@ void CEntryExitManager::Update()
         return;  // the game's entrances, in a map that isn't there
 
     bool bDisabled = CCutsceneMgr::IsCutsceneProcessing() || CPad::GetPad(0)->IsDisabled() ||
-                     CGameLogic::IsCoopGameGoingOn() || CReplay::Mode == REPLAY_MODE_PLAYBACK || ms_bDisabled;
+                     CGameLogic::IsCoopGameGoingOn() || CReplay::Mode == REPLAY_MODE_PLAYBACK || ms_bDisabled ||
+                     CCheat::IsPlayerFlying();
 
     if (ms_exitEnterState == EE_DOING_NOTHING)
     {
