@@ -757,11 +757,10 @@ void CPlayerCrossHair::Update(Int32 PlayerIndex, CPad *pPad)
         CamShakeNoPos(&TheCamera, 0.2f);
 
         CVector TargetCoors;
+        const float fTan = CMaths::Tan(TheCamera.FindCamFOV() * (PI / 360.0f)) * CDraw::GetViewScale();
         TargetCoors = TheCamera.m_cameraMatrix.GetForward() -
-                      TheCamera.m_cameraMatrix.GetRight() * TargetX *
-                          CMaths::Tan(TheCamera.FindCamFOV() * (PI / 360.0f)) * CDraw::GetWideScreenScale() -
-                      TheCamera.m_cameraMatrix.GetUp() *
-                          (TargetY * CMaths::Tan(TheCamera.FindCamFOV() * (PI / 360.0f)) / CDraw::GetAspectRatio());
+                      TheCamera.m_cameraMatrix.GetRight() * TargetX * fTan * CDraw::GetWideScreenScale() -
+                      TheCamera.m_cameraMatrix.GetUp() * (TargetY * fTan / CDraw::GetAspectRatio());
         TargetCoors *= 200.0f;
         TargetCoors += TheCamera.m_cameraMatrix.GetTranslate();
 

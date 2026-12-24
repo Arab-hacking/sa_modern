@@ -223,7 +223,8 @@ void CRenderer::SetupDrawDistances()
     ms_fFogDrawDist = GetDrawToFog() ? ms_fFarClipPlane : 0.0f;
     // pixels on screen per metre of radius at a metre away: half the screen's height over tan(half the vertical FOV;
     // CDraw's is the horizontal one at 4:3)
-    ms_fFogPixelScale = RsGlobal.screenHeight * 0.5f / CMaths::Tan(DEGTORAD(CDraw::GetFOV() * 0.5f) * 0.75f);
+    ms_fFogPixelScale = RsGlobal.screenHeight * 0.5f / CMaths::Tan(DEGTORAD(CDraw::GetFOV() * 0.5f) * 0.75f) /
+                        CDraw::GetViewScale();
 
     float scan = SECTOR_SCAN_DIST;
     if (ms_lodDistScale > PC_LOD_DIST_SCALE_MAX)

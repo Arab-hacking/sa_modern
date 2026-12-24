@@ -1306,7 +1306,8 @@ bool BtxReadEdges(const uint8 *pFile, uint32 size, BtxEdges &edges)
             {
                 if (row != 0 && row != rows - 1 && column != 0 && column != columns - 1)
                     continue;
-                if (!AstcDecodeBlock(pData + (row * columns + column) * 16, format.blockWidth, format.blockHeight, texels))
+                if (!AstcDecodeBlock(pData + (row * columns + column) * 16, format.blockWidth, format.blockHeight,
+                                     texels))
                     continue;
                 const uint32 x = column * format.blockWidth, y = row * format.blockHeight;
                 for (uint32 i = 0; i < (uint32)format.blockHeight && y + i < height; i++)

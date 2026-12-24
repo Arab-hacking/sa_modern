@@ -809,8 +809,9 @@ static void SetSmoothGradients(bool8 on)
     WriteRegistryString("SmoothGradients", on ? "1" : "0");
 }
 
-// Display's HUD page (the user's request, 2026-12-14): HUD Aspect, 4:3 (0, the default: the HUD in the 4:3 box in the
-// middle, #5554) or Widescreen (1: each element at the screen's own edge, at its 4:3 shape), and HUD Scale, 50% to
+// Display's HUD page (the user's request, 2026-12-14): HUD Aspect, 4:3 (0: the HUD in the 4:3 box in the middle, #5554)
+// or Widescreen (1, the default since 2026-12-25, as the widescreen fixes have it: each element at the screen's own
+// edge, at its 4:3 shape), and HUD Scale, 50% to
 // 150% in steps of 10 (100 the default), around each element's anchor (CSprite2d::SetHudAnchor, which reads them every
 // frame, so a change shows at once). Kept in sa.ini, [Display] HudAspect and HudScale; a sa.ini without them gets the
 // defaults written, so the choice is there to find. A scale off the steps (sa.ini's own) is kept, clamped to 50-150
@@ -829,13 +830,50 @@ bool8 GetHudWidescreen()
     if (ChosenHudAspect < 0)
     {
         int32 value;
-        ChosenHudAspect = 0;
+        ChosenHudAspect = 1;
         if (!ReadRegistryNumber("HudAspect", &value))
-            WriteRegistryString("HudAspect", "0");
-        else if (value == 1)
-            ChosenHudAspect = 1;
+            WriteRegistryString("HudAspect", "1");
+        else if (value == 0)
+            ChosenHudAspect = 0;
     }
     return ChosenHudAspect != 0;
+}
+
+// A number of sa.ini's [Display] with no row in the menu, read once; a sa.ini without it gets the default written. The
+// caller's Lowest and Highest are UserSettings.cpp's too, which takes a value outside them as missing
+static int32 ReadDisplayNumber(const char *pName, int32 Default, int32 Lowest, int32 Highest)
+{
+    int32 value;
+    if (ReadRegistryNumber(pName, &value))
+        return CLAMP(value, Lowest, Highest);
+    char text[16];
+    sprintf(text, "%d", (int)Default);
+    WriteRegistryString(pName, text);
+    return Default;
+}
+
+int32 GetCutsceneBorders()
+{
+    static int32 Chosen = -1;
+    if (Chosen < 0)
+        Chosen = ReadDisplayNumber("CutsceneBorders", CUTSCENE_BORDERS_TOP | CUTSCENE_BORDERS_SIDES, 0, 3);
+    return Chosen;
+}
+
+bool8 GetFullscreenMap()
+{
+    static int32 Chosen = -1;
+    if (Chosen < 0)
+        Chosen = ReadDisplayNumber("FullscreenMap", 1, 0, 1);
+    return Chosen != 0;
+}
+
+int32 GetFovScalePercent()
+{
+    static int32 Chosen = -1;
+    if (Chosen < 0)
+        Chosen = ReadDisplayNumber("FovScale", 100, 50, 200);
+    return Chosen;
 }
 
 static void SetHudWidescreen(bool8 on)
@@ -1075,7 +1113,7 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen)
         m_PrefsShowLegend = false;
         for (int32 i = 0; i < NUM_MAP_LEGEND_GROUPS; i++)
             m_bShowLegendGroup[i] = true;
-        SetHudWidescreen(false);
+        SetHudWidescreen(true);
         SetHudScalePercent(100);
         break;
     }
@@ -3144,10 +3182,13 @@ void CMenuManager::UserInput()
         MousePosX = (Int32)((WinMousePosX - RsGlobal.screenWidth * (1.0f - 1.0f / CDraw::GetWideScreenScale()) * 0.5f) *
                             CDraw::GetWideScreenScale());
 
-    if (MousePosX < 0)
-        MousePosX = 0;
-    if (MousePosX > RsGlobal.screenWidth)
-        MousePosX = RsGlobal.screenWidth;
+    // the full-screen map goes past the 4:3 screen's sides
+    const Int32 MouseMinX = IsMapFullscreen() ? (Int32)StretchX(GetMapWindow().left) : 0;
+    const Int32 MouseMaxX = IsMapFullscreen() ? (Int32)StretchX(GetMapWindow().right) : RsGlobal.screenWidth;
+    if (MousePosX < MouseMinX)
+        MousePosX = MouseMinX;
+    if (MousePosX > MouseMaxX)
+        MousePosX = MouseMaxX;
     if (MousePosY < 0)
         MousePosY = 0;
     if (MousePosY > RsGlobal.screenHeight)

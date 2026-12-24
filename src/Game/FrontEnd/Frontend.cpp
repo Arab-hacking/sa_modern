@@ -668,10 +668,11 @@ void CMenuManager::DrawBackgroundOverlays()
     else if (DisplayTheMouse)
     {
         CFont::RenderFontBuffer();
-        Int32 MouseTop = StretchY(MAP_WINDOW_TOP);
-        Int32 MouseBottom = RsGlobal.screenHeight - StretchY(MAP_WINDOW_TOP);
-        Int32 MouseLeft = StretchX(MAP_WINDOW_LEFT);
-        Int32 MouseRight = RsGlobal.screenWidth - StretchX(MAP_WINDOW_LEFT);
+        const CRect MapWindow = GetMapWindow();
+        Int32 MouseTop = StretchY(MapWindow.top);
+        Int32 MouseBottom = StretchY(MapWindow.bottom);
+        Int32 MouseLeft = StretchX(MapWindow.left);
+        Int32 MouseRight = StretchX(MapWindow.right);
         // the map's crosshair, while it's being dragged
         if (CurrentScreen == SCR_MAP && CPad::GetPad(CurrentPadInUse)->GetLeftMouseButtonOn() && MousePosY > MouseTop &&
             MousePosY < MouseBottom && MousePosX > MouseLeft && MousePosX < MouseRight)
@@ -1881,6 +1882,32 @@ void CMenuManager::PrintStats()
 // all sites at once (alone and in pairs): 658 bytes at best, the same 115-odd instructions off.
 // (asm2, 2026-11-15) 1 to 24 identity inline probes (KeepIt(InOptionsMenu) or KeepIt(true)) at the end of the section test
 // change the code (13 to 178 masked).
+// The full-screen map, after ThirteenAG's GTASA.FusionFix (WidescreenFixesPack, GPLv3): the map has no frame, and its
+// window is the whole screen but for the strip with Back and the keys. The menus are laid out on a 4:3 screen in the
+// middle, so on a wider one the window goes past 0 and 640
+bool8 CMenuManager::IsMapFullscreen() const
+{
+    return CurrentScreen == SCR_MAP && InOptionsMenu && GetFullscreenMap();
+}
+
+CRect CMenuManager::GetMapWindow() const
+{
+    // CRect's constructor takes (left, bottom, right, top); the top is the smaller y, as in the places it's used
+    if (!IsMapFullscreen())
+        return CRect(MAP_WINDOW_LEFT, MAP_WINDOW_BOTTOM, MAP_WINDOW_RIGHT, MAP_WINDOW_TOP);
+    const float half = MAP_CENTRE_X * MAX(1.0f, CDraw::GetWideScreenScale());
+    return CRect(MAP_CENTRE_X - half, MAP_WINDOW_BOTTOM, MAP_CENTRE_X + half, 0.0f);
+}
+
+// Where the map's middle may be on one axis: its edges stay outside the window's, and a map smaller than the window
+// (the full-screen one, zoomed out on a wide screen) is in the window's middle
+static float LimitMapCentre(float Centre, float Half, float From, float To)
+{
+    if (Half * 2.0f <= To - From)
+        return (From + To) * 0.5f;
+    return CLAMP(Centre, To - Half, From + Half);
+}
+
 void CMenuManager::PrintMap()
 {
     static bool8 status;
@@ -1934,10 +1961,12 @@ void CMenuManager::PrintMap()
     float SECTION_SCALE = (NEW_MAP_SCALE / (CRadar::ms_nNumTiles / 2.0f));
     float SECTION_BLANK_SCALE = (NEW_MAP_SCALE / 5.0f);
 
-    Int32 max_n = StretchY(MAP_WINDOW_TOP);
-    Int32 max_s = StretchY(MAP_WINDOW_BOTTOM);
-    Int32 max_w = StretchX(MAP_WINDOW_LEFT);
-    Int32 max_e = StretchX(MAP_WINDOW_RIGHT);
+    const CRect MapWindow = GetMapWindow();
+    const bool8 bFullscreen = IsMapFullscreen();
+    Int32 max_n = StretchY(MapWindow.top);
+    Int32 max_s = StretchY(MapWindow.bottom);
+    Int32 max_w = StretchX(MapWindow.left);
+    Int32 max_e = StretchX(MapWindow.right);
 
     float xxx = StretchX((MAP_OFFSET_X - NEW_MAP_SCALE));
     float yyy = StretchY(MAP_OFFSET_Y - NEW_MAP_SCALE);
@@ -1972,7 +2001,7 @@ void CMenuManager::PrintMap()
         }
         else
         {
-            CSprite2d::DrawRect(CRect(0.0f, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight),
+            CSprite2d::DrawRect(CRect(MIN(max_w, 0), 0.0f, MAX(max_e, RsGlobal.screenWidth), RsGlobal.screenHeight),
                                 CRGBA(111, 137, 170, 255));
             for (i = 0; i < CRadar::ms_nNumTiles; i++)
             {
@@ -2064,17 +2093,28 @@ void CMenuManager::PrintMap()
         uint8 BorderX = StretchX(MAP_BORDER_SIZE);
         uint8 BorderY = StretchY(MAP_BORDER_SIZE);
 
-        // grey round the map, then black borders inside it
-        CSprite2d::DrawRect(CRect(0.0f, 0.0f, RsGlobal.screenWidth, max_n), CRGBA(100, 100, 100, 255));
-        CSprite2d::DrawRect(CRect(0.0f, max_s, RsGlobal.screenWidth, RsGlobal.screenHeight), CRGBA(100, 100, 100, 255));
-        CSprite2d::DrawRect(CRect(0.0f, 0.0f, max_w, RsGlobal.screenHeight), CRGBA(100, 100, 100, 255));
-        CSprite2d::DrawRect(CRect(max_e, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight), CRGBA(100, 100, 100, 255));
-        CSprite2d::DrawRect(CRect(0.0f, 0.0f, RsGlobal.screenWidth, max_n - BorderY), CRGBA(0, 0, 0, 255));
-        CSprite2d::DrawRect(CRect(0.0f, max_s + BorderY, RsGlobal.screenWidth, RsGlobal.screenHeight),
-                            CRGBA(0, 0, 0, 255));
-        CSprite2d::DrawRect(CRect(0.0f, 0.0f, max_w - BorderX, RsGlobal.screenHeight), CRGBA(0, 0, 0, 255));
-        CSprite2d::DrawRect(CRect(max_e + BorderX, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight),
-                            CRGBA(0, 0, 0, 255));
+        // grey round the map, then black borders inside it (the full-screen map has them below it only)
+        if (bFullscreen)
+        {
+            CSprite2d::DrawRect(CRect(max_w - 5, max_s, max_e + 5, RsGlobal.screenHeight), CRGBA(100, 100, 100, 255));
+            CSprite2d::DrawRect(CRect(max_w - 5, max_s + BorderY, max_e + 5, RsGlobal.screenHeight),
+                                CRGBA(0, 0, 0, 255));
+        }
+        else
+        {
+            CSprite2d::DrawRect(CRect(0.0f, 0.0f, RsGlobal.screenWidth, max_n), CRGBA(100, 100, 100, 255));
+            CSprite2d::DrawRect(CRect(0.0f, max_s, RsGlobal.screenWidth, RsGlobal.screenHeight),
+                                CRGBA(100, 100, 100, 255));
+            CSprite2d::DrawRect(CRect(0.0f, 0.0f, max_w, RsGlobal.screenHeight), CRGBA(100, 100, 100, 255));
+            CSprite2d::DrawRect(CRect(max_e, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight),
+                                CRGBA(100, 100, 100, 255));
+            CSprite2d::DrawRect(CRect(0.0f, 0.0f, RsGlobal.screenWidth, max_n - BorderY), CRGBA(0, 0, 0, 255));
+            CSprite2d::DrawRect(CRect(0.0f, max_s + BorderY, RsGlobal.screenWidth, RsGlobal.screenHeight),
+                                CRGBA(0, 0, 0, 255));
+            CSprite2d::DrawRect(CRect(0.0f, 0.0f, max_w - BorderX, RsGlobal.screenHeight), CRGBA(0, 0, 0, 255));
+            CSprite2d::DrawRect(CRect(max_e + BorderX, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight),
+                                CRGBA(0, 0, 0, 255));
+        }
 
         if (status)
         {
@@ -2085,7 +2125,7 @@ void CMenuManager::PrintMap()
                 CFont::SetFontStyle(FO_FONT_STYLE_HEADING);
                 // Fix from SilentPatch (MIT, by Silent): the area name may run to the screen's right edge.
                 // PC wraps it at x 640 in pixels, the 640-wide screen's edge but not this one's
-                CFont::SetWrapx(RsGlobal.screenWidth);
+                CFont::SetWrapx(MAX(max_e, RsGlobal.screenWidth));
                 CFont::SetDropColor(CRGBA(0, 0, 0, 255));
                 CFont::SetScale(StretchX(0.8f), StretchY(0.8f));
                 CFont::SetColor(CRGBA(225, 225, 225, 255));
@@ -3001,10 +3041,11 @@ void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu)
             static UInt32 LastMapPress;
             CVector2D radarPt;
             CVector2D screenPt;
-            Int32 max_n = MAP_WINDOW_TOP;
-            Int32 max_s = MAP_WINDOW_BOTTOM;
-            Int32 max_w = MAP_WINDOW_LEFT;
-            Int32 max_e = MAP_WINDOW_RIGHT;
+            const CRect MapWindow = GetMapWindow();
+            Int32 max_n = MapWindow.top;
+            Int32 max_s = MapWindow.bottom;
+            Int32 max_w = MapWindow.left;
+            Int32 max_e = MapWindow.right;
 
             FrontEndMenuManager.DisplayingMap = true;
 
@@ -3164,8 +3205,8 @@ void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu)
                 if (DisplayTheMouse)
                 {
                     ScrollSpeed = MAP_SCROLL_SPEED_MOUSE;
-                    if (MousePosY > StretchY(MAP_WINDOW_TOP) && MousePosY < StretchY(MAP_WINDOW_BOTTOM) && MousePosX > StretchX(MAP_WINDOW_LEFT) &&
-                        MousePosX < StretchX(MAP_WINDOW_RIGHT))
+                    if (MousePosY >= StretchY(MapWindow.top) && MousePosY < StretchY(MapWindow.bottom) &&
+                        MousePosX >= StretchX(MapWindow.left) && MousePosX <= StretchX(MapWindow.right))
                     {
                         CRadar::TransformRealWorldPointToRadarSpace(radarPt,
                                                                     CVector2D(CVector(MAP_AREA_X, MAP_AREA_Y, 0.0f)));
@@ -3182,6 +3223,8 @@ void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu)
                                 YAxis = -(MAP_AXIS_MAX - MousePosY / StretchY(MAP_CENTRE_Y) * MAP_AXIS_MAX);
                             else if (MousePosY > RsGlobal.screenHeight / 2)
                                 YAxis = (MousePosY - StretchY(MAP_CENTRE_Y)) / StretchY(MAP_CENTRE_Y) * MAP_AXIS_MAX;
+                            // no faster past the 4:3 screen's sides
+                            XAxis = (int16)CLAMP(XAxis, -MAP_AXIS_MAX, MAP_AXIS_MAX);
                         }
                         else
                         {
@@ -3327,15 +3370,8 @@ void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu)
                     }
                 }
 
-                CalculateMapLimits(&map_limit_top, &map_limit_bottom, &map_limit_left, &map_limit_right);
-                if (map_limit_left > max_w)
-                    MAP_OFFSET_X -= map_limit_left - max_w;
-                if (map_limit_right < max_e)
-                    MAP_OFFSET_X += max_e - map_limit_right;
-                if (map_limit_top > max_n)
-                    MAP_OFFSET_Y -= map_limit_top - max_n;
-                if (map_limit_bottom < max_s)
-                    MAP_OFFSET_Y += max_s - map_limit_bottom;
+                MAP_OFFSET_X = LimitMapCentre(MAP_OFFSET_X, NEW_MAP_SCALE, max_w, max_e);
+                MAP_OFFSET_Y = LimitMapCentre(MAP_OFFSET_Y, NEW_MAP_SCALE, max_n, max_s);
 
                 if (MAP_AREA_X > CRadar::ms_fMapHalfWidth)
                     MAP_AREA_X = CRadar::ms_fMapHalfWidth;
@@ -3651,6 +3687,7 @@ void CMenuManager::ProcessStreaming(bool8 bLoadAllModels)
 
         float xxx = MAP_OFFSET_X - NEW_MAP_SCALE;
         float yyy = MAP_OFFSET_Y - NEW_MAP_SCALE;
+        const CRect MapWindow = GetMapWindow();
 
         // stream in the map's sections (12x12) on screen or within three sections of it, and drop the others (as
         // Android's Menu_MapUpdate, with PC's screen edges)
@@ -3658,10 +3695,10 @@ void CMenuManager::ProcessStreaming(bool8 bLoadAllModels)
         {
             for (uint8 j = 0; j < CRadar::ms_nNumTiles; j++)
             {
-                if (xxx + i * SECTION_SCALE > MAP_WINDOW_LEFT - SECTION_SCALE * MAP_STREAM_MARGIN &&
-                    yyy + j * SECTION_SCALE > MAP_WINDOW_TOP - SECTION_SCALE * MAP_STREAM_MARGIN &&
-                    xxx + (i + 1) * SECTION_SCALE < MAP_WINDOW_RIGHT + SECTION_SCALE * MAP_STREAM_MARGIN &&
-                    yyy + (j + 1) * SECTION_SCALE < MAP_WINDOW_BOTTOM + SECTION_SCALE * MAP_STREAM_MARGIN)
+                if (xxx + i * SECTION_SCALE > MapWindow.left - SECTION_SCALE * MAP_STREAM_MARGIN &&
+                    yyy + j * SECTION_SCALE > MapWindow.top - SECTION_SCALE * MAP_STREAM_MARGIN &&
+                    xxx + (i + 1) * SECTION_SCALE < MapWindow.right + SECTION_SCALE * MAP_STREAM_MARGIN &&
+                    yyy + (j + 1) * SECTION_SCALE < MapWindow.bottom + SECTION_SCALE * MAP_STREAM_MARGIN)
                     CRadar::RequestMapSection(i, j);
                 else
                     CRadar::RemoveMapSection(i, j);

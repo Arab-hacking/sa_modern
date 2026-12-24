@@ -264,14 +264,14 @@ static void FindTileLayout(int32 numTiles)
         gTileLayout.lineLength = usualLength;
 
     static const char *const stepNames[NUM_TILE_STEPS] = {"east", "west", "south", "north"};
-    printf("bpc: the radar's %d tiles fit best as lines of %d, going %s, the lines going %s (%.1f; as the game's, in lines "
-           "of %d: %.1f)%s\n",
+    printf("bpc: the radar's %d tiles fit best as lines of %d, going %s, the lines going %s (%.1f; as the game's, in "
+           "lines of %d: %.1f)%s\n",
            numTiles, best.lineLength, stepNames[best.next], stepNames[best.nextLine], bestFit, usualLength, usualFit,
            bFound ? "" : ": the game's order is kept");
 }
 
-// sa.ini's RadarMapSize ([Game]): the archives' picture's width in metres, or 0 for tiles as large as the game's (but not
-// a picture of less than the game's map)
+// sa.ini's RadarMapSize ([Game]): the archives' picture's width in metres, or 0 for tiles as large as the game's (but
+// not a picture of less than the game's map)
 static float GetArchiveMapHalfWidth(int32 numTiles)
 {
     char value[16];
@@ -323,8 +323,8 @@ static void FindArchiveTiles()
     CRadar::ms_fTileSize = CRadar::ms_fMapHalfWidth * 2.0f / CRadar::ms_nNumTiles;
     // the radar's corners are at most this far from its middle
     CRadar::ms_nTilesAround = CMaths::Ceil(RADAR_MAX_RANGE * 1.4142135f / CRadar::ms_fTileSize);
-    printf("bpc: the radar's map is %d x %d tiles of %.0f m, %.0f m wide (sa.ini's RadarMapSize)\n", CRadar::ms_nNumTiles,
-           CRadar::ms_nNumTiles, CRadar::ms_fTileSize, CRadar::ms_fMapHalfWidth * 2.0f);
+    printf("bpc: the radar's map is %d x %d tiles of %.0f m, %.0f m wide (sa.ini's RadarMapSize)\n",
+           CRadar::ms_nNumTiles, CRadar::ms_nNumTiles, CRadar::ms_fTileSize, CRadar::ms_fMapHalfWidth * 2.0f);
 }
 
 struct sAirStripStruct
@@ -1582,7 +1582,8 @@ void CRadar::StreamRadarSections(int32 x, int32 y)
     {
         for (int32 j = 0; j < ms_nNumTiles; j++)
         {
-            if (i < x - ms_nTilesAround || i > x + ms_nTilesAround || j < y - ms_nTilesAround || j > y + ms_nTilesAround)
+            if (i < x - ms_nTilesAround || i > x + ms_nTilesAround || j < y - ms_nTilesAround ||
+                j > y + ms_nTilesAround)
                 RemoveMapSection(i, j);
             else
                 RequestMapSection(i, j);

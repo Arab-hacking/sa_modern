@@ -1376,8 +1376,13 @@ void CHud::DrawHelpText()
 
                 uint8 nWideScreenOffset = 0;
                 // below the cutscene borders, which PC's Widescreen row left out and are always drawn now (#5554)
+                // (as far as this screen's top one is high: PC's, on a 4:3 screen, is 0.1009 of the height)
                 if (TheCamera.m_WideScreenOn)
-                    nWideScreenOffset = HUD_HELP_WIDESCREEN_DROP;
+                {
+                    CRect Picture;
+                    TheCamera.GetScreenRect(Picture);
+                    nWideScreenOffset = HUD_HELP_WIDESCREEN_DROP * Picture.top / (RsGlobal.screenHeight * 0.1009f);
+                }
 
                 // 150 is HUD_HELP_BOX_Y_OFFSET, written as an int: the original adds it to the byte offset before the
                 // float

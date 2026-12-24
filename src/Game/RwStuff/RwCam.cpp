@@ -53,7 +53,8 @@ void CameraSize(RwCamera *camera, RwRect *rect, RwReal viewWindow, RwReal aspect
         // aspectRatio CDraw's 4:3), the horizontal one the screen's, so the pixels stay square (Hor+). PC stretched a
         // full-screen mode's 4:3 view over the screen (vw.x = viewWindow, vw.y = viewWindow / aspectRatio), and gave a
         // window its own aspect at viewWindow's width (Vert-)
-        vw.y = viewWindow / aspectRatio;
+        // GetViewScale is the cutscene borders' and FovScale's
+        vw.y = viewWindow * CDraw::GetViewScale() / aspectRatio;
         vw.x = vw.y * rect->w / rect->h;
 
         RwCameraSetViewWindow(camera, &vw);

@@ -351,7 +351,11 @@ void CFont::InitPerFrame()
 // PC's has no Japanese, Korean or Russian branch, and only clips against the screen's edges.
 void CFont::PrintChar(float x, float y, uint8 Character)
 {
-    if (y < 0.0f || RsGlobal.screenHeight < y || x < 0.0f || RsGlobal.screenWidth < x)
+    // (not PC's: the full-screen map's window, where its area's name is, goes past the 4:3 screen's right edge)
+    float right = RsGlobal.screenWidth;
+    if (right < x && FrontEndMenuManager.m_bMenuActive && FrontEndMenuManager.IsMapFullscreen())
+        right = FrontEndMenuManager.StretchX(FrontEndMenuManager.GetMapWindow().right);
+    if (y < 0.0f || RsGlobal.screenHeight < y || x < 0.0f || right < x)
         return;
 
     // a pad's button glyph (#5634): square, in the box PC gives its PS2 symbols

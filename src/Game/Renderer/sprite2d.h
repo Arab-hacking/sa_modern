@@ -22,6 +22,12 @@
 // (false: 4:3, the default) and HUD Scale in percent (50 to 150, 100 the default)
 bool8 GetHudWidescreen();
 int32 GetHudScalePercent();
+// sa.ini's [Display] CutsceneBorders, FullscreenMap and FovScale (Frontend_PC.cpp)
+#define CUTSCENE_BORDERS_TOP 1  // and the bottom
+#define CUTSCENE_BORDERS_SIDES 2
+int32 GetCutsceneBorders();
+bool8 GetFullscreenMap();
+int32 GetFovScalePercent();
 
 class CSprite2d
 {

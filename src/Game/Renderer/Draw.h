@@ -19,6 +19,7 @@ protected:
     static float ms_fLODDistance;
     static float ms_fFOV;
     static float ms_fAspectRatio;
+    static float ms_fViewScale;  // not PC's: GetViewScale
     static int32 Drawn;
     static int32 NotDrawn;
 public:
@@ -45,6 +46,16 @@ public:
     // The screen's width to height over 4:3's (16:9 1.333, 21:9 1.75, 32:9 2.667, 5:4 0.9375): how much wider than
     // 4:3's the horizontal view is, in tangent
     static float GetWideScreenScale();
+    // How much larger the view is than the camera's field of view, in tangent and both ways (1 is PC's): FovScale in
+    // play, and under the cutscene borders on a screen wider than 4:3 the part of the picture they leave. SetFOV works
+    // it out, so it's one value for the whole frame
+    static float GetViewScale() { return ms_fViewScale; }
+    // The part of the screen the cutscene borders leave, in fractions of its height (top, bottom) and width (side)
+    struct CutsceneFrame
+    {
+        float viewScale, top, bottom, side;
+    };
+    static CutsceneFrame GetCutsceneFrame();
     // libGTASA's DWARF declares it here (Draw.h:57) and nothing has code for it; PC's copy is Main.obj's 53d480,
     // `ret`, ahead of Main.cpp's own copies as a precompiled record this early is (pch7)
     static void InitialiseFog() {}

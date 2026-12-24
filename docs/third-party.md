@@ -107,5 +107,13 @@ the matching builds were unchanged).
 - **Each fix is credited where it is:** a `// Fix from SilentPatch (MIT, by Silent): <what>` comment at the code, and
   "from SilentPatch" in its pull request and in its entry on the wiki's
   [Fixes](https://github.com/Almamu/sa_modern/wiki/Fixes) page.
-- **Only SilentPatch, only for fixes.** The decompiled code comes from the Android decompilation and our own reversing
-  alone, and no other fix or patch project, mod or decompilation is a source.
+- **Only SilentPatch, only for fixes** (and WidescreenFixesPack, below). The decompiled code comes from the Android
+  decompilation and our own reversing alone, and no other fix or patch project, mod or decompilation is a source.
+
+## Widescreen fixes from WidescreenFixesPack
+
+The cutscene borders by the screen's shape with the view that goes with them, the full-screen pause map and the view's
+width setting follow GTASA.FusionFix of ThirteenAG's WidescreenFixesPack (the user's request, 2026-12-24;
+https://github.com/ThirteenAG/WidescreenFixesPack, `source/GTASA.FusionFix` at `0a74080a`, GPLv3 as this project). It
+patches the released exe at run time; here the borders' arithmetic is taken (`CDraw::GetCutsceneFrame`, credited there)
+and the rest is written anew on the game's own source, with no hooks or byte patches.

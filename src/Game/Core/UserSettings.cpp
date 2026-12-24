@@ -314,8 +314,13 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Display", "RadarMode", "0 the map and blips, 1 the blips only, 2 off"},
     {"Display", "MapLegend", "0 or 1"},
     {"Display", "Widescreen", "PC's Widescreen row: kept, not used (the game is always widescreen)"},
-    {"Display", "HudAspect", "0 the HUD in a 4:3 box in the middle (the default), 1 at the screen's edges (Widescreen)"},
+    {"Display", "HudAspect", "0 the HUD in a 4:3 box in the middle, 1 at the screen's edges (Widescreen, the default)"},
     {"Display", "HudScale", "The HUD's size in percent, 50 to 150 (100 the default); not the menus"},
+    {"Display", "CutsceneBorders",
+     "The cutscenes' black borders: 0 none, 1 at the top and bottom, 2 at the sides, 3 where the screen's shape needs"
+     " them (the default)"},
+    {"Display", "FullscreenMap", "1 the pause menu's map fills the screen (the default), 0 PC's map in a frame"},
+    {"Display", "FovScale", "The view's width in play in percent, 50 to 200 (100 the default); not in cutscenes"},
     {"Display", "SubtitleSize", "The subtitles' size in percent, 50 to 200 (100 the default)"},
     {"Display", "SubtitleColour", "0 white (the default), 1 yellow, 2 cyan, 3 green, 4 orange, 5 pink"},
     {"Display", "SubtitleBackground", "0 none (the default), 1 black, 2 grey, 3 dark blue"},
@@ -1164,7 +1169,10 @@ const NamedKey NamedKeys[] = {
     {"DrawDistanceToFog", "Display", "DrawDistanceToFog", false, NamedKey::BOOL, 0, 1, "1"},  // #5729
     {"FixAlphaEdges", "Display", "FixAlphaEdges", false, NamedKey::BOOL, 0, 1, "1"},  // #5749
     {"MenuStyle", "Display", "MenuStyle", false, NamedKey::BOOL, 0, 1, "1"},  // #5680
-    {"HudAspect", "Display", "HudAspect", false, NamedKey::BOOL, 0, 1, "0"},  // Display's HUD page
+    {"HudAspect", "Display", "HudAspect", false, NamedKey::BOOL, 0, 1, "1"},  // Display's HUD page
+    {"CutsceneBorders", "Display", "CutsceneBorders", false, NamedKey::NUMBER, 0, 3, "3"},
+    {"FullscreenMap", "Display", "FullscreenMap", false, NamedKey::BOOL, 0, 1, "1"},
+    {"FovScale", "Display", "FovScale", false, NamedKey::NUMBER, 50, 200, "100"},
     {"HudScale", "Display", "HudScale", false, NamedKey::NUMBER, 50, 150, "100"},
     {"SubtitleSize", "Display", "SubtitleSize", false, NamedKey::NUMBER, 50, 200, "100"},
     {"SubtitleColour", "Display", "SubtitleColour", false, NamedKey::NUMBER, 0, 5, "0"},

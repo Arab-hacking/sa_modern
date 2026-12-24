@@ -106,6 +106,7 @@ The release notes list each fix. `data/script/README.txt` and `data/README-data-
   | Frame limit, Vertical Sync, Frame Pacing | Screen | `FrameLimit`, `VerticalSync`, `FramePacing` |
   | The PlayStation 2's menu (tabs, the default) or PC's | Interface, Menu Style | `MenuStyle` |
   | HUD Mode, Radar Mode, HUD Aspect (4:3 box or screen edges), HUD Scale; subtitle size, colour and background | HUD; Interface, Subtitles | `HUD`, `RadarMode`, `HudAspect`, `HudScale`, `Subtitle*` |
+  | Widescreen: the cutscenes' borders, the pause map over the whole screen, a wider or narrower view | no menu rows | `CutsceneBorders`, `FullscreenMap`, `FovScale` |
   | Streaming: how much of the world is kept loaded, and how much it loads per frame and ahead of the camera | no menu rows | `StreamingMemoryMB`, `StreamingBudgetMs`, `StreamingLookAheadMs`, `SkyStreaming` and the other `Streaming*` keys |
 
   A setting docs/settings.md lists may be newer than your release (`DrawDistanceToFog`, `FixAlphaEdges` and the

@@ -2390,6 +2390,7 @@ void CCam::Process_FollowPedWithMouse(const CVector &ThisCamsTarget, float Targe
     float fTanFOV = CMaths::Tan(0.5f * DEGTORAD(FOV));
     // PC tested its Widescreen row here with the same arms; the row is gone (#5554), and the Hor+ view's near plane is
     // wider
+    fTanFOV *= CDraw::GetViewScale();
     fTanFOV = fTanFOV * CDraw::GetAspectRatio() * fTweakFOV * CDraw::GetWideScreenScale();
 
     float fNearClip = RwCameraGetNearClipPlane(Scene.camera);
@@ -2415,7 +2416,7 @@ void CCam::Process_FollowPedWithMouse(const CVector &ThisCamsTarget, float Targe
             Source = Source + 0.3f * (vecTargetCoords - Source);
 
         fNearClip = RwCameraGetNearClipPlane(Scene.camera);
-        fNearClipWidth = fNearClip * CMaths::Tan(0.5f * DEGTORAD(FOV)) * CDraw::GetAspectRatio() * fTweakFOV * CDraw::GetWideScreenScale();
+        fNearClipWidth = fNearClip * fTanFOV;
         pFindEntity = CWorld::TestSphereAgainstWorld(Source + fNearClip * Front, fNearClipWidth, NULL, true, true,
                                                      false, true, false, false);
 
@@ -4252,8 +4253,9 @@ void CCam::Process_Cam_TwoPlayer_InCarAndShooting()
             {
                 CVector TempRight = CrossProduct(Front, Up);
 
-                TargetCoors = Front + TempRight * X_Targetting * CMaths::Tan(FOV * (PI / 180.0f) * 0.5f) * CDraw::GetWideScreenScale() -
-                              Up * (CMaths::Tan(FOV * (PI / 180.0f) * 0.5f) / CDraw::GetAspectRatio() * Y_Targetting);
+                const float fTan = CMaths::Tan(FOV * (PI / 180.0f) * 0.5f) * CDraw::GetViewScale();
+                TargetCoors = Front + TempRight * X_Targetting * fTan * CDraw::GetWideScreenScale() -
+                              Up * (fTan / CDraw::GetAspectRatio() * Y_Targetting);
 
                 TargetCoors *= pWeaponInfo->GetWeaponRange() * 3.0f;
                 TargetCoors += Source;
@@ -4467,8 +4469,9 @@ CEntity *CCam::Get_TwoPlayer_AimVector(CVector &vecFront)
     else
     {
         CVector TempRight = CrossProduct(Front, Up);
-        vecFront = Front + TempRight * X_Targetting * CMaths::Tan(FOV * (PI / 180.0f) * 0.5f) * CDraw::GetWideScreenScale() -
-                   Up * (CMaths::Tan(FOV * (PI / 180.0f) * 0.5f) * Y_Targetting / CDraw::GetAspectRatio());
+        const float fTan = CMaths::Tan(FOV * (PI / 180.0f) * 0.5f) * CDraw::GetViewScale();
+        vecFront = Front + TempRight * X_Targetting * fTan * CDraw::GetWideScreenScale() -
+                   Up * (fTan * Y_Targetting / CDraw::GetAspectRatio());
     }
     vecFront.Normalise();
 
@@ -4684,6 +4687,7 @@ void CCamera::AvoidTheGeometry(const CVector &TheCamPos, const CVector &TheTarge
     float fTanFOV = CMaths::Tan(0.5f * DEGTORAD(fFOV));
     // PC tested its Widescreen row here with the same arms; the row is gone (#5554), and the Hor+ view's near plane is
     // wider
+    fTanFOV *= CDraw::GetViewScale();
     fTanFOV = fTanFOV * CDraw::GetAspectRatio() * fAvoidTweakFOV * CDraw::GetWideScreenScale();
 
     float fNearClip = RwCameraGetNearClipPlane(Scene.camera);
@@ -4856,6 +4860,23 @@ void CCamera::GetScreenRect(CRect &rect)
                    WIDESCREEN_TOP_RAISE * (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT));
         rect.bottom = RsGlobal.screenHeight - m_ScreenReductionPercentage / 100.0f * (RsGlobal.screenHeight / 2) -
                       WIDESCREEN_BOTTOM_RAISE * (RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT));
+        // a wider screen's borders are its own (CDraw::GetCutsceneFrame), and CutsceneBorders leaves out either pair
+        if (CDraw::GetWideScreenScale() > 1.0f)
+        {
+            const CDraw::CutsceneFrame frame = CDraw::GetCutsceneFrame();
+            rect.top = frame.top * RsGlobal.screenHeight;
+            rect.bottom = (1.0f - frame.bottom) * RsGlobal.screenHeight;
+            if (GetCutsceneBorders() & CUTSCENE_BORDERS_SIDES)
+            {
+                rect.left = frame.side * RsGlobal.screenWidth;
+                rect.right = (1.0f - frame.side) * RsGlobal.screenWidth;
+            }
+        }
+        if (!(GetCutsceneBorders() & CUTSCENE_BORDERS_TOP))
+        {
+            rect.top = 0.0f;
+            rect.bottom = RsGlobal.screenHeight;
+        }
     }
     else
     {
@@ -4877,9 +4898,18 @@ void CCamera::DrawBordersForWideScreen()
 
     RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
 
-    CSprite2d::DrawRect(CRect(-5.0f, screenRect.top, RsGlobal.screenWidth + 5, -5.0f), CRGBA(0, 0, 0, 255));
-    CSprite2d::DrawRect(CRect(-5.0f, RsGlobal.screenHeight + 5, RsGlobal.screenWidth + 5, screenRect.bottom),
-                        CRGBA(0, 0, 0, 255));
+    // PC always drew the first two; one that's off isn't drawn, as it would leave a line at the edge
+    if (screenRect.top > 0.0f)
+        CSprite2d::DrawRect(CRect(-5.0f, screenRect.top, RsGlobal.screenWidth + 5, -5.0f), CRGBA(0, 0, 0, 255));
+    if (screenRect.bottom < RsGlobal.screenHeight)
+        CSprite2d::DrawRect(CRect(-5.0f, RsGlobal.screenHeight + 5, RsGlobal.screenWidth + 5, screenRect.bottom),
+                            CRGBA(0, 0, 0, 255));
+    if (screenRect.left > 0.0f)
+    {
+        CSprite2d::DrawRect(CRect(-5.0f, RsGlobal.screenHeight + 5, screenRect.left, -5.0f), CRGBA(0, 0, 0, 255));
+        CSprite2d::DrawRect(CRect(screenRect.right, RsGlobal.screenHeight + 5, RsGlobal.screenWidth + 5, -5.0f),
+                            CRGBA(0, 0, 0, 255));
+    }
 }
 
 void CCamera::Enable1rstPersonCamCntrlsScript()
@@ -4938,10 +4968,11 @@ bool CCamera::Find3rdPersonCamTargetVector(float fRange, CVector vecGunMuzzle, C
     fScreenPosMult = (m_f3rdPersonCHairMultX - 0.5f) * 2.0f;
     // the crosshair's place across the screen: the HUD draws it on its 4:3 screen in the middle (#5554), so its
     // offset is a fraction of 4:3's half width, as on PC, whatever the Hor+ view's width
-    float fRightMult = CMaths::Tan(fScreenAngle) * fScreenPosMult;
+    float fRightMult = CMaths::Tan(fScreenAngle) * CDraw::GetViewScale() * fScreenPosMult;
 
     fScreenPosMult = (0.5f - m_f3rdPersonCHairMultY) * 2.0f;
-    float fUpMult = fScreenPosMult * (1.0f / CDraw::GetAspectRatio()) * CMaths::Tan(fScreenAngle);
+    float fUpMult =
+        fScreenPosMult * (1.0f / CDraw::GetAspectRatio()) * CMaths::Tan(fScreenAngle) * CDraw::GetViewScale();
 
     vecSource = Cams[ActiveCam].Source;
     vecTarget = Cams[ActiveCam].Front;
@@ -4969,7 +5000,8 @@ float CCamera::Find3rdPersonQuickAimPitch()
 {
     float fScreenAngle = DEGTORAD(Cams[ActiveCam].FOV * 0.5f);
     float fScreenPosMult = (0.5f - m_f3rdPersonCHairMultY) * 2.0f;
-    float fUpMult = fScreenPosMult * (1.0f / CDraw::GetAspectRatio()) * CMaths::Tan(fScreenAngle);
+    float fUpMult =
+        fScreenPosMult * (1.0f / CDraw::GetAspectRatio()) * CMaths::Tan(fScreenAngle) * CDraw::GetViewScale();
 
     float fPitch = Cams[ActiveCam].Alpha + CMaths::ATan(fUpMult);
     return -fPitch;
@@ -5281,8 +5313,9 @@ void CCamera::CalculateFrustumPlanes(bool bMirrored)
 {
     float fov = CDraw::GetFOV() * (3.1415f / 180.0f) * 0.5f;
     // the Hor+ view's wider horizontal extent (#5554); PC's top and bottom planes take the same angle
-    if (CDraw::GetWideScreenScale() != 1.0f)
-        fov = CMaths::ATan(CMaths::Tan(fov) * CDraw::GetWideScreenScale());
+    const float wide = CDraw::GetWideScreenScale() * CDraw::GetViewScale();
+    if (wide != 1.0f)
+        fov = CMaths::ATan(CMaths::Tan(fov) * wide);
     float fCos = CMaths::Cos(fov);
     float fSin = CMaths::Sin(fov);
 
@@ -11011,11 +11044,12 @@ void CCam::Process_AimWeapon(const CVector &ThisCamsTarget, float TargetOrientat
         fScreenAngle = (PI / 180.0f) * (FOV * 0.5f);
         fScreenPosMult = (CCamera::m_f3rdPersonCHairMultX - 0.5f) * 2.0f;
         // the crosshair is on the HUD's 4:3 screen in the middle (#5554): a fraction of 4:3's half width, as on PC
-        fAimAngleBeta = CMaths::ATan(CMaths::Tan(fScreenAngle) * fScreenPosMult);
+        const float fTan = CMaths::Tan(fScreenAngle) * CDraw::GetViewScale();
+        fAimAngleBeta = CMaths::ATan(fTan * fScreenPosMult);
 
         fScreenPosMult = (0.5f - CCamera::m_f3rdPersonCHairMultY) * 2.0f;
         fAspectR = CDraw::GetAspectRatio();
-        fAimAngleAlpha = CMaths::ATan(CMaths::Tan(fScreenAngle) * (fScreenPosMult * (1.0f / fAspectR)));
+        fAimAngleAlpha = CMaths::ATan(fTan * (fScreenPosMult * (1.0f / fAspectR)));
 
         FIGHT_AIM_TOWARD_TARGET = 0.0f;
     }

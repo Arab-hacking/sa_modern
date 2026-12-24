@@ -14,7 +14,7 @@ RwTexture *RwTextureGtaStreamRead(RwStream *stream);
 // BTX textures, not PC's (TxdLoad.cpp's end). A BTX file as the native texture chunk RwTextureGtaStreamRead reads; false
 // and why if it can't be used. Any thread may call it
 bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, const char *&pWhy);
-// the colours along a BTX file's four edges, each from left to right or from top to bottom (the radar's tiles: Radar.cpp)
+// the colours along a BTX file's four edges, each from left to right or from top to bottom (Radar.cpp's tiles)
 #define BTX_EDGE_SAMPLES 32
 struct BtxEdges
 {

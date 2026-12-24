@@ -609,6 +609,9 @@ public:
     void PrintRadioStationList();
     void PrintStats();
     void PrintMap();
+    // not PC's: the big map fills the screen (FullscreenMap), and its window in the menus' 640 x 448
+    bool8 IsMapFullscreen() const;
+    CRect GetMapWindow() const;
     void PrintBrief();
     Int32 DisplaySlider(float ScreenX, float ScreenY, float StartHeight, float EndHeight, float Length, float Value,
                         int seg_size);

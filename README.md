@@ -432,7 +432,8 @@ macOS. [CONTRIBUTING.md](CONTRIBUTING.md) has the rules.
 `main` (`git fetch upstream && git merge upstream/main`, pushed over SSH, as the merge needs a merge commit).
 
 Code and data may only be copied from the Android decompilation (`../gtasa-android`) and its migrated IDA database,
-and fixes may be taken from SilentPatch (MIT, credited at the code). Don't look at other GTA decompilations or
+and fixes may be taken from SilentPatch (MIT, credited at the code); the widescreen fixes come from ThirteenAG's
+WidescreenFixesPack too ([docs/third-party.md](docs/third-party.md)). Don't look at other GTA decompilations or
 reimplementations.
 
 ## AI-assisted work

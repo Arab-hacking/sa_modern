@@ -13,15 +13,15 @@ inferred, not read.
   for each line length from 4 to 32, each way of counting the tiles and the lines, and a first number of 0 or 1. The
   order with the least difference is taken, if it's below 0.85 of the usual order's. `CTxdStore::GetArchiveTextureEdges`
   reads only the edges' blocks.
-- From 64 tiles on, and with at least half of the numbers there, they're another map's picture: the grid, the tiles' size
-  and the picture's width are then the archives', on the radar and the menu's maps, and a missing tile is sea. Fewer
-  tiles replace SA's one by one as before.
+- From 64 tiles on, and with at least half of the numbers there, they're another map's picture: the grid, the tiles'
+  size and the picture's width are then the archives', on the radar and the menu's maps, and a missing tile is sea.
+  Fewer tiles replace SA's one by one as before.
 - `RadarMapSize` in sa.ini's `[Game]`: the picture's width in metres. 0 is 500 m a tile, 6000 m at least.
 
 **Tested**
-Linux x86_64, the game's code in a harness, made-up pictures: 16x16, 12x12, 24x24, 10x10 from number 1, by columns, south
-to north, and both ways reversed with 6 tiles missing; ASTC and plain. Every tile in its place, 11 to 66 ms at the start.
-With 3 tiles only, SA's 12 by 12 is kept. The full build.
+Linux x86_64, the game's code in a harness, made-up pictures: 16x16, 12x12, 24x24, 10x10 from number 1, by columns,
+south to north, and both ways reversed with 6 tiles missing; ASTC and plain. Every tile in its place, 11 to 66 ms at the
+start. With 3 tiles only, SA's 12 by 12 is kept. The full build.
 
 Not run: the real archive, the picture on the screen, Windows and MSVC. A picture whose edges are all one colour (sea)
 can't be told and keeps the usual order.

@@ -781,7 +781,12 @@ void drawMenu()
                                 CRGBA(0, 0, 0, 255));
         CSprite2d::BeginCentred43();
         FrontEndMenuManager.DrawFrontEnd();
-        if (scale > 1.0f)
+        if (scale > 1.0f && FrontEndMenuManager.IsMapFullscreen())
+        {
+            RenderFontBuffer();
+            CSprite2d::EndCentred43();
+        }
+        else if (scale > 1.0f)
         {
             RenderFontBuffer();
             CSprite2d::EndCentred43();

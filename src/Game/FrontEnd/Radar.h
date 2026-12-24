@@ -18,8 +18,9 @@
 #define RADAR_MAP_HALF_WIDTH 3000.0f  // real name unknown; same as MAP_HALF_SIZE (World.h), for Frontend.cpp
 
 // Not PC's: another map's picture from textures/'s archives (Radar.cpp's FindArchiveTiles), of up to this many tiles
-// per side, which an archive has at least the second number of. RADAR_MIN_LINE_TILES is the shortest line of them tried,
-// RADAR_BETTER_FIT how much less another order's edges must differ to be taken, and the last two sa.ini's RadarMapSize's
+// per side, which an archive has at least the second number of. RADAR_MIN_LINE_TILES is the shortest line of them
+// tried, RADAR_BETTER_FIT how much less another order's edges must differ to be taken, and the last two are
+// sa.ini's RadarMapSize's
 #define RADAR_MAX_TILES 32
 #define RADAR_MIN_ARCHIVE_TILES 64
 #define RADAR_MIN_LINE_TILES 4

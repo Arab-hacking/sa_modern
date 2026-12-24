@@ -59,6 +59,8 @@ bool CalcScreenCoors(const COccVector &In, COccVector *pResult, float *pScaleX, 
         // a pixel across is as wide as one down with the Hor+ view (#5554): PC's stretched 4:3
         *pScaleX /= CDraw::GetWideScreenScale();
         *pScaleY *= DEFAULT_FOV / CDraw::GetFOV();
+        *pScaleX /= CDraw::GetViewScale();
+        *pScaleY /= CDraw::GetViewScale();
 
         return true;
     }
