@@ -1,6 +1,8 @@
 #include "Radar.h"
 #include "hud.h"
 #include "Frontend.h"
+#include "../Core/UserSettings.h"
+#include "../RwStuff/TxdLoad.h"
 #include "hud_colour.h"
 #include "../Core/Camera.h"
 #include "../Core/Entity.h"
@@ -42,6 +44,8 @@
 #include "../skeleton/skeleton.h"
 #include <rwcore.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <vector>
 #include "../Core/ModelIds.h"
 
 // The numbers left bare in this file (#4452) are Android's literals too: CRGBA colours and full alphas (255), the
@@ -58,10 +62,54 @@ UInt16 CRadar::MapLegendCounter;
 // Slots in the txd store, where Android's has textures
 int32 gRadarTextures[RADAR_NUM_TILES * RADAR_NUM_TILES];
 
-// Not PC's: a tile that textures/'s archives have (radar00.btx) is used in place of its TXD. The texture has a
-// reference of ours while the tile is asked for, so it isn't let go
-static bool gRadarTileInArchives[RADAR_NUM_TILES * RADAR_NUM_TILES];
-static RwTexture *gRadarArchiveTextures[RADAR_NUM_TILES * RADAR_NUM_TILES];
+// Not PC's, to sAirStripStruct: a tile that textures/'s archives have (radar00.btx) is used in place of its TXD. The
+// texture has a reference of ours while the tile is asked for, so it isn't let go.
+//
+// The archives' picture needn't be cut as the game's is (12 x 12 tiles, each row from west to east, the rows from north
+// to south), and nothing in them says how it is. The tiles are cut from one picture though, so two that are neighbours
+// have the same colours along the edge they share: FindTileLayout tries the layouts and takes the one whose edges fit
+int32 CRadar::ms_nNumTiles = RADAR_NUM_TILES;
+float CRadar::ms_fTileSize = RADAR_TILE_SIZE;
+float CRadar::ms_fMapHalfWidth = RADAR_MAP_HALF_WIDTH;
+int32 CRadar::ms_nTilesAround = 1;
+bool CRadar::ms_bArchiveMap = false;
+
+static bool gRadarTileInArchives[RADAR_MAX_TILES * RADAR_MAX_TILES];
+static RwTexture *gRadarArchiveTextures[RADAR_MAX_TILES * RADAR_MAX_TILES];
+
+// from a tile to the next of its number, and to the one a line of tiles further
+enum eTileStep
+{
+    TILE_STEP_EAST,
+    TILE_STEP_WEST,
+    TILE_STEP_SOUTH,
+    TILE_STEP_NORTH,
+    NUM_TILE_STEPS
+};
+
+struct sTileLayout
+{
+    int32 first;  // the first tile's number: 0, or 1
+    int32 lineLength;  // the tiles in a row, or in a column
+    eTileStep next, nextLine;
+};
+static sTileLayout gTileLayout = {0, RADAR_NUM_TILES, TILE_STEP_EAST, TILE_STEP_SOUTH};
+
+// a place's tile (y 0 the northern row), or -1
+static int32 GetTileNumber(int32 x, int32 y)
+{
+    const int32 last = CRadar::ms_nNumTiles - 1;
+    const bool bRows = gTileLayout.next == TILE_STEP_EAST || gTileLayout.next == TILE_STEP_WEST;
+    if (gTileLayout.next == TILE_STEP_WEST || gTileLayout.nextLine == TILE_STEP_WEST)
+        x = last - x;
+    if (gTileLayout.next == TILE_STEP_NORTH || gTileLayout.nextLine == TILE_STEP_NORTH)
+        y = last - y;
+    const int32 inLine = bRows ? x : y, line = bRows ? y : x;
+    if (inLine >= gTileLayout.lineLength)
+        return -1;
+    const int32 tile = gTileLayout.first + line * gTileLayout.lineLength + inLine;
+    return tile < RADAR_MAX_TILES * RADAR_MAX_TILES ? tile : -1;
+}
 
 static void GetRadarTileName(int32 tex, char (&name)[16])
 {
@@ -95,14 +143,142 @@ static void RemoveArchiveTile(int32 tex)
     gRadarArchiveTextures[tex] = NULL;
 }
 
-static RwTexture *GetTileTexture(int32 tex)
+// the game's own tile for a tile's number, or -1: it has none for another map's picture
+static int32 GetGameTile(int32 tex)
 {
+    return CRadar::ms_bArchiveMap || tex >= RADAR_NUM_TILES * RADAR_NUM_TILES ? -1 : gRadarTextures[tex];
+}
+
+static RwTexture *GetTileTexture(int32 x, int32 y)
+{
+    const int32 tex = GetTileNumber(x, y);
+    if (tex == -1)
+        return NULL;
     if (gRadarArchiveTextures[tex])
         return gRadarArchiveTextures[tex];
-    if (gRadarTextures[tex] == -1)
+    if (GetGameTile(tex) == -1)
         return NULL;
-    RwTexDictionary *pTxd = CTxdStore::GetTxd(gRadarTextures[tex]);
+    RwTexDictionary *pTxd = CTxdStore::GetTxd(GetGameTile(tex));
     return pTxd ? GetFirstTexture(pTxd) : NULL;
+}
+
+static uint32 GetEdgeDifference(const uint8 (*pEdge1)[3], const uint8 (*pEdge2)[3])
+{
+    uint32 sum = 0;
+    for (int32 i = 0; i < BTX_EDGE_SAMPLES; i++)
+        for (int32 c = 0; c < 3; c++)
+            sum += CMaths::Abs((int32)pEdge1[i][c] - (int32)pEdge2[i][c]);
+    return sum;
+}
+
+// how badly tile2 fits as tile1's neighbour that way
+static uint32 GetStepDifference(const BtxEdges &tile1, const BtxEdges &tile2, int32 step)
+{
+    switch (step)
+    {
+    case TILE_STEP_EAST:
+        return GetEdgeDifference(tile1.right, tile2.left);
+    case TILE_STEP_WEST:
+        return GetEdgeDifference(tile1.left, tile2.right);
+    case TILE_STEP_SOUTH:
+        return GetEdgeDifference(tile1.bottom, tile2.top);
+    default:
+        return GetEdgeDifference(tile1.top, tile2.bottom);
+    }
+}
+
+// the least of a square's lines that hold that many tiles
+static int32 GetSquareSide(int32 numTiles)
+{
+    int32 side = 1;
+    while (side * side < numTiles)
+        side++;
+    return side;
+}
+
+// The layout of tiles first to first + numTiles - 1. The usual one (the game's, a square of them) stays unless another
+// fits clearly better, so a picture that says little (all sea) can't pick one by chance
+static void FindTileLayout(int32 numTiles)
+{
+    std::vector<BtxEdges> edges(numTiles);
+    std::vector<bool> bRead(numTiles);
+    for (int32 i = 0; i < numTiles; i++)
+    {
+        char name[16];
+        GetRadarTileName(gTileLayout.first + i, name);
+        bRead[i] = CTxdStore::GetArchiveTextureEdges(name, edges[i]);
+    }
+
+    const int32 usualLength = GetSquareSide(numTiles);
+    float usualFit = 0.0f, bestFit = 0.0f;
+    sTileLayout best = gTileLayout;
+    best.lineLength = usualLength;
+    for (int32 length = RADAR_MIN_LINE_TILES; length <= RADAR_MAX_TILES; length++)
+    {
+        if ((numTiles + length - 1) / length > RADAR_MAX_TILES)
+            continue;
+        float next[NUM_TILE_STEPS] = {0.0f}, nextLine[NUM_TILE_STEPS] = {0.0f};
+        int32 numPairs = 0;
+        for (int32 i = 0; i < numTiles; i++)
+        {
+            if (!bRead[i])
+                continue;
+            if (i % length != length - 1 && i + 1 < numTiles && bRead[i + 1])
+            {
+                for (int32 step = 0; step < NUM_TILE_STEPS; step++)
+                    next[step] += GetStepDifference(edges[i], edges[i + 1], step);
+                numPairs++;
+            }
+            if (i + length < numTiles && bRead[i + length])
+            {
+                for (int32 step = 0; step < NUM_TILE_STEPS; step++)
+                    nextLine[step] += GetStepDifference(edges[i], edges[i + length], step);
+                numPairs++;
+            }
+        }
+        if (numPairs == 0)
+            continue;
+
+        for (int32 step = 0; step < NUM_TILE_STEPS; step++)
+            for (int32 lineStep = 0; lineStep < NUM_TILE_STEPS; lineStep++)
+            {
+                if ((step < TILE_STEP_SOUTH) == (lineStep < TILE_STEP_SOUTH))
+                    continue;  // both along the same line
+                const float fit = (next[step] + nextLine[lineStep]) / (numPairs * BTX_EDGE_SAMPLES * 3);
+                const bool bUsual = length == usualLength && step == TILE_STEP_EAST && lineStep == TILE_STEP_SOUTH;
+                if (bUsual)
+                    usualFit = fit;
+                if (bestFit == 0.0f || fit < bestFit || (bUsual && fit == bestFit))
+                {
+                    bestFit = MAX(fit, 0.0001f);
+                    best.lineLength = length;
+                    best.next = (eTileStep)step;
+                    best.nextLine = (eTileStep)lineStep;
+                }
+            }
+    }
+    const bool bFound = bestFit < usualFit * RADAR_BETTER_FIT;
+    if (bFound)
+        gTileLayout = best;
+    else
+        gTileLayout.lineLength = usualLength;
+
+    static const char *const stepNames[NUM_TILE_STEPS] = {"east", "west", "south", "north"};
+    printf("bpc: the radar's %d tiles fit best as lines of %d, going %s, the lines going %s (%.1f; as the game's, in lines "
+           "of %d: %.1f)%s\n",
+           numTiles, best.lineLength, stepNames[best.next], stepNames[best.nextLine], bestFit, usualLength, usualFit,
+           bFound ? "" : ": the game's order is kept");
+}
+
+// sa.ini's RadarMapSize ([Game]): the archives' picture's width in metres, or 0 for tiles as large as the game's (but not
+// a picture of less than the game's map)
+static float GetArchiveMapHalfWidth(int32 numTiles)
+{
+    char value[16];
+    const int32 size = UserSettingsGetNamed("RadarMapSize", value, sizeof(value)) ? atoi(value) : 0;
+    if (size >= RADAR_MIN_MAP_SIZE && size <= RADAR_MAX_MAP_SIZE)
+        return size / 2.0f;
+    return MAX(numTiles, RADAR_NUM_TILES) * RADAR_TILE_SIZE / 2.0f;
 }
 
 static void FindArchiveTiles()
@@ -110,24 +286,45 @@ static void FindArchiveTiles()
     if (!CTxdStore::HasTextureArchives())
         return;
 
-    int32 numFound = 0;
+    int32 numFound = 0, end = 0;  // the last one's number + 1
     char name[16];
-    for (int32 i = 0; i < RADAR_NUM_TILES * RADAR_NUM_TILES; i++)
+    for (int32 i = 0; i < RADAR_MAX_TILES * RADAR_MAX_TILES; i++)
     {
         GetRadarTileName(i, name);
         gRadarTileInArchives[i] = CTxdStore::IsArchiveTexture(name);
         if (gRadarTileInArchives[i])
+        {
             numFound++;
+            end = i + 1;
+        }
     }
 
-    static bool bSaid = false;  // it's called for each new game too
-    if (bSaid)
+    static bool bLayoutFound = false;  // it's called for each new game too
+    if (bLayoutFound)
         return;
-    bSaid = true;
-    printf("bpc: textures has %d of the radar's %d tiles\n", numFound, RADAR_NUM_TILES * RADAR_NUM_TILES);
-    GetRadarTileName(RADAR_NUM_TILES * RADAR_NUM_TILES, name);
-    if (CTxdStore::IsArchiveTexture(name))
-        printf("bpc: %s and the radar's tiles after it aren't used\n", name);
+    bLayoutFound = true;
+    printf("bpc: textures has %d radar tiles%s\n", numFound, numFound ? ":" : "");
+    if (numFound == 0)
+        return;
+    GetRadarTileName(end - 1, name);
+    printf("bpc: the last one is %s\n", name);
+    // a few tiles only are changes to the game's picture
+    if (numFound < RADAR_MIN_ARCHIVE_TILES || numFound < end / 2)
+        return;
+
+    CRadar::ms_bArchiveMap = true;
+    if (!gRadarTileInArchives[0] && GetSquareSide(end - 1) * GetSquareSide(end - 1) == end - 1)
+        gTileLayout.first = 1;
+    const int32 numTiles = end - gTileLayout.first;
+    FindTileLayout(numTiles);
+    const int32 numLines = (numTiles + gTileLayout.lineLength - 1) / gTileLayout.lineLength;
+    CRadar::ms_nNumTiles = MAX(gTileLayout.lineLength, numLines);
+    CRadar::ms_fMapHalfWidth = GetArchiveMapHalfWidth(CRadar::ms_nNumTiles);
+    CRadar::ms_fTileSize = CRadar::ms_fMapHalfWidth * 2.0f / CRadar::ms_nNumTiles;
+    // the radar's corners are at most this far from its middle
+    CRadar::ms_nTilesAround = CMaths::Ceil(RADAR_MAX_RANGE * 1.4142135f / CRadar::ms_fTileSize);
+    printf("bpc: the radar's map is %d x %d tiles of %.0f m, %.0f m wide (sa.ini's RadarMapSize)\n", CRadar::ms_nNumTiles,
+           CRadar::ms_nNumTiles, CRadar::ms_fTileSize, CRadar::ms_fMapHalfWidth * 2.0f);
 }
 
 struct sAirStripStruct
@@ -279,8 +476,8 @@ void CRadar::DrawRadarMask()
 
 void CRadar::StreamRadarSections(const CVector &posn)
 {
-    int32 tileX = CMaths::Floor((posn.x + MAP_HALF_SIZE) / RADAR_TILE_SIZE);
-    int32 tileY = CMaths::Ceil((RADAR_NUM_TILES - 1) - (posn.y + MAP_HALF_SIZE) / RADAR_TILE_SIZE);
+    int32 tileX = CMaths::Floor((posn.x + ms_fMapHalfWidth) / ms_fTileSize);
+    int32 tileY = CMaths::Ceil((ms_nNumTiles - 1) - (posn.y + ms_fMapHalfWidth) / ms_fTileSize);
 
     if (!CStreaming::IsStreamingDisabled())
         StreamRadarSections(tileX, tileY);
@@ -303,7 +500,7 @@ void CRadar::InitFrontEndMap()
     CalculateCachedSinCos();
 
     vec2DRadarOrigin.x = vec2DRadarOrigin.y = 0.0f;
-    m_radarRange = RADAR_FRONTEND_MAP_RANGE;
+    m_radarRange = RADAR_FRONTEND_MAP_RANGE * (ms_fMapHalfWidth / RADAR_MAP_HALF_WIDTH);
 
     for (UInt16 i = 0; i < NUM_RADAR_TRACES; i++)
     {
@@ -782,10 +979,10 @@ void CRadar::TransformRadarPointToRealWorldSpace(CVector2D &worldPt, const CVect
 
 void CRadar::TransformRealWorldToTexCoordSpace(CVector2D &texCoord, const CVector2D &worldPt, int32 tileX, int32 tileY)
 {
-    texCoord.x = worldPt.x - (tileX * RADAR_TILE_SIZE - MAP_HALF_SIZE);
-    texCoord.y = worldPt.y - ((RADAR_NUM_TILES - tileY) * RADAR_TILE_SIZE - MAP_HALF_SIZE);
+    texCoord.x = worldPt.x - (tileX * ms_fTileSize - ms_fMapHalfWidth);
+    texCoord.y = worldPt.y - ((ms_nNumTiles - tileY) * ms_fTileSize - ms_fMapHalfWidth);
     texCoord.y = -texCoord.y;
-    texCoord /= RADAR_TILE_SIZE;
+    texCoord /= ms_fTileSize;
 }
 
 void CRadar::CalculateCachedSinCos()
@@ -1305,18 +1502,13 @@ void CRadar::DrawYouAreHereSprite(float fXPos, float fYPos)
 
 void CRadar::SetupRadarRect(int32 x, int32 y)
 {
-    int32 tx, ty;
+    // PC's is 1 tile each way of the game's 12 x 12: ms_nTilesAround of ms_nNumTiles here
+    const int32 ty = ms_nNumTiles - 1 - y;
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2504).
-    // the original has `ty = 11 - y` and subtracts 3000 on each side, as Android does (86 bytes off),
-    // so the 3000 is folded into tx and ty here
-    tx = x - RADAR_NUM_TILES / 2;
-    ty = (RADAR_NUM_TILES / 2 - 1) - y;
-
-    m_radarRect.left = (tx - 1) * RADAR_TILE_SIZE;
-    m_radarRect.right = (tx + 2) * RADAR_TILE_SIZE;
-    m_radarRect.bottom = (ty - 1) * RADAR_TILE_SIZE;
-    m_radarRect.top = (ty + 2) * RADAR_TILE_SIZE;
+    m_radarRect.left = (x - ms_nTilesAround) * ms_fTileSize - ms_fMapHalfWidth;
+    m_radarRect.right = (x + ms_nTilesAround + 1) * ms_fTileSize - ms_fMapHalfWidth;
+    m_radarRect.bottom = (ty - ms_nTilesAround) * ms_fTileSize - ms_fMapHalfWidth;
+    m_radarRect.top = (ty + ms_nTilesAround + 1) * ms_fTileSize - ms_fMapHalfWidth;
 }
 
 bool ClipRadarTileCoords(int32 &x, int32 &y)
@@ -1328,9 +1520,9 @@ bool ClipRadarTileCoords(int32 &x, int32 &y)
         x = 0;
         bOffMap = true;
     }
-    else if (x > RADAR_NUM_TILES - 1)
+    else if (x > CRadar::ms_nNumTiles - 1)
     {
-        x = RADAR_NUM_TILES - 1;
+        x = CRadar::ms_nNumTiles - 1;
         bOffMap = true;
     }
 
@@ -1339,9 +1531,9 @@ bool ClipRadarTileCoords(int32 &x, int32 &y)
         y = 0;
         bOffMap = true;
     }
-    else if (y > RADAR_NUM_TILES - 1)
+    else if (y > CRadar::ms_nNumTiles - 1)
     {
-        y = RADAR_NUM_TILES - 1;
+        y = CRadar::ms_nNumTiles - 1;
         bOffMap = true;
     }
 
@@ -1352,11 +1544,11 @@ void CRadar::RequestMapSection(int32 x, int32 y)
 {
     if (!ClipRadarTileCoords(x, y))
     {
-        int32 tex = x + y * RADAR_NUM_TILES;
-        if (RequestArchiveTile(tex))
+        int32 tex = GetTileNumber(x, y);
+        if (tex == -1 || RequestArchiveTile(tex))
             return;
-        if (gRadarTextures[tex] != -1)
-            CStreaming::RequestModel(gRadarTextures[tex] + RESOURCE_ID_TXD, STRFLAG_DONTDELETE | STRFLAG_FORCE_LOAD);
+        if (GetGameTile(tex) != -1)
+            CStreaming::RequestModel(GetGameTile(tex) + RESOURCE_ID_TXD, STRFLAG_DONTDELETE | STRFLAG_FORCE_LOAD);
     }
 }
 
@@ -1366,29 +1558,31 @@ void CRadar::RequestMapSection(int32 x, int32 y)
 // (3205:11, `if(x < 0 ||`); the other operands are undetermined
 void CRadar::RemoveMapSection(int32 x, int32 y)
 {
-    if (x < 0 || x > RADAR_NUM_TILES - 1 || y < 0 || y > RADAR_NUM_TILES - 1)
+    if (x < 0 || x > ms_nNumTiles - 1 || y < 0 || y > ms_nNumTiles - 1)
         return;
 
-    int32 tex = x + y * RADAR_NUM_TILES;
+    int32 tex = GetTileNumber(x, y);
+    if (tex == -1)
+        return;
     RemoveArchiveTile(tex);
-    if (gRadarTextures[tex] != -1)
-        CStreaming::RemoveTxd(gRadarTextures[tex]);
+    if (GetGameTile(tex) != -1)
+        CStreaming::RemoveTxd(GetGameTile(tex));
 }
 
 void CRadar::RemoveRadarSections()
 {
-    for (int32 i = 0; i < RADAR_NUM_TILES; i++)
-        for (int32 j = 0; j < RADAR_NUM_TILES; j++)
+    for (int32 i = 0; i < ms_nNumTiles; i++)
+        for (int32 j = 0; j < ms_nNumTiles; j++)
             RemoveMapSection(i, j);
 }
 
 void CRadar::StreamRadarSections(int32 x, int32 y)
 {
-    for (int32 i = 0; i < RADAR_NUM_TILES; i++)
+    for (int32 i = 0; i < ms_nNumTiles; i++)
     {
-        for (int32 j = 0; j < RADAR_NUM_TILES; j++)
+        for (int32 j = 0; j < ms_nNumTiles; j++)
         {
-            if (i < x - 1 || i > x + 1 || j < y - 1 || j > y + 1)
+            if (i < x - ms_nTilesAround || i > x + ms_nTilesAround || j < y - ms_nTilesAround || j > y + ms_nTilesAround)
                 RemoveMapSection(i, j);
             else
                 RequestMapSection(i, j);
@@ -1405,26 +1599,21 @@ bool IsPointInsideRadar(const CVector2D &pt)
     return true;
 }
 
-// Android's, with the -3000 of its world coordinates folded into tx and ty (x - 6 and 5 - y, where Android has x and
-// 11 - y and subtracts 3000 from each product): Android's constants give other code, and these the original's
+// PC's for the game's 12 x 12 tiles of 500, whose world coordinates start at -3000
 void GetTextureCorners(int32 x, int32 y, CVector2D *pVerts)
 {
-    int32 tx, ty;
+    const float left = x * CRadar::ms_fTileSize - CRadar::ms_fMapHalfWidth;
+    const float bottom = (CRadar::ms_nNumTiles - 1 - y) * CRadar::ms_fTileSize - CRadar::ms_fMapHalfWidth;
+    const float right = left + CRadar::ms_fTileSize, top = bottom + CRadar::ms_fTileSize;
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2504).
-    // the original has `ty = 11 - y` (Radar.cpp:3294's rsb) and subtracts 3000 at each corner, as
-    // Android does; that form is 107 bytes off, so the 3000 is folded into tx and ty here
-    tx = x - RADAR_NUM_TILES / 2;
-    ty = (RADAR_NUM_TILES / 2 - 1) - y;
-
-    pVerts[0].x = tx * RADAR_TILE_SIZE;
-    pVerts[0].y = ty * RADAR_TILE_SIZE;
-    pVerts[1].x = (tx + 1) * RADAR_TILE_SIZE;
-    pVerts[1].y = ty * RADAR_TILE_SIZE;
-    pVerts[2].x = (tx + 1) * RADAR_TILE_SIZE;
-    pVerts[2].y = (ty + 1) * RADAR_TILE_SIZE;
-    pVerts[3].x = tx * RADAR_TILE_SIZE;
-    pVerts[3].y = (ty + 1) * RADAR_TILE_SIZE;
+    pVerts[0].x = left;
+    pVerts[0].y = bottom;
+    pVerts[1].x = right;
+    pVerts[1].y = bottom;
+    pVerts[2].x = right;
+    pVerts[2].y = top;
+    pVerts[3].x = left;
+    pVerts[3].y = top;
 }
 
 // the radar box's edge a line leaves it by (LineRadarBoxCollision), Android's
@@ -1861,8 +2050,11 @@ void CRadar::DrawRadarSection(int32 x, int32 y)
 
     if (!bOffMap && !CTheScripts::bPlayerIsOffTheMap)
     {
-        pTexture = GetTileTexture(x + y * RADAR_NUM_TILES);
-        if (pTexture == NULL)
+        pTexture = GetTileTexture(x, y);
+        // not PC's: a tile an archive's picture leaves out is sea, as what's round it
+        if (pTexture == NULL && ms_bArchiveMap)
+            bOffMap = true;
+        else if (pTexture == NULL)
             return;
     }
 
@@ -1910,7 +2102,7 @@ void CRadar::DrawRadarSectionMap(int32 x, int32 y, CRect Pos)
     Int32 yTemp = y;
     if (!ClipRadarTileCoords(xTemp, yTemp))
     {
-        RwTexture *pTexture = GetTileTexture(x + y * RADAR_NUM_TILES);
+        RwTexture *pTexture = GetTileTexture(x, y);
         if (pTexture)
         {
             RwRenderStateSet(rwRENDERSTATETEXTURERASTER, RwTextureGetRaster(pTexture));
@@ -1986,11 +2178,11 @@ void CRadar::DrawRadarMap()
     DrawRadarMask();
 
     CVector2D posn;
-    posn.x = vec2DRadarOrigin.x + RADAR_MAP_HALF_WIDTH;
-    posn.y = vec2DRadarOrigin.y + RADAR_MAP_HALF_WIDTH;
+    posn.x = vec2DRadarOrigin.x + ms_fMapHalfWidth;
+    posn.y = vec2DRadarOrigin.y + ms_fMapHalfWidth;
 
-    int32 tileX = CMaths::Floor(posn.x / RADAR_TILE_SIZE);
-    int32 tileY = CMaths::Ceil((RADAR_NUM_TILES - 1) - posn.y / RADAR_TILE_SIZE);
+    int32 tileX = CMaths::Floor(posn.x / ms_fTileSize);
+    int32 tileY = CMaths::Ceil((ms_nNumTiles - 1) - posn.y / ms_fTileSize);
 
     SetupRadarRect(tileX, tileY);
     StreamRadarSections(tileX, tileY);
@@ -2006,15 +2198,10 @@ void CRadar::DrawRadarMap()
     RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSCLAMP);
     RwRenderStateSet(rwRENDERSTATETEXTUREPERSPECTIVE, (void *)FALSE);
 
-    DrawRadarSection(tileX - 1, tileY - 1);
-    DrawRadarSection(tileX, tileY - 1);
-    DrawRadarSection(tileX + 1, tileY - 1);
-    DrawRadarSection(tileX - 1, tileY);
-    DrawRadarSection(tileX, tileY);
-    DrawRadarSection(tileX + 1, tileY);
-    DrawRadarSection(tileX - 1, tileY + 1);
-    DrawRadarSection(tileX, tileY + 1);
-    DrawRadarSection(tileX + 1, tileY + 1);
+    // PC's nine, by row, but for an archive's smaller tiles
+    for (int32 y = tileY - ms_nTilesAround; y <= tileY + ms_nTilesAround; y++)
+        for (int32 x = tileX - ms_nTilesAround; x <= tileX + ms_nTilesAround; x++)
+            DrawRadarSection(x, y);
 
     DrawRadarGangOverlay(false);
 

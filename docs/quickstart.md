@@ -157,9 +157,11 @@ The game reads `.bpc` archives (ZIP files) from two folders in its own folder. B
 - `textures/*.bpc` and `*.astc.bpc`: textures, `.btx` (ASTC, or plain pixels). A model from `mesh/` looks for its
   textures there first, then in its TXD; the game's own models use them only for a texture their TXD hasn't. With a
   `.bpc.tmb` file beside the archive, its small previews are shown until the texture is ready.
-- The radar and the pause menu's map: `radar00.btx` to `radar143.btx` there are used in place of the game's
-  `radar00.txd` to `radar143.txd`, each on its own. They're the same 12 by 12 squares of 500 m, `radar00` in the
-  north-west, counted to the east and then to the south. The start's output says how many there are.
+- The radar and the pause menu's map: `radar00.btx` and so on. Up to 63 of them replace the game's `radar00.txd` to
+  `radar143.txd`, each on its own. From 64 on they're another map's picture: the game finds how many tiles a line has
+  and which way they're counted by comparing the tiles' edges, and draws only them. A tile is taken as 500 m wide; if
+  the streets on the radar don't lie under the player, set the whole picture's width in metres with `RadarMapSize` in
+  sa.ini's `[Game]`. The start's output has the count, the order found and the width.
 - A name's case and the folders inside an archive don't matter. When several archives have a name, `BugFix` comes
   first, then the hotfix, revert and event archives, then the others by name, then the `br_*` base ones.
 - The start's output has lines that begin with `bpc:`: how many files were found, how many of the game's models they

@@ -22,6 +22,8 @@ typedef struct
 // the "*" slots Initialise adds for GetSpecialTxdSlot. Real name unknown: Android has the literal
 #define NUM_TXD_SPECIAL_SLOTS 4  // real name unknown
 
+struct BtxEdges;  // TxdLoad.h
+
 class CTxdStore
 {
 private:
@@ -72,6 +74,8 @@ public:
     // preview (or grey), and gets its picture when a thread has unpacked it (UpdateArchiveTextures)
     static RwTexture *FindArchiveTexture(const char *pTexname);
     static bool IsArchiveTexture(const char *pTexname);  // it's in the archives, whether it's loaded or not
+    // the colours along its picture's edges (TxdLoad.h). False if the archives don't have it or it can't be read
+    static bool GetArchiveTextureEdges(const char *pTexname, BtxEdges &edges);
     // each frame, and between the files of a long load: gives the unpacked textures their pictures
     static void UpdateArchiveTextures();
     // lets go of textures no model uses, the least recently asked for first, until all of them take at most maxBytes

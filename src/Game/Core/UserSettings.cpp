@@ -407,6 +407,9 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Game", "Language", "English, French, German, Italian or Spanish"},
     {"Game", "SkipIntro", "1 skips the logos and the intro movie at the start, 0 shows them"},
     {"Game", "SAMap", "1 loads GTA San Andreas' own map, 0 leaves it out (common.bpc's map stays), from the next start"},
+    {"Game", "RadarMapSize",
+     "How many metres wide the map picture from textures' archives is, 1000 to 40000; 0 (the default) for 500 a tile,"
+     " but 6000 at least"},
     {"Game", "SavePhotosToGallery", "0 or 1: the camera's photos saved in the Gallery folder"},
     {"Game", "DiscordPresence", "1 shows what you're doing in Discord, 0 doesn't"},
     {"Game", "StreamingBudgetMs",
@@ -1171,6 +1174,7 @@ const NamedKey NamedKeys[] = {
     {"Vibration", "Controls", "Vibration", false, NamedKey::BOOL, 0, 1, "1"},
     {"SkipIntro", "Game", "SkipIntro", false, NamedKey::BOOL, 0, 1, "1"},  // on by default since #5683
     {"SAMap", "Game", "SAMap", false, NamedKey::BOOL, 0, 1, "1"},
+    {"RadarMapSize", "Game", "RadarMapSize", false, NamedKey::NUMBER, 0, 40000, "0"},
     {"DiscordPresence", "Game", "DiscordPresence", false, NamedKey::BOOL, 0, 1, "1"},
     {"StreamingBudgetMs", "Game", "StreamingBudgetMs", false, NamedKey::NUMBER, 0, 50, "3"},  // #5706
     {"SkyStreaming", "Game", "SkyStreaming", false, NamedKey::BOOL, 0, 1, "1"},  // #5704

@@ -577,6 +577,15 @@ bool CTxdStore::IsArchiveTexture(const char *pTexname)
     return gTextureArchives.IsOpen() && gTextureArchives.FindFile(pTexname) != -1;
 }
 
+bool CTxdStore::GetArchiveTextureEdges(const char *pTexname, BtxEdges &edges)
+{
+    const int32 file = gTextureArchives.IsOpen() ? gTextureArchives.FindFile(pTexname) : -1;
+    if (file == -1 || gTextureArchives.GetFileSize(file) == 0)
+        return false;
+    std::vector<uint8> data(gTextureArchives.GetFileSize(file));
+    return gTextureArchives.ReadFile(file, &data[0]) && BtxReadEdges(&data[0], (uint32)data.size(), edges);
+}
+
 RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
 {
     if (!gTextureArchives.IsOpen() || pTexname[0] == '\0')

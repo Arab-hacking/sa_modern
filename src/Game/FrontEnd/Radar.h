@@ -17,6 +17,16 @@
 #define RADAR_TILE_SIZE 500  // real name unknown
 #define RADAR_MAP_HALF_WIDTH 3000.0f  // real name unknown; same as MAP_HALF_SIZE (World.h), for Frontend.cpp
 
+// Not PC's: another map's picture from textures/'s archives (Radar.cpp's FindArchiveTiles), of up to this many tiles
+// per side, which an archive has at least the second number of. RADAR_MIN_LINE_TILES is the shortest line of them tried,
+// RADAR_BETTER_FIT how much less another order's edges must differ to be taken, and the last two sa.ini's RadarMapSize's
+#define RADAR_MAX_TILES 32
+#define RADAR_MIN_ARCHIVE_TILES 64
+#define RADAR_MIN_LINE_TILES 4
+#define RADAR_BETTER_FIT 0.85f
+#define RADAR_MIN_MAP_SIZE 1000
+#define RADAR_MAX_MAP_SIZE 40000
+
 // the radar's place on the 640 x 448 screen that SCALE_HUD_X and SCALE_HUD_Y scale from: its left edge, its top
 // as a distance up from the screen's bottom, and its size. Real names unknown: Android's radar is the touch widget's
 #define RADAR_LEFT 40.0f  // real name unknown
@@ -282,6 +292,13 @@ class CRadar
 public:
     static sRadarTrace ms_RadarTrace[NUM_RADAR_TRACES];
     static float m_radarRange;
+    // not PC's: the map's picture, RADAR_NUM_TILES and so on for the game's own. ms_nTilesAround is how many tiles the
+    // radar needs each way of the one it's on
+    static int32 ms_nNumTiles;
+    static float ms_fTileSize;
+    static float ms_fMapHalfWidth;
+    static int32 ms_nTilesAround;
+    static bool ms_bArchiveMap;  // it's the archives'
     static CRect m_radarRect;
     static CVector2D vec2DRadarOrigin;
     static Int16 MapLegendList[NUM_RADAR_TRACES];

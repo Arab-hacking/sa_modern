@@ -1931,7 +1931,7 @@ void CMenuManager::PrintMap()
 
     // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2970).
     // the brackets round the two scales and xxx's argument are 3 more of the section test's late temps
-    float SECTION_SCALE = (NEW_MAP_SCALE / (RADAR_NUM_TILES / 2));
+    float SECTION_SCALE = (NEW_MAP_SCALE / (CRadar::ms_nNumTiles / 2.0f));
     float SECTION_BLANK_SCALE = (NEW_MAP_SCALE / 5.0f);
 
     Int32 max_n = StretchY(MAP_WINDOW_TOP);
@@ -1974,9 +1974,9 @@ void CMenuManager::PrintMap()
         {
             CSprite2d::DrawRect(CRect(0.0f, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight),
                                 CRGBA(111, 137, 170, 255));
-            for (i = 0; i < RADAR_NUM_TILES; i++)
+            for (i = 0; i < CRadar::ms_nNumTiles; i++)
             {
-                for (j = 0; j < RADAR_NUM_TILES; j++)
+                for (j = 0; j < CRadar::ms_nNumTiles; j++)
                 {
                     if (xxx + StretchX(SECTION_SCALE) * i > max_w - StretchX(SECTION_SCALE) &&
                         yyy + StretchY(SECTION_SCALE) * j > max_n - StretchY(SECTION_SCALE) &&
@@ -2009,11 +2009,22 @@ void CMenuManager::PrintMap()
         CSprite2d::DrawRect(CRect(StretchX(MAP_OFFSET_X - 140.0f), StretchY(MAP_OFFSET_Y - 140.0f),
                                   StretchX(MAP_OFFSET_X + 140.0f), StretchY(MAP_OFFSET_Y + 140.0f)),
                             CRGBA(111, 137, 170, 255));
-        FrontEndSprites[SPRITEI_MAP].Draw(CRect(StretchX(MAP_OFFSET_X - NEW_MAP_SCALE),
-                                                StretchY(MAP_OFFSET_Y - NEW_MAP_SCALE),
-                                                StretchX(MAP_OFFSET_X + NEW_MAP_SCALE),
-                                                StretchY(MAP_OFFSET_Y + NEW_MAP_SCALE)),
-                                          CRGBA(255, 255, 255, 255));
+        // Not PC's: that picture is the game's map, so another's is drawn of its tiles (ProcessStreaming has them all)
+        if (CRadar::ms_bArchiveMap)
+        {
+            for (i = 0; i < CRadar::ms_nNumTiles; i++)
+                for (j = 0; j < CRadar::ms_nNumTiles; j++)
+                    CRadar::DrawRadarSectionMap(
+                        i, j,
+                        CRect(xxx + StretchX(SECTION_SCALE) * i, yyy + StretchY(SECTION_SCALE) * j,
+                              xxx + StretchX(SECTION_SCALE) * (i + 1), yyy + StretchY(SECTION_SCALE) * (j + 1)));
+        }
+        else
+            FrontEndSprites[SPRITEI_MAP].Draw(CRect(StretchX(MAP_OFFSET_X - NEW_MAP_SCALE),
+                                                    StretchY(MAP_OFFSET_Y - NEW_MAP_SCALE),
+                                                    StretchX(MAP_OFFSET_X + NEW_MAP_SCALE),
+                                                    StretchY(MAP_OFFSET_Y + NEW_MAP_SCALE)),
+                                              CRGBA(255, 255, 255, 255));
     }
 
     if (status || !InOptionsMenu)
@@ -2021,6 +2032,10 @@ void CMenuManager::PrintMap()
         CRadar::DrawRadarGangOverlay(true);
         if (CTheZones::ZonesRevealed < MAP_ZONES_REVEALED_FOR_ALL_BLIPS)
         {
+            // the zones are the game's own map's, in the middle of an archive's larger one (nothing changes on PC's)
+            const float blankScale = SECTION_BLANK_SCALE * (RADAR_MAP_HALF_WIDTH / CRadar::ms_fMapHalfWidth);
+            const float blankX = StretchX(MAP_OFFSET_X - blankScale * 5.0f);
+            const float blankY = StretchY(MAP_OFFSET_Y - blankScale * 5.0f);
             // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2970).
             // do-whiles for for loops (same bytes, 4 early temporaries fewer)
             i = 0;
@@ -2030,10 +2045,9 @@ void CMenuManager::PrintMap()
                 do
                 {
                     if (!CTheZones::ZonesVisited[i][j])
-                        CSprite2d::DrawRect(CRect(xxx + StretchX(SECTION_BLANK_SCALE) * i,
-                                                  yyy + StretchY(SECTION_BLANK_SCALE) * j,
-                                                  xxx + StretchX(SECTION_BLANK_SCALE) * (i + 1),
-                                                  yyy + StretchY(SECTION_BLANK_SCALE) * (j + 1)),
+                        CSprite2d::DrawRect(CRect(blankX + StretchX(blankScale) * i, blankY + StretchY(blankScale) * j,
+                                                  blankX + StretchX(blankScale) * (i + 1),
+                                                  blankY + StretchY(blankScale) * (j + 1)),
                                             CRGBA(111, 137, 170, 200));
                     j++;
                 } while (j < 10);
@@ -3323,14 +3337,14 @@ void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu)
                 if (map_limit_bottom < max_s)
                     MAP_OFFSET_Y += max_s - map_limit_bottom;
 
-                if (MAP_AREA_X > RADAR_MAP_HALF_WIDTH)
-                    MAP_AREA_X = RADAR_MAP_HALF_WIDTH;
-                if (MAP_AREA_X < -RADAR_MAP_HALF_WIDTH)
-                    MAP_AREA_X = -RADAR_MAP_HALF_WIDTH;
-                if (MAP_AREA_Y > RADAR_MAP_HALF_WIDTH)
-                    MAP_AREA_Y = RADAR_MAP_HALF_WIDTH;
-                if (MAP_AREA_Y < -RADAR_MAP_HALF_WIDTH)
-                    MAP_AREA_Y = -RADAR_MAP_HALF_WIDTH;
+                if (MAP_AREA_X > CRadar::ms_fMapHalfWidth)
+                    MAP_AREA_X = CRadar::ms_fMapHalfWidth;
+                if (MAP_AREA_X < -CRadar::ms_fMapHalfWidth)
+                    MAP_AREA_X = -CRadar::ms_fMapHalfWidth;
+                if (MAP_AREA_Y > CRadar::ms_fMapHalfWidth)
+                    MAP_AREA_Y = CRadar::ms_fMapHalfWidth;
+                if (MAP_AREA_Y < -CRadar::ms_fMapHalfWidth)
+                    MAP_AREA_Y = -CRadar::ms_fMapHalfWidth;
             }
 
             // space held shows the legend's groups (m_bShowLegendGroup) as a menu of their own, to switch on and off. The five
@@ -3633,16 +3647,16 @@ void CMenuManager::ProcessStreaming(bool8 bLoadAllModels)
 {
     if (m_bMenuActive && CurrentScreen == SCR_MAP && InOptionsMenu && !m_bHoldMapStreaming)
     {
-        float SECTION_SCALE = NEW_MAP_SCALE / (RADAR_NUM_TILES / 2);
+        float SECTION_SCALE = NEW_MAP_SCALE / (CRadar::ms_nNumTiles / 2.0f);
 
         float xxx = MAP_OFFSET_X - NEW_MAP_SCALE;
         float yyy = MAP_OFFSET_Y - NEW_MAP_SCALE;
 
         // stream in the map's sections (12x12) on screen or within three sections of it, and drop the others (as
         // Android's Menu_MapUpdate, with PC's screen edges)
-        for (uint8 i = 0; i < RADAR_NUM_TILES; i++)
+        for (uint8 i = 0; i < CRadar::ms_nNumTiles; i++)
         {
-            for (uint8 j = 0; j < RADAR_NUM_TILES; j++)
+            for (uint8 j = 0; j < CRadar::ms_nNumTiles; j++)
             {
                 if (xxx + i * SECTION_SCALE > MAP_WINDOW_LEFT - SECTION_SCALE * MAP_STREAM_MARGIN &&
                     yyy + j * SECTION_SCALE > MAP_WINDOW_TOP - SECTION_SCALE * MAP_STREAM_MARGIN &&
@@ -3661,6 +3675,13 @@ void CMenuManager::ProcessStreaming(bool8 bLoadAllModels)
             CStreaming::LoadAllRequestedModels(false);
             m_bLoadingMap = false;
         }
+    }
+    else if (m_bMenuActive && CurrentScreen == SCR_MAP && !InOptionsMenu && CRadar::ms_bArchiveMap)
+    {
+        // not PC's: the small map is drawn of all an archive's tiles (PrintMap)
+        for (int32 i = 0; i < CRadar::ms_nNumTiles; i++)
+            for (int32 j = 0; j < CRadar::ms_nNumTiles; j++)
+                CRadar::RequestMapSection(i, j);
     }
 }
 

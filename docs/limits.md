@@ -61,7 +61,8 @@ only the room for them.
 
 - **Roads and ped paths**: the 64 `NODES*.DAT` files cover ±3000 m, so there's no traffic past it. A larger grid needs
   another file format.
-- **The radar's picture**: 144 tiles for ±3000 m, from `textures/` too. Blips work further out.
+- **The radar's picture**: the game's is 144 tiles for ±3000 m. One from `textures/` may have up to 32 by 32 tiles.
+  Blips work further out.
 - Pickups 620, car recordings 475, streamed scripts 82, script brains 70, groups in pedgrp.dat 57 and cargrp.dat 34:
   their number is in PC's saves, the scripts or the code.
 - Colour 255 of carcols.dat can't be given to a car generator: 255 there is "any".

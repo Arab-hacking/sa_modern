@@ -1119,30 +1119,40 @@ void AddNativeHeader(std::vector<uint8> &chunk, uint32 width, uint32 height, uin
     chunk.push_back(rwRASTERTYPETEXTURE);
     chunk.push_back((bAlpha ? NATIVE_ALPHA : 0) | (bDxt ? NATIVE_COMPRESSED : 0));
 }
-}
 
-bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, const char *&pWhy)
+// what a BTX file's header says
+struct BtxHeader
+{
+    KtxFormat format;
+    bool bAlpha;
+    uint32 width, height, numLevels;
+    const uint8 *pLevels;
+};
+
+bool ReadBtxHeader(const uint8 *pFile, uint32 size, BtxHeader &header, const char *&pWhy)
 {
     static const uint8 ktxIdentifier[12] = {0xAB, 'K', 'T', 'X', ' ', '1', '1', 0xBB, '\r', '\n', 0x1A, '\n'};
 
-    chunk.clear();
     pWhy = "it isn't a BTX texture";
     if (size < 4 + KTX_HEADER_SIZE || memcmp(pFile + 4, ktxIdentifier, sizeof(ktxIdentifier)) ||
         BtxGet32(pFile + 4 + 12) != KTX_ENDIANNESS)
         return false;
-    const uint32 flags = BtxGet32(pFile);
     const uint8 *pHeader = pFile + 4;
-    KtxFormat format;
+    KtxFormat &format = header.format;
+    header.bAlpha = (BtxGet32(pFile) & BTX_HAS_ALPHA) != 0;
     format.blockWidth = format.blockHeight = 0;
     format.type = BtxGet32(pHeader + 16);
     format.format = BtxGet32(pHeader + 24);
     const uint32 internalFormat = BtxGet32(pHeader + 28);
-    const uint32 width = BtxGet32(pHeader + 36), height = BtxGet32(pHeader + 40);
-    const uint32 numFaces = BtxGet32(pHeader + 52), numFileLevels = MAX(BtxGet32(pHeader + 56), 1u);
+    header.width = BtxGet32(pHeader + 36);
+    header.height = BtxGet32(pHeader + 40);
+    const uint32 numFaces = BtxGet32(pHeader + 52);
+    header.numLevels = MAX(BtxGet32(pHeader + 56), 1u);
     const uint32 keysSize = BtxGet32(pHeader + 60);
 
     pWhy = "its size isn't one the game can use";
-    if (width == 0 || height == 0 || width > KTX_MAX_TEXTURE_SIZE || height > KTX_MAX_TEXTURE_SIZE || numFaces > 1)
+    if (header.width == 0 || header.height == 0 || header.width > KTX_MAX_TEXTURE_SIZE ||
+        header.height > KTX_MAX_TEXTURE_SIZE || numFaces > 1)
         return false;
     pWhy = "its pixel format isn't one the game reads";
     if (format.type == 0)
@@ -1162,8 +1172,39 @@ bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, const
     pWhy = "it's cut short";
     if (keysSize > size - 4 - KTX_HEADER_SIZE)
         return false;
-    const uint8 *pLevel = pHeader + KTX_HEADER_SIZE + keysSize;
+    header.pLevels = pHeader + KTX_HEADER_SIZE + keysSize;
+    return true;
+}
+
+// one edge's samples: the means of its pixels, pitch apart from *pFirst on
+void SampleEdge(const uint8 *pFirst, uint32 numPixels, uint32 pitch, uint8 (*pSamples)[3])
+{
+    for (uint32 i = 0; i < BTX_EDGE_SAMPLES; i++)
+    {
+        const uint32 from = i * numPixels / BTX_EDGE_SAMPLES;
+        const uint32 to = MAX((i + 1) * numPixels / BTX_EDGE_SAMPLES, from + 1);
+        for (uint32 c = 0; c < 3; c++)
+        {
+            uint32 sum = 0;
+            for (uint32 j = from; j < to; j++)
+                sum += pFirst[j * pitch + c];
+            pSamples[i][c] = (uint8)(sum / (to - from));
+        }
+    }
+}
+}
+
+bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, const char *&pWhy)
+{
+    chunk.clear();
+    BtxHeader header;
+    if (!ReadBtxHeader(pFile, size, header, pWhy))
+        return false;
+    const KtxFormat &format = header.format;
+    const uint32 width = header.width, height = header.height, numFileLevels = header.numLevels;
+    const uint8 *pLevel = header.pLevels;
     const uint8 *pFileEnd = pFile + size;
+    pWhy = "it's cut short";
 
     // every texture gets all its levels, down to 1 x 1 (the port's reader of these chunks counts on it)
     uint32 numLevels = 1;
@@ -1171,7 +1212,7 @@ bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, const
         numLevels++;
 
     std::vector<uint8> pixels(width * height * 4), next;
-    bool bAlpha = (flags & BTX_HAS_ALPHA) != 0, bDxt = false;
+    bool bAlpha = header.bAlpha, bDxt = false;
     uint32 levelWidth = width, levelHeight = height;
     bool bFromFile = true;
     for (uint32 level = 0; level < numLevels; level++)
@@ -1237,6 +1278,49 @@ bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, const
         }
     }
     pWhy = NULL;
+    return true;
+}
+
+bool BtxReadEdges(const uint8 *pFile, uint32 size, BtxEdges &edges)
+{
+    const char *pWhy;
+    BtxHeader header;
+    if (!ReadBtxHeader(pFile, size, header, pWhy))
+        return false;
+    const KtxFormat &format = header.format;
+    const uint32 width = header.width, height = header.height, levelSize = format.LevelSize(width, height);
+    const uint32 left = size - (uint32)(header.pLevels - pFile);
+    if (left < 4 || BtxGet32(header.pLevels) != levelSize || left - 4 < levelSize)
+        return false;
+    const uint8 *pData = header.pLevels + 4;
+
+    std::vector<uint8> pixels(width * height * 4);
+    if (format.blockWidth)
+    {
+        // only the blocks along the edges are unpacked
+        const uint32 columns = (width + format.blockWidth - 1) / format.blockWidth;
+        const uint32 rows = (height + format.blockHeight - 1) / format.blockHeight;
+        uint8 texels[ASTC_MAX_TEXELS * 4];
+        for (uint32 row = 0; row < rows; row++)
+            for (uint32 column = 0; column < columns; column++)
+            {
+                if (row != 0 && row != rows - 1 && column != 0 && column != columns - 1)
+                    continue;
+                if (!AstcDecodeBlock(pData + (row * columns + column) * 16, format.blockWidth, format.blockHeight, texels))
+                    continue;
+                const uint32 x = column * format.blockWidth, y = row * format.blockHeight;
+                for (uint32 i = 0; i < (uint32)format.blockHeight && y + i < height; i++)
+                    memcpy(&pixels[((y + i) * width + x) * 4], &texels[i * format.blockWidth * 4],
+                           MIN((uint32)format.blockWidth, width - x) * 4);
+            }
+    }
+    else
+        KtxDecodeLevel(format, pData, width, height, &pixels[0]);
+
+    SampleEdge(&pixels[0], width, 4, edges.top);
+    SampleEdge(&pixels[(height - 1) * width * 4], width, 4, edges.bottom);
+    SampleEdge(&pixels[0], height, width * 4, edges.left);
+    SampleEdge(&pixels[(width - 1) * 4], height, width * 4, edges.right);
     return true;
 }
 
