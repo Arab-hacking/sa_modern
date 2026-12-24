@@ -71,6 +71,7 @@ public:
     // the archives' texture of that name, or NULL. A texture asked for the first time is made at once with its small
     // preview (or grey), and gets its picture when a thread has unpacked it (UpdateArchiveTextures)
     static RwTexture *FindArchiveTexture(const char *pTexname);
+    static bool IsArchiveTexture(const char *pTexname);  // it's in the archives, whether it's loaded or not
     // each frame, and between the files of a long load: gives the unpacked textures their pictures
     static void UpdateArchiveTextures();
     // lets go of textures no model uses, the least recently asked for first, until all of them take at most maxBytes

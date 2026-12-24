@@ -177,6 +177,7 @@ CAnimBlendStaticAssociation *CAnimManager::GetAnimAssociation(AssocGroupId group
 CAnimBlendAssociation *CAnimManager::AddAnimation(RpClump *pClump, AssocGroupId groupId, AnimationId animId)
 {
     CAnimBlendAssociation *pAssociation = CreateAnimAssociation(groupId, animId);
+    pAssociation->FitClump(pClump);  // not PC's
     CAnimBlendAssociation *pSyncAnim;
 
     CAnimBlendClumpData *pAnimBlendClump = RPANIMBLENDCLUMPDATAPTR(pClump);
@@ -254,6 +255,7 @@ CAnimBlendAssociation *CAnimManager::AddAnimationAndSync(RpClump *pClump, CAnimB
                                                          AssocGroupId groupId, AnimationId animId)
 {
     CAnimBlendAssociation *pAssociation = CreateAnimAssociation(groupId, animId);
+    pAssociation->FitClump(pClump);  // not PC's
     CAnimBlendClumpData *pAnimBlendClump;
 
     pAnimBlendClump = RPANIMBLENDCLUMPDATAPTR(pClump);

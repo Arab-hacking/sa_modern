@@ -96,6 +96,7 @@ public:
     static bool IsCommonModel(int32 index);  // one of common.bpc's that isn't in place of the game's
     static int32 GetCommonIndexFromLine(int32 id, const char *pName, int32 type);
     static int32 GetCommonIndexFromId(int32 id);
+    static int32 GetIdFromIndex(int32 index);  // the .ide's id, for messages: it goes through all of them
     // not PC's: the model with the key at the first index from `from` up, or else the last one below it, or -1: what
     // PC's loops over every model found
     static int32 FindKey(uint32 key, int32 from);

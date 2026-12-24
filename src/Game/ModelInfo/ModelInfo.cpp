@@ -192,10 +192,10 @@ static int32 GetNewModelIndex()
     return index;
 }
 
+static std::map<int32, int32> LargeIds;  // GetIndexFromId's, for the ids that aren't an index themselves
+
 int32 CModelInfo::GetIndexFromId(int32 id)
 {
-    static std::map<int32, int32> LargeIds;
-
     if (id < 0)
         return -1;
     // the two whose low 16 bits are 0, which is a garage's no car (CStoredCar), get another index, as the large ids do
@@ -267,6 +267,16 @@ int32 CModelInfo::GetCommonIndexFromId(int32 id)
 {
     std::map<int32, int32>::iterator it = CommonIds.find(id);
     return it != CommonIds.end() ? it->second : GetIndexFromId(id);
+}
+
+int32 CModelInfo::GetIdFromIndex(int32 index)
+{
+    const std::map<int32, int32> *const ids[] = {&CommonIds, &LargeIds};
+    for (int32 i = 0; i < 2; i++)
+        for (std::map<int32, int32>::const_iterator it = ids[i]->begin(); it != ids[i]->end(); ++it)
+            if (it->second == index)
+                return it->first;
+    return index;
 }
 
 CBaseModelInfo *CModelInfo::GetModelInfo(const char *pName, int32 *pIndex)

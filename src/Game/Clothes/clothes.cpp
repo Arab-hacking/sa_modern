@@ -21,6 +21,7 @@
 #include <string.h>
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (84fe70-84ff10, #383)
 #include "../Vehicles/handlingMgr.h"
+#include "../Core/ModelIds.h"
 
 // The numbers left bare in this file (#4452): the rule file's keywords' lengths ("rule" 4, "end" 3) and the tattoos'
 // numbers 1 to 8
@@ -410,6 +411,11 @@ void CClothes::RebuildCutscenePlayer(CPlayerPed *pPlayer, int32 modelId)
 
 void CClothes::RebuildPlayer(CPlayerPed *pPlayer, bool bForReplay)
 {
+    // Not PC's: with another ped's skin on (CCheat::UpdateModelKeys) the clothes stay as they are, for when it's CJ's
+    // again. They'd be built into that ped's model
+    if (pPlayer->GetModelIndex() != MODEL_NULL)
+        return;
+
     CAnimBlendAssociation *pAnims = RpAnimBlendClumpExtractAssociations((RpClump *)pPlayer->GetRwObject());
 
     CTask *pTask = pPlayer->GetPedIntelligence()->GetTaskSecondaryIK();

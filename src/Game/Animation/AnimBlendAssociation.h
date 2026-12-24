@@ -155,6 +155,7 @@ public:
     void Init(RpClump *pClump, CAnimBlendHierarchy *pAnimBlendHierarchy);
     void Init(CAnimBlendAssociation &assoc);
     void Init(CAnimBlendStaticAssociation &assoc);
+    void FitClump(RpClump *pClump);  // not PC's
     void AllocateAnimBlendNodeArray(int32 num);
     void FreeAnimBlendNodeArray();
     void ReferenceAnimBlock();

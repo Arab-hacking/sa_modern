@@ -157,6 +157,9 @@ The game reads `.bpc` archives (ZIP files) from two folders in its own folder. B
 - `textures/*.bpc` and `*.astc.bpc`: textures, `.btx` (ASTC, or plain pixels). A model from `mesh/` looks for its
   textures there first, then in its TXD; the game's own models use them only for a texture their TXD hasn't. With a
   `.bpc.tmb` file beside the archive, its small previews are shown until the texture is ready.
+- The radar and the pause menu's map: `radar00.btx` to `radar143.btx` there are used in place of the game's
+  `radar00.txd` to `radar143.txd`, each on its own. They're the same 12 by 12 squares of 500 m, `radar00` in the
+  north-west, counted to the east and then to the south. The start's output says how many there are.
 - A name's case and the folders inside an archive don't matter. When several archives have a name, `BugFix` comes
   first, then the hotfix, revert and event archives, then the others by name, then the `br_*` base ones.
 - The start's output has lines that begin with `bpc:`: how many files were found, how many of the game's models they
@@ -180,6 +183,21 @@ camera. Bullets and cars pass through him.
   flying off and walk.
 - Turned off in the air, he falls, and that fall doesn't hurt him. Turned off under the map, he's put on the ground
   above.
+
+### Changing the skin, spawning cars
+
+| Keys | What |
+|---|---|
+| `-`, `+` (the `=` key; the number pad's too) | the player's skin: the ped model before, after |
+| Shift+7, Shift+8 | a car in front of the player: the vehicle model before, after |
+
+- The models are those of the game's `.ide` files and `common.bpc`'s, by id. The id is shown on the screen, the
+  `.ide`'s one. A model that has no file or not a ped's bones is passed over.
+- The first skin is CJ, in his own clothes. The player keeps his weapons, money and way of moving. A save made with
+  another skin loads as CJ.
+- The next car takes the last one's place, unless the player has been in it or somebody drives it. Trains are left out.
+- Not in a vehicle, in a cutscene or while a mission has taken the controls away. Cars are spawned outside only.
+- Left Shift is also the jump key: use the right one, and he stays where he is.
 
 ### Cars, peds and a map from common.bpc
 

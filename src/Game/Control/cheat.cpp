@@ -22,11 +22,14 @@
 #include "../Core/player.h"
 #include "../FrontEnd/hud.h"
 #include "../ModelInfo/ModelInfo.h"
+#include "../ModelInfo/PedModelInfo.h"
 #include "../ModelInfo/VehicleModelInfo.h"
 #include "../Peds/population.h"
+#include "../Renderer/HierarchyIds.h"
 #include "../Renderer/PostEffects.h"
 #include "../Renderer/Streaming.h"
 #include "../Renderer/weather.h"
+#include "../RwStuff/handy.h"
 #include "../Text/text.h"
 #include "../Vehicles/Automobile.h"
 #include "../Peds/PlayerPed.h"
@@ -48,7 +51,10 @@
 #include "pickups.h"
 #include "replay.h"
 #include "script.h"
+#include <stdio.h>
 #include <string.h>
+#include <utility>
+#include <vector>
 #include "../Core/ModelIds.h"
 #include "../../../port/linux/platform/pads.h"  // the pads' own buttons, for the PlayStation 2's cheats (#5701)
 #ifdef _WIN32
@@ -616,6 +622,10 @@ void CCheat::AddToPadCheatString(char NewChar)
     }
 }
 
+// UpdateModelKeys' vehicle, by its reference in the pool, or -1, and the model it had, where the next search starts
+static int32 gSpawnedVehicle = -1;
+static int32 gSpawnedVehicleModel = -1;
+
 void CCheat::ResetCheats()
 {
     for (int32 i = 0; i < NUM_CHEATS; i++)
@@ -631,6 +641,7 @@ void CCheat::ResetCheats()
     m_bHasPlayerCheated = false;
     m_bFlying = false;
     m_fFlightLandingTime = 0.0f;
+    gSpawnedVehicle = -1;
 }
 
 // The player's flight (F10). It's not one of the typed cheats: it isn't counted as cheating, and it isn't saved.
@@ -834,6 +845,252 @@ void CCheat::ProcessFlight(CPlayerPed *pPlayerPed)
 bool CCheat::IsLandingFromFlight(const CPed *pPed)
 {
     return m_fFlightLandingTime > 0.0f && pPed == FindPlayerPed();
+}
+
+// The player's skin (- and +) and the spawned vehicle (Shift with 7 and 8): the models before and after, of all that
+// the .ide files have, by index. Neither is counted as cheating, and neither is saved
+#define MODEL_KEY_MAX_TRIES 20  // the models that don't load which one press passes
+
+static bool IsModelForKeys(int32 model, int32 type)
+{
+    CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(model);
+    if (pModelInfo == NULL || pModelInfo->GetModelType() != type)
+        return false;
+    if (type == MI_TYPE_PED)
+    {
+        if (model == MODEL_NULL)
+            return true;  // CJ
+        if (model >= MODEL_SPECIAL01 && model <= MODEL_SPECIAL10)
+            return false;  // the scripts put other models there
+    }
+    else
+    {
+        const int32 vehicleType = ((CVehicleModelInfo *)pModelInfo)->GetVehicleClass();
+        if (vehicleType == VEHICLE_TYPE_NONE || vehicleType == VEHICLE_TYPE_TRAIN ||
+            vehicleType == VEHICLE_TYPE_FAKE_PLANE)
+            return false;  // VehicleCheat makes none
+    }
+    return !CStreaming::IsModelGivenUp(model) &&
+        (CStreaming::HasModelLoaded(model) || CStreaming::ms_aInfoForModel[model].GetCdSize() != 0);
+}
+
+// From `model`, or from the first or last one if it's -1. -1 if there's none
+static int32 FindModelForKeys(int32 model, int32 step, int32 type)
+{
+    if (model == -1 && step < 0)
+        model = 0;
+    for (int32 i = 0; i < NUM_MODEL_INFOS; i++)
+    {
+        model = (model + step + NUM_MODEL_INFOS) % NUM_MODEL_INFOS;
+        if (IsModelForKeys(model, type))
+            return model;
+    }
+    return -1;
+}
+
+int32 ConvertPedNode2BoneTag(int32 nPedNode);
+
+// CPed's frames are found by these bones, with no test
+static bool HasPedBones(RpClump *pClump)
+{
+    if (pClump == NULL || !IsClumpSkinned(pClump))
+        return false;
+    RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump(pClump);
+    if (pHierarchy == NULL)
+        return false;
+    for (int32 i = PED_NULL + 1; i < MAX_PED_NODES; i++)
+        if (RpHAnimIDGetIndex(pHierarchy, ConvertPedNode2BoneTag(i)) == -1)
+            return false;
+    return true;
+}
+
+// The way of the scripts' SET_PLAYER_MODEL
+bool CCheat::SetPlayerSkin(CPlayerPed *pPlayerPed, int32 model)
+{
+    const uint32 flags = CStreaming::GetModelFlags(model);
+    CStreaming::RequestModel(model, STRFLAG_DONTDELETE | STRFLAG_PRIORITY_LOAD);
+    CStreaming::LoadAllRequestedModels(true);
+    if (!CStreaming::HasModelLoaded(model))
+        CStreaming::LoadAllRequestedModels(false);
+
+    const bool bUsable = CStreaming::HasModelLoaded(model) &&
+        HasPedBones(((CPedModelInfo *)CModelInfo::GetModelInfo(model))->GetClump());
+    if (bUsable)
+    {
+        // what he's doing ends: its animations are for the bones of the old model
+        pPlayerPed->ClearWeaponTarget();
+        pPlayerPed->GetPedIntelligence()->FlushImmediately(true);
+
+        // The new bones' matrices aren't computed until he's drawn, and the camera reads them before that (as in
+        // CClothes::RebuildPlayer): until then they're the old ones
+        std::vector<std::pair<int32, RwMatrix> > lastMatrices;
+        RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump((RpClump *)pPlayerPed->GetRwObject());
+        for (int32 i = 0; pHierarchy && i < pHierarchy->numNodes; i++)
+            lastMatrices.push_back(
+                std::make_pair((int32)pHierarchy->pNodeInfo[i].nodeID, RpHAnimHierarchyGetMatrixArray(pHierarchy)[i]));
+
+        // SetModelIndex gives him the model's as well
+        const AssocGroupId motionGroup = pPlayerPed->m_motionAnimGroup;
+        CPedStats *const pPedStats = pPlayerPed->m_pPedStats;
+        const float fHeadingChangeRate = pPlayerPed->m_fHeadingChangeRate;
+        const int32 moneyCarried = pPlayerPed->m_MoneyCarried;
+        const bool bVisible = pPlayerPed->m_nFlags.bIsVisible;
+
+        pPlayerPed->DeleteRwObject();
+        pPlayerPed->m_nModelIndex = -1;
+        pPlayerPed->SetModelIndex(model);
+
+        pPlayerPed->m_motionAnimGroup = motionGroup;
+        pPlayerPed->ReApplyMoveAnims();
+        pPlayerPed->m_pPedStats = pPedStats;
+        pPlayerPed->m_fHeadingChangeRate = fHeadingChangeRate;
+        pPlayerPed->m_MoneyCarried = moneyCarried;
+        pPlayerPed->m_nFlags.bIsVisible = bVisible;
+
+        pHierarchy = GetAnimHierarchyFromSkinClump((RpClump *)pPlayerPed->GetRwObject());
+        for (int32 i = 0; i < pHierarchy->numNodes && !lastMatrices.empty(); i++)
+        {
+            size_t last = 0;  // the root's, for a bone the old model hasn't
+            for (size_t j = 0; j < lastMatrices.size(); j++)
+                if (lastMatrices[j].first == pHierarchy->pNodeInfo[i].nodeID)
+                    last = j;
+            RpHAnimHierarchyGetMatrixArray(pHierarchy)[i] = lastMatrices[last].second;
+        }
+
+        // CJ's clothes, fat and muscle may have changed since
+        if (model == MODEL_NULL)
+            CClothes::RebuildPlayer(pPlayerPed, false);
+    }
+
+    // he has a reference to it now, so it stays while he wears it
+    if (!(flags & STRFLAG_DONTDELETE))
+    {
+        CStreaming::SetModelIsDeletable(model);
+        CStreaming::SetModelTxdIsDeletable(model);
+    }
+    return bUsable;
+}
+
+void CCheat::ChangePlayerSkin(CPlayerPed *pPlayerPed, int32 step)
+{
+    char message[64];
+    const int32 current = pPlayerPed->GetModelIndex();
+    int32 model = current;
+    for (int32 i = 0; i < MODEL_KEY_MAX_TRIES; i++)
+    {
+        model = FindModelForKeys(model, step, MI_TYPE_PED);
+        if (model == -1 || model == current)
+            break;
+        const int32 id = CModelInfo::GetIdFromIndex(model);
+        if (SetPlayerSkin(pPlayerPed, model))
+        {
+            if (model == MODEL_NULL)
+                snprintf(message, sizeof(message), "Skin: CJ");
+            else
+                snprintf(message, sizeof(message), "Skin: %d", id);
+            CHud::SetHelpMessage(message, true, false, false);
+            return;
+        }
+        fprintf(stderr, "skins: the ped model %d can't be used: %s\n", id,
+                CStreaming::HasModelLoaded(model) ? "it hasn't a ped's bones" : "it didn't load");
+    }
+    CHud::SetHelpMessage("No other skin loads.", true, false, false);
+}
+
+void CCheat::ChangeSpawnedVehicle(CPlayerPed *pPlayerPed, int32 step)
+{
+    if (pPlayerPed->GetAreaCode() != AREA_MAIN_MAP)
+    {
+        CHud::SetHelpMessage("Vehicles are spawned outside only.", true, false, false);
+        return;
+    }
+
+    // The new one takes the last one's place, unless he has got in it, or somebody else has a use for it
+    CVehicle *pOldVehicle = gSpawnedVehicle != -1 ? CPools::GetVehicle(gSpawnedVehicle) : NULL;
+    if (pOldVehicle && pOldVehicle->GetModelIndex() == gSpawnedVehicleModel && pOldVehicle->CanBeDeleted() &&
+        !pOldVehicle->m_nVehicleFlags.bHasBeenOwnedByPlayer && pOldVehicle->pDriver == NULL)
+    {
+        CWorld::Remove(pOldVehicle);
+        CWorld::RemoveReferencesToDeletedObject(pOldVehicle);
+        delete pOldVehicle;
+    }
+    gSpawnedVehicle = -1;
+
+    if (CPools::GetVehiclePool().GetNoOfUsedSpaces() > CHEAT_MAX_VEHICLES)
+    {
+        CHud::SetHelpMessage("Too many vehicles around.", true, false, false);
+        return;
+    }
+
+    for (int32 i = 0; i < MODEL_KEY_MAX_TRIES; i++)
+    {
+        const int32 model = FindModelForKeys(gSpawnedVehicleModel, step, MI_TYPE_VEHICLE);
+        if (model == -1)
+            break;
+        gSpawnedVehicleModel = model;
+        CVehicle *pVehicle = VehicleCheat(model);
+        if (pVehicle == NULL)
+            continue;
+        gSpawnedVehicle = CPools::GetVehicleRef(pVehicle);
+
+        // the text of the .ide's name for it, or that name itself
+        char gameName[VEHICLE_GAME_NAME_LENGTH + 1];
+        strncpy(gameName, ((CVehicleModelInfo *)CModelInfo::GetModelInfo(model))->GetGameName(),
+                VEHICLE_GAME_NAME_LENGTH);
+        gameName[VEHICLE_GAME_NAME_LENGTH] = '\0';
+        const char *pName = TheText.Get(gameName);
+        char message[128];
+        snprintf(message, sizeof(message), "Vehicle: %d %s", CModelInfo::GetIdFromIndex(model),
+                 pName[0] ? pName : gameName);
+        CHud::SetHelpMessage(message, true, false, false);
+        return;
+    }
+    CHud::SetHelpMessage("No vehicle loads.", true, false, false);
+}
+
+// Once a frame, after UpdateFlight
+void CCheat::UpdateModelKeys()
+{
+    int32 skinStep = 0, vehicleStep = 0;
+    if (ControlsManager.GetIsKeyboardKeyJustDown((RsKeyCodes)'-') ||
+        ControlsManager.GetIsKeyboardKeyJustDown(rsNUMPAD_MINUS))
+        skinStep = -1;
+    else if (ControlsManager.GetIsKeyboardKeyJustDown((RsKeyCodes)'=') ||  // the key + is on
+             ControlsManager.GetIsKeyboardKeyJustDown((RsKeyCodes)'+') ||
+             ControlsManager.GetIsKeyboardKeyJustDown(rsNUMPAD_PLUS_SIGN))
+        skinStep = 1;
+    else if (ControlsManager.GetIsKeyboardKeyDown(rsLSHIFT) || ControlsManager.GetIsKeyboardKeyDown(rsRSHIFT) ||
+             ControlsManager.GetIsKeyboardKeyDown(rsSHIFT))
+    {
+        if (ControlsManager.GetIsKeyboardKeyJustDown((RsKeyCodes)'7'))
+            vehicleStep = -1;
+        else if (ControlsManager.GetIsKeyboardKeyJustDown((RsKeyCodes)'8'))
+            vehicleStep = 1;
+    }
+    if ((skinStep == 0 && vehicleStep == 0) || CReplay::Mode == REPLAY_MODE_PLAYBACK)
+        return;
+
+    CPlayerPed *pPlayerPed = FindPlayerPed();
+    if (!pPlayerPed)
+        return;
+    if (pPlayerPed->m_nPedFlags.bInVehicle)
+    {
+        // the keypad's + starts the taxi's and the police car's missions
+        if (!ControlsManager.GetIsKeyboardKeyJustDown(rsNUMPAD_PLUS_SIGN))
+            CHud::SetHelpMessage("Get out of the vehicle first.", true, false, false);
+        return;
+    }
+    if (!CanPlayerFly(pPlayerPed) || CPad::GetPad(0)->IsDisabled() ||
+        CEntryExitManager::GetEnterState() != EE_DOING_NOTHING)
+    {
+        CHud::SetHelpMessage("You can't do that right now.", true, false, false);
+        return;
+    }
+
+    if (skinStep != 0)
+        ChangePlayerSkin(pPlayerPed, skinStep);
+    else
+        ChangeSpawnedVehicle(pPlayerPed, vehicleStep);
 }
 
 void CCheat::AddToCheatString(char NewChar)

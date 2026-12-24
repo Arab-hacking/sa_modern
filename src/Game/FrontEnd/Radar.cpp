@@ -58,6 +58,78 @@ UInt16 CRadar::MapLegendCounter;
 // Slots in the txd store, where Android's has textures
 int32 gRadarTextures[RADAR_NUM_TILES * RADAR_NUM_TILES];
 
+// Not PC's: a tile that textures/'s archives have (radar00.btx) is used in place of its TXD. The texture has a
+// reference of ours while the tile is asked for, so it isn't let go
+static bool gRadarTileInArchives[RADAR_NUM_TILES * RADAR_NUM_TILES];
+static RwTexture *gRadarArchiveTextures[RADAR_NUM_TILES * RADAR_NUM_TILES];
+
+static void GetRadarTileName(int32 tex, char (&name)[16])
+{
+    snprintf(name, sizeof(name), "radar%02d", tex);
+}
+
+static bool RequestArchiveTile(int32 tex)
+{
+    if (gRadarArchiveTextures[tex])
+        return true;
+    if (!gRadarTileInArchives[tex])
+        return false;
+
+    char name[16];
+    GetRadarTileName(tex, name);
+    RwTexture *pTexture = CTxdStore::FindArchiveTexture(name);
+    if (pTexture == NULL)
+    {
+        gRadarTileInArchives[tex] = false;  // the game's from now on
+        return false;
+    }
+    RwTextureAddRef(pTexture);
+    gRadarArchiveTextures[tex] = pTexture;
+    return true;
+}
+
+static void RemoveArchiveTile(int32 tex)
+{
+    if (gRadarArchiveTextures[tex])
+        RwTextureDestroy(gRadarArchiveTextures[tex]);  // it lets go of our reference only
+    gRadarArchiveTextures[tex] = NULL;
+}
+
+static RwTexture *GetTileTexture(int32 tex)
+{
+    if (gRadarArchiveTextures[tex])
+        return gRadarArchiveTextures[tex];
+    if (gRadarTextures[tex] == -1)
+        return NULL;
+    RwTexDictionary *pTxd = CTxdStore::GetTxd(gRadarTextures[tex]);
+    return pTxd ? GetFirstTexture(pTxd) : NULL;
+}
+
+static void FindArchiveTiles()
+{
+    if (!CTxdStore::HasTextureArchives())
+        return;
+
+    int32 numFound = 0;
+    char name[16];
+    for (int32 i = 0; i < RADAR_NUM_TILES * RADAR_NUM_TILES; i++)
+    {
+        GetRadarTileName(i, name);
+        gRadarTileInArchives[i] = CTxdStore::IsArchiveTexture(name);
+        if (gRadarTileInArchives[i])
+            numFound++;
+    }
+
+    static bool bSaid = false;  // it's called for each new game too
+    if (bSaid)
+        return;
+    bSaid = true;
+    printf("bpc: textures has %d of the radar's %d tiles\n", numFound, RADAR_NUM_TILES * RADAR_NUM_TILES);
+    GetRadarTileName(RADAR_NUM_TILES * RADAR_NUM_TILES, name);
+    if (CTxdStore::IsArchiveTexture(name))
+        printf("bpc: %s and the radar's tiles after it aren't used\n", name);
+}
+
 struct sAirStripStruct
 {
     float pos_x;
@@ -1281,6 +1353,8 @@ void CRadar::RequestMapSection(int32 x, int32 y)
     if (!ClipRadarTileCoords(x, y))
     {
         int32 tex = x + y * RADAR_NUM_TILES;
+        if (RequestArchiveTile(tex))
+            return;
         if (gRadarTextures[tex] != -1)
             CStreaming::RequestModel(gRadarTextures[tex] + RESOURCE_ID_TXD, STRFLAG_DONTDELETE | STRFLAG_FORCE_LOAD);
     }
@@ -1296,6 +1370,7 @@ void CRadar::RemoveMapSection(int32 x, int32 y)
         return;
 
     int32 tex = x + y * RADAR_NUM_TILES;
+    RemoveArchiveTile(tex);
     if (gRadarTextures[tex] != -1)
         CStreaming::RemoveTxd(gRadarTextures[tex]);
 }
@@ -1786,13 +1861,7 @@ void CRadar::DrawRadarSection(int32 x, int32 y)
 
     if (!bOffMap && !CTheScripts::bPlayerIsOffTheMap)
     {
-        int32 tex = x + y * RADAR_NUM_TILES;
-        if (gRadarTextures[tex] == -1)
-            return;
-        RwTexDictionary *pTxd = CTxdStore::GetTxd(gRadarTextures[tex]);
-        if (pTxd == NULL)
-            return;
-        pTexture = GetFirstTexture(pTxd);
+        pTexture = GetTileTexture(x + y * RADAR_NUM_TILES);
         if (pTexture == NULL)
             return;
     }
@@ -1837,29 +1906,17 @@ void CRadar::DrawRadarSection(int32 x, int32 y)
 
 void CRadar::DrawRadarSectionMap(int32 x, int32 y, CRect Pos)
 {
-    int32 tex;
-    RwTexDictionary *pTxd;
-    RwTexture *pTexture;
-
     Int32 xTemp = x;
     Int32 yTemp = y;
     if (!ClipRadarTileCoords(xTemp, yTemp))
     {
-        tex = x + y * RADAR_NUM_TILES;
-        if (gRadarTextures[tex] != -1)
+        RwTexture *pTexture = GetTileTexture(x + y * RADAR_NUM_TILES);
+        if (pTexture)
         {
-            pTxd = CTxdStore::GetTxd(gRadarTextures[tex]);
-            if (pTxd)
-            {
-                pTexture = GetFirstTexture(pTxd);
-                if (pTexture)
-                {
-                    RwRenderStateSet(rwRENDERSTATETEXTURERASTER, RwTextureGetRaster(pTexture));
-                    CSprite2d::SetVertices(Pos, CRGBA(255, 255, 255, 255), CRGBA(255, 255, 255, 255),
-                                           CRGBA(255, 255, 255, 255), CRGBA(255, 255, 255, 255));
-                    RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRIFAN, CSprite2d::maVertices, 4);
-                }
-            }
+            RwRenderStateSet(rwRENDERSTATETEXTURERASTER, RwTextureGetRaster(pTexture));
+            CSprite2d::SetVertices(Pos, CRGBA(255, 255, 255, 255), CRGBA(255, 255, 255, 255),
+                                   CRGBA(255, 255, 255, 255), CRGBA(255, 255, 255, 255));
+            RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRIFAN, CSprite2d::maVertices, 4);
         }
     }
 }
@@ -2536,10 +2593,11 @@ void CRadar::Initialise()
 
     for (i = 0; i < RADAR_NUM_TILES * RADAR_NUM_TILES; i++)
     {
-        char name[16];  // "radar" and the tile's two digits, with room to spare
-        sprintf(name, "radar%02d", i);
+        char name[16];
+        GetRadarTileName(i, name);
         gRadarTextures[i] = CTxdStore::FindTxdSlot(name);
     }
+    FindArchiveTiles();
 }
 
 void CRadar::ClearActualBlip(int32 ActualIndex)

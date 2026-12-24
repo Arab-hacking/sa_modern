@@ -144,6 +144,7 @@ public:
     static void ProcessFlight(CPlayerPed *pPlayerPed);
     static bool IsPlayerFlying() { return m_bFlying; }
     static bool IsLandingFromFlight(const CPed *pPed);
+    static void UpdateModelKeys();
     // the PlayStation 2's button-sequence cheats on the pads (#5701), beside PC's typed ones: cheat.cpp's DoCheats
     static void DoPadCheats();
     static void AddToPadCheatString(char NewChar);
@@ -229,6 +230,10 @@ protected:
     static bool CanPlayerFly(CPlayerPed *pPlayerPed);
     static void StartFlight(CPlayerPed *pPlayerPed);
     static void EndFlight(CPlayerPed *pPlayerPed);
+
+    static bool SetPlayerSkin(CPlayerPed *pPlayerPed, int32 model);
+    static void ChangePlayerSkin(CPlayerPed *pPlayerPed, int32 step);
+    static void ChangeSpawnedVehicle(CPlayerPed *pPlayerPed, int32 step);
 
     static bool m_bFlying;
     static bool m_bFlightLanded;

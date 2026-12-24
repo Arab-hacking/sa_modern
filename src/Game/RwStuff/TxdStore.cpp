@@ -572,6 +572,11 @@ uint32 CTxdStore::GetArchiveTextureMemory()
     return gArchiveTextureMemory;
 }
 
+bool CTxdStore::IsArchiveTexture(const char *pTexname)
+{
+    return gTextureArchives.IsOpen() && gTextureArchives.FindFile(pTexname) != -1;
+}
+
 RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
 {
     if (!gTextureArchives.IsOpen() || pTexname[0] == '\0')

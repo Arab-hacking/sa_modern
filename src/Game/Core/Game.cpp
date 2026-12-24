@@ -568,6 +568,7 @@ void CGame::Process()
 
         CCheat::DoCheats();
         CCheat::UpdateFlight();
+        CCheat::UpdateModelKeys();
 
         CClock::Update();
 

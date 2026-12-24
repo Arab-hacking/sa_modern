@@ -247,6 +247,27 @@ void CAnimBlendAssociation::Init(CAnimBlendStaticAssociation &assoc)
     }
 }
 
+// Not PC's. A group's animation is a copy of one made for the group's own model: node i is that model's bone i. All of
+// SA's peds have the same bones in the same order, but another game's may not, and one with more bones had nodes read
+// past the array. The nodes of such a clump are found by its own bones
+void CAnimBlendAssociation::FitClump(RpClump *pClump)
+{
+    CAnimBlendClumpData *pAnimBlendClump = RPANIMBLENDCLUMPDATAPTR(pClump);
+    bool bFits = m_iNumAnimBlendNodes == pAnimBlendClump->GetNumberOfBones();
+    for (int32 i = 0; i < m_iNumAnimBlendNodes && bFits; i++)
+    {
+        CAnimBlendSequence *pSeq = m_pAnimBlendNodes[i].GetSequence();
+        const int32 boneTag = pAnimBlendClump->GetFrameDataArray()[i].boneTag;  // -1 if the clump isn't skinned
+        if (pSeq && pSeq->HasBoneTag() && boneTag != -1 && pSeq->GetBoneTag() != boneTag)
+            bFits = false;
+    }
+    if (bFits)
+        return;
+
+    FreeAnimBlendNodeArray();
+    Init(pClump, m_pAnimBlendHierarchy);
+}
+
 void CAnimBlendAssociation::AllocateAnimBlendNodeArray(int32 num)
 {
     m_pAnimBlendNodes = (CAnimBlendNode *)CMemoryMgr::MallocAlign(
