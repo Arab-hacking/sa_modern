@@ -748,6 +748,13 @@ if(NOT APPLE)
   add_test(NAME render_queue COMMAND render_queue_test)
 endif()
 
+# The CD stream's reads of no sectors (files that no image has): however many in a row, a later read isn't lost.
+# cdstream_linux.cpp as it is, on an image the test makes
+add_executable(cdstream_test tests/cdstream.cpp platform/cdstream_linux.cpp platform/win32.cpp)
+target_link_libraries(cdstream_test PRIVATE gtasa_port_flags pthread)
+target_include_directories(cdstream_test PRIVATE ${ROOT}/src/Game)
+add_test(NAME cdstream COMMAND cdstream_test)
+
 # #5726: context replacement/failure and the desktop GL shader-source compatibility path, without a GPU.
 add_executable(gl_loader_test tests/gl_loader.cpp)
 target_link_libraries(gl_loader_test PRIVATE gtasa_glad)

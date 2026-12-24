@@ -1980,11 +1980,28 @@ void CStreaming::HintNextFilesOnCd(uint32 posn)
 }
 #endif
 
+// The next file to read, as GetNextFileOnCd's with the priority ones first. Not PC's: a model or TXD that no image has
+// (common.bpc's IDEs name models that mesh/ hasn't) is given up at once. PC read it with whatever size was on the
+// stack, 0 too (CdStreamRead has what those did), and requested it again when that didn't load
+int32 CStreaming::GetNextFileInImages(int32 cdPosn)
+{
+    int32 index;
+    while ((index = GetNextFileOnCd(cdPosn, true)) != -1 && index < RESOURCE_ID_COL &&
+           ms_aInfoForModel[index].GetCdSize() == 0)
+    {
+        GiveUpOnModel(index, "no image has it");
+        if (ms_aInfoForModel[index].GetStatus() == STRINFO_LOADREQUESTED)
+            RemoveModel(index);  // given up before and still requested: off the list, or this wouldn't end
+    }
+    return index;
+}
+
 void CStreaming::RequestModelStream(int32 ch)
 {
     CStreamingInfo *pToLoad;
-    uint32 startPosn;
-    uint32 posn, size;
+    // Fix (ours): 0 for a file that no image has, whose place GetCdPosnAndSize doesn't give; PC read by what was there
+    uint32 startPosn = 0;
+    uint32 posn = 0, size = 0;
     int32 index;
     int32 totalSize = 0;
     int32 i;
@@ -1997,7 +2014,7 @@ void CStreaming::RequestModelStream(int32 ch)
     int32 aIndex[NUM_STREAMING_CHANNEL_MODELS];
     int32 numIndex = 0;
 
-    index = GetNextFileOnCd(cdPosn, true);
+    index = GetNextFileInImages(cdPosn);
     if (index == -1)
         return;
 
@@ -2009,7 +2026,7 @@ void CStreaming::RequestModelStream(int32 ch)
     {
         RemoveModel(index);
         ms_aInfoForModel[index].GetCdPosnAndSize(startPosn, size);
-        index = GetNextFileOnCd(startPosn + size, true);
+        index = GetNextFileInImages(startPosn + size);
         if (index == -1)
             return;
     }

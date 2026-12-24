@@ -3250,7 +3250,7 @@ headers are `src/RenderWare/include`'s, and the DirectX names the game's units u
 Locally (with `bwrap` per the sandbox rule; neither needs a display):
 
 ```sh
-ctest --test-dir build/linux --output-on-failure    # the Win32 shim's handle test (#4758), the skin reinstance test (#4848), the render queue's
+ctest --test-dir build/linux --output-on-failure    # the Win32 shim's handle test (#4758), the skin reinstance test (#4848), the render queue's, the CD stream's
 bash port/linux/tools/start-check.sh build/linux/gta_sa
 GTASA_START_ENV=__EGL_VENDOR_LIBRARY_FILENAMES=<Mesa>/share/glvnd/egl_vendor.d/50_mesa.json \
   bash port/linux/tools/render-check.sh build/linux/gta_sa

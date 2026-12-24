@@ -32,6 +32,7 @@ void CdStreamShutdown();
 // The image's handle (its index in a position's top 8 bits), or -1 if it can't be opened or all MAX_CDIMAGES are in
 // use (#5711, #5713: PC returned 0, the first image's handle, or wrote past its table)
 int CdStreamOpen(const char *pFilename, bool bUseHardDrive);
+// 0 if the channel is busy. A read of no sectors ends at once, with no error
 int CdStreamRead(int cid, void *pBuffer, unsigned int posn, unsigned int size);
 int CdStreamGetStatus(int cid);
 int CdStreamGetLastPosn();

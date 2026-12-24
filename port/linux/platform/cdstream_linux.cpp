@@ -264,6 +264,12 @@ int CdStreamRead(int cid, void *pBuffer, unsigned int posn, unsigned int size)
     channel.posn = posn & CDSTREAM_SECTOR_MASK;
     channel.size = size;
     channel.buffer = pBuffer;
+    // a read of no sectors ends here: queued, it left the channel looking idle, and enough of them in a row wrapped the
+    // queue round, so the reads in it were lost and CdStreamSync never ended (eecdstream_osw.cpp's CdStreamRead)
+    if (size == 0) {
+        pthread_mutex_unlock(&lock);
+        return 1;
+    }
     if (portRateTrace) {
         portRateCdReads++;
         portRateCdBytes += (unsigned long long)size * CDSTREAM_SECTOR_SIZE;

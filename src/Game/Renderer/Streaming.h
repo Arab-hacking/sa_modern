@@ -352,6 +352,7 @@ public:
     static void FitStreamingBuffer(const char *pImageName);
     static int32 GetCdImageOffset(int32 cdPosn);
     static int32 GetNextFileOnCd(int32 cdPosn, bool bUsePriority);
+    static int32 GetNextFileInImages(int32 cdPosn);  // sa_modern's: leaves out the files no image has
 #if defined(PLATFORM_LINUX)
     static void HintNextFilesOnCd(uint32 posn);  // the ports' (#5705): streaming.cpp
 #endif

@@ -40,8 +40,8 @@ typedef struct
 // .bss is the plain ones reversed, from streamCreateFlags (8e3fe0) to gCdImageNames (8e4098), then lastPosnRead
 // (8e4898). lastPosnRead's `= 0` stands for that: under /Yu, a zero-initialised global comes after the plain ones
 // (docs/symptoms/2026-11-20-1342-*). Android's has no initialiser (K, #3296).
-// The numbers left bare in this file (#4452): an image name's 64 bytes, the semaphore's most count 5 and the streaming
-// thread's 64 KB stack (0x10000)
+// The numbers left bare in this file (#4452): an image name's 64 bytes and the streaming thread's 64 KB
+// stack (0x10000)
 char gCdImageNames[MAX_CDIMAGES][CDIMAGE_NAME_LENGTH];
 int openStreamCount;
 static int gNumChannels;
@@ -62,6 +62,9 @@ static int lastPosnRead = 0;
 // entering or leaving an interior that setting the game to one CPU core used to hide; the Linux port's cdstream
 // waits on a condition under a mutex instead). Held, the test and the set and the thread's clear and test can't
 // interleave.
+// Ours: the rest of a channel's state and the queue are under it too, as in the Linux port's cdstream. PC's
+// CdStreamGetStatus and CdStreamRead could find a channel idle by its size, or busy by its loading, in the middle of
+// the thread's changes
 static CRITICAL_SECTION cdStreamSyncLock;
 
 // Not PC's: in gImgHandleArray for mesh/'s archives (MESH_IMAGE_NAME), which aren't a file of their own. The images'
@@ -110,18 +113,18 @@ int CdStreamGetStatus(int cid)
 
     if (streamingInitialized)
     {
+        EnterCriticalSection(&cdStreamSyncLock);
         if (pReadInfo->loading)
-            return CDSTREAM_STATUS_READING;
-
-        if (pReadInfo->size)
-            return CDSTREAM_STATUS_QUEUED;
-
-        if (pReadInfo->error)
+            error = CDSTREAM_STATUS_READING;
+        else if (pReadInfo->size)
+            error = CDSTREAM_STATUS_QUEUED;
+        else
         {
             error = pReadInfo->error;
             pReadInfo->error = 0;
-            return error;
         }
+        LeaveCriticalSection(&cdStreamSyncLock);
+        return error;
     }
     else if (overlappedIO)
     {
@@ -148,9 +151,10 @@ int CdStreamSync(int cid)
 
     if (streamingInitialized)
     {
-        // Fix from SilentPatch (MIT, by Silent): the size's test and sync's set under the thread's lock (above)
+        // Fix from SilentPatch (MIT, by Silent): the size's test and sync's set under the thread's lock (above). In a
+        // loop (ours), so a post left from an earlier wait doesn't end this one before the read does
         EnterCriticalSection(&cdStreamSyncLock);
-        if (pReadInfo->size)
+        while (pReadInfo->size)
         {
             pReadInfo->sync = true;
             LeaveCriticalSection(&cdStreamSyncLock);
@@ -319,13 +323,17 @@ DWORD WINAPI CdStreamThread(LPVOID data)
     {
         WaitForSingleObject(cdSemaphore, INFINITE);
 
+        EnterCriticalSection(&cdStreamSyncLock);
         i = GetFirstInQueue(&gChannelRequestQ);
+        if (i == -1)
+        {
+            // nothing is queued: PC took it as a channel, and wrote before gpReadInfo
+            LeaveCriticalSection(&cdStreamSyncLock);
+            continue;
+        }
         pReadInfo = &gpReadInfo[i];
-        // Android writes pReadInfo->loading. The original indexes gpReadInfo[i] a second time before the first call
-        // (#675): the commute log shows the address as a common subexpression (tv198) that pReadInfo is copied from,
-        // which is what computes the offset in a scratch register before loading gpReadInfo. The second indexing here
-        // or in the error test below gives the same code (CdStreamRead also indexes gpReadInfo[cid] directly)
-        gpReadInfo[i].loading = true;
+        pReadInfo->loading = true;
+        LeaveCriticalSection(&cdStreamSyncLock);
 
         if (pReadInfo->error == 0)
         {
@@ -374,10 +382,9 @@ DWORD WINAPI CdStreamThread(LPVOID data)
             }
         }
 
-        RemoveFirstInQueue(&gChannelRequestQ);
-
         // Fix from SilentPatch (MIT, by Silent): the size's clear and sync's test under CdStreamSync's lock (above)
         EnterCriticalSection(&cdStreamSyncLock);
+        RemoveFirstInQueue(&gChannelRequestQ);
         pReadInfo->size = 0;
         if (pReadInfo->sync)
             ReleaseSemaphore(pReadInfo->semaphore, 1, NULL);
@@ -521,7 +528,7 @@ void CdStreamInitThread()
     // Vice City name theirs, and a named semaphore is one object for every process that creates it: with two of the
     // games running, each one's stream thread took the other's posts, and a read that lost its post never started,
     // so the game froze on a load
-    cdSemaphore = CreateSemaphoreA(NULL, 0, 5, NULL);
+    cdSemaphore = CreateSemaphoreA(NULL, 0, gNumChannels, NULL);  // a post for each queued read, one a channel (PC: 5)
     if (cdSemaphore == NULL)
     {
         printf("%s: failed to create stream semaphore\n", "cdvd_stream");
@@ -546,6 +553,11 @@ void CdStreamInitThread()
 // offset or the parameter in a local, and the statements in another order didn't change them.
 // Queue a read on channel cid. posn holds the image (the CdStreamOpen handle) in its top 8 bits and the start
 // sector in the low 24; posn and size count CDSTREAM_SECTOR_SIZE-byte sectors. Returns 0 if the channel is still busy
+//
+// Fix (ours): a read of no sectors ends here. PC queued it, but a channel with a size of 0 passes for idle, so the
+// streaming could queue many more before the thread took the first (it does so for models no image has). They filled
+// the queue, which has room for one a channel: it then passed for empty, the thread's RemoveFirstInQueue took the entry
+// of a read just queued, and nothing read it. CdStreamSync waited for that read for good (a new game or a load hung)
 int CdStreamRead(int cid, void *pBuffer, unsigned int posn, unsigned int size)
 {
     volatile CdStreamReadInfo *pReadInfo = &gpReadInfo[cid];
@@ -556,28 +568,40 @@ int CdStreamRead(int cid, void *pBuffer, unsigned int posn, unsigned int size)
     HANDLE hFile = (posn >> CDSTREAM_IMAGE_SHIFT) < MAX_CDIMAGES ? gImgHandleArray[posn >> CDSTREAM_IMAGE_SHIFT] : NULL;
     posn &= CDSTREAM_SECTOR_MASK;
 
-    pReadInfo->hImgFile = hFile;
-
     SetLastError(0);
 
     if (streamingInitialized)
     {
+        EnterCriticalSection(&cdStreamSyncLock);
         if (pReadInfo->size || pReadInfo->loading)
+        {
+            LeaveCriticalSection(&cdStreamSyncLock);
             return 0;
+        }
 
+        pReadInfo->hImgFile = hFile;  // PC set it before the test, under a read still going on
         pReadInfo->error = 0;
         pReadInfo->posn = posn;
         pReadInfo->size = size;
         pReadInfo->pBuffer = pBuffer;
         pReadInfo->sync = false;
 
+        if (size == 0)
+        {
+            LeaveCriticalSection(&cdStreamSyncLock);
+            return 1;
+        }
+
         AddToQueue(&gChannelRequestQ, cid);
+        LeaveCriticalSection(&cdStreamSyncLock);
 
         if (!ReleaseSemaphore(cdSemaphore, 1, NULL))
             printf("Signal Sema Error\n");
 
         return 1;
     }
+
+    pReadInfo->hImgFile = hFile;
 
     if (overlappedIO)
     {
