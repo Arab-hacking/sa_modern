@@ -333,18 +333,20 @@ struct CBpcFolder::Contents
         READ_ERROR
     };
 
-    bool Open(const std::vector<std::string> &archiveNames, const char *pFileExt, const char *pKey);
-    bool AddArchive(const std::string &name, const std::string &fileExt, const char *pKey);
+    bool Open(const std::vector<std::string> &archiveNames, const char *pFileExt, const char *pOtherExt,
+              const char *pKey);
+    bool AddArchive(const std::string &name, const std::string &fileExt, const char *pOtherExt, const char *pKey);
     Result Read(const BpcFile &file, void *pBuffer);
 };
 
 // False if the archives have no such file
-bool CBpcFolder::Contents::Open(const std::vector<std::string> &archiveNames, const char *pFileExt, const char *pKey)
+bool CBpcFolder::Contents::Open(const std::vector<std::string> &archiveNames, const char *pFileExt,
+                                const char *pOtherExt, const char *pKey)
 {
     numSectors = 0;
     InitializeCriticalSection(&lock);
     for (size_t i = 0; i < archiveNames.size(); i++)
-        AddArchive(archiveNames[i], pFileExt, pKey);
+        AddArchive(archiveNames[i], pFileExt, pOtherExt, pKey);
     if (files.empty())
     {
         for (size_t i = 0; i < archives.size(); i++)
@@ -355,13 +357,22 @@ bool CBpcFolder::Contents::Open(const std::vector<std::string> &archiveNames, co
     if (bPaths)
         printf("bpc: %d files in %s\n", (int32)files.size(), archives[0].name.c_str());
     else
-        printf("bpc: %d %s files in %d archives of %s\n", (int32)files.size(), pFileExt, (int32)archives.size(),
-               folder.c_str());
+    {
+        int32 numOther = 0;
+        for (size_t i = 0; pOtherExt && i < files.size(); i++)
+            if (EndsWith(files[i].name, pOtherExt))
+                numOther++;
+        printf("bpc: %d %s files", (int32)files.size() - numOther, pFileExt);
+        if (pOtherExt)
+            printf(" and %d %s files", numOther, pOtherExt);
+        printf(" in %d archives of %s\n", (int32)archives.size(), folder.c_str());
+    }
     return true;
 }
 
 // An archive's directory: its end record is in the file's last 64 KB (a comment may follow it)
-bool CBpcFolder::Contents::AddArchive(const std::string &name, const std::string &fileExt, const char *pKey)
+bool CBpcFolder::Contents::AddArchive(const std::string &name, const std::string &fileExt, const char *pOtherExt,
+                                      const char *pKey)
 {
     BpcArchive archive;
     archive.name = name;
@@ -432,11 +443,12 @@ bool CBpcFolder::Contents::AddArchive(const std::string &name, const std::string
             if (slash != std::string::npos)
                 path.erase(0, slash + 1);
         }
-        if (bPaths ? EndsWith(path, "/") : path.size() <= fileExt.size() || !EndsWith(path, fileExt))
+        const bool bOther = pOtherExt && path.size() > strlen(pOtherExt) && EndsWith(path, pOtherExt);
+        if (bPaths ? EndsWith(path, "/") : !bOther && (path.size() <= fileExt.size() || !EndsWith(path, fileExt)))
             continue;  // a folder, or another kind of file
 
         BpcFile file;
-        file.name = path.substr(0, path.size() - fileExt.size());
+        file.name = bOther ? path : path.substr(0, path.size() - fileExt.size());
         file.archive = (int32)archives.size();
         file.method = Get16(pEntry + 10);
         file.crc = Get32(pEntry + 16);
@@ -507,7 +519,7 @@ CBpcFolder::Contents::Result CBpcFolder::Contents::Read(const BpcFile &file, voi
     return result;
 }
 
-bool CBpcFolder::Open(const char *pFolder, const char *pArchiveExt, const char *pFileExt)
+bool CBpcFolder::Open(const char *pFolder, const char *pArchiveExt, const char *pFileExt, const char *pOtherExt)
 {
     if (m_pContents)
         return true;
@@ -529,7 +541,7 @@ bool CBpcFolder::Open(const char *pFolder, const char *pArchiveExt, const char *
     Contents *pContents = new Contents;
     pContents->folder = pFolder;
     pContents->bPaths = false;
-    return SetContents(pContents, pContents->Open(names, pFileExt, NULL));
+    return SetContents(pContents, pContents->Open(names, pFileExt, pOtherExt, NULL));
 }
 
 // The game's root is the current folder whenever the game opens a data file by its path
@@ -547,7 +559,7 @@ bool CBpcFolder::OpenArchive(const char *pArchive, const char *pKey)
     Contents *pContents = new Contents;
     pContents->folder = ".";
     pContents->bPaths = true;
-    return SetContents(pContents, pContents->Open(std::vector<std::string>(1, found.cFileName), "", pKey));
+    return SetContents(pContents, pContents->Open(std::vector<std::string>(1, found.cFileName), "", NULL, pKey));
 }
 
 bool CBpcFolder::SetContents(Contents *pContents, bool bFound)

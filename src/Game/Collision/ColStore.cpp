@@ -80,6 +80,7 @@ int32 CColStore::AddColSlot(const char *pName)
     pColDef->required = false;
     pColDef->inMemoryAlways = false;
     pColDef->interior = false;
+    pColDef->fromMesh = false;
     pColDef->bb.Init();
     pColDef->firstModel = 0x7fffffff;  // an empty range: int16s' highest and lowest on PC
     pColDef->lastModel = -1;
@@ -132,7 +133,9 @@ bool CColStore::LoadCol(int32 index, uint8 *pBuffer, int32 size)
     {
         bool rt;
 
-        if (pColDef->firstModel > pColDef->lastModel)
+        if (pColDef->fromMesh)
+            rt = CFileLoader::LoadMeshCollisionFile(pBuffer, size, index);
+        else if (pColDef->firstModel > pColDef->lastModel)
             rt = CFileLoader::LoadCollisionFileFirstTime(pBuffer, size, index);
         else
             rt = CFileLoader::LoadCollisionFile(pBuffer, size, index);
@@ -448,6 +451,7 @@ void CColStore::LoadAllCollision()
             CStreaming::RemoveCollisionModels(i);
         }
     }
+    CFileLoader::EndMeshCollisionsFirstTime();
 }
 
 void CColStore::BoundingBoxesPostProcess()

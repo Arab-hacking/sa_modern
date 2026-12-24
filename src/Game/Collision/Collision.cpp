@@ -2263,7 +2263,10 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
     {
         if (pColDataB->m_useColModelSections)
         {
-            for (i = 0; i < pColDataB->GetNoOfColModelSections(); i++)
+            // Fix: PC's loop had no test of the list, which its break below leaves full, not finished: each further
+            // section wrote one more index after it
+            for (i = 0; i < pColDataB->GetNoOfColModelSections() &&
+                        nNoOfTriangleIndicesB < MAX_COLMODEL_TEST_TRIANGLES - 1; i++)
             {
                 const CColModelSection &section = pColDataB->GetColModelSection(i);
                 if (TestSphereBox(sphereBoundA, section.bb))

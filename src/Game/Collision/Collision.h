@@ -46,10 +46,10 @@ class CVehicle;
 // CCollision::ProcessColModels' static lists: model A's lines and spheres, and the volumes of each model that the
 // other's bounding sphere touches (the triangle lists stop one short of their size). Real names unknown: Android has
 // the literals
-#define MAX_COLMODEL_TEST_SPHERES 128  // real name unknown
+#define MAX_COLMODEL_TEST_SPHERES 512  // real name unknown; PC 128 (ReadMeshCollision keeps to it)
 #define MAX_COLMODEL_TEST_LINES 16  // real name unknown
-#define MAX_COLMODEL_TEST_BOXES 64  // real name unknown
-#define MAX_COLMODEL_TEST_TRIANGLES 600  // real name unknown
+#define MAX_COLMODEL_TEST_BOXES 256  // real name unknown; PC 64
+#define MAX_COLMODEL_TEST_TRIANGLES 4096  // real name unknown; PC 600
 
 // 0x10 bytes
 class CColCacheEntry

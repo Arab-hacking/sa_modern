@@ -510,7 +510,7 @@ void CStreaming::InitImageList()
     gGtaIntImageIndex = AddImageToList("MODELS\\GTA_INT.IMG", true);
 
     // Not PC's: the BPC archives of the game folder's mesh/, as one more image (Directory.h)
-    if (gMeshArchives.Open("mesh", ".bpc", ".mod"))
+    if (gMeshArchives.Open("mesh", ".bpc", ".mod", MESH_COLLISION_EXT))
         gMeshImageIndex = AddImageToList(MESH_IMAGE_NAME, true);
 }
 
@@ -523,7 +523,12 @@ void CStreaming::RegisterMeshFiles(int32 imgIndex)
 
     for (int32 i = 0; i < gMeshArchives.GetNumFiles(); i++)
     {
-        files[CKeyGen::GetUppercaseKey(gMeshArchives.GetFileName(i))] = i;
+        const std::string name = gMeshArchives.GetFileName(i);
+        const size_t stem = name.size() - MIN(name.size(), strlen(MESH_COLLISION_EXT));
+        if (name.compare(stem, std::string::npos, MESH_COLLISION_EXT) != 0)
+            files[CKeyGen::GetUppercaseKey(name.c_str())] = i;
+        else if (!AddMeshCollisionFile(i, name.substr(0, stem).c_str(), imgIndex))
+            continue;
         if (gMeshArchives.GetFileNumSectors(i) > ms_streamingBufferSize)
             ms_streamingBufferSize = gMeshArchives.GetFileNumSectors(i);
     }
@@ -542,6 +547,26 @@ void CStreaming::RegisterMeshFiles(int32 imgIndex)
         numModels++;
     }
     printf("bpc: mesh gives %d of the game's models\n", numModels);
+}
+
+// A .cls file of mesh/'s archives as a collision file, as a .COL of an image. False if it isn't used
+bool CStreaming::AddMeshCollisionFile(int32 file, const char *pName, int32 imgIndex)
+{
+    // the game these archives come from leaves out these two as well
+    if (!strcmp(pName, "procobj") || !strncmp(pName, "levelxre", 8))
+        return false;
+    const int32 slot = CColStore::AddColSlot(pName);
+    if (slot == -1)
+    {
+        fprintf(stderr, "bpc: no room for the collision file %s%s\n", pName, MESH_COLLISION_EXT);
+        return false;
+    }
+    CColStore::SetIsFromMesh(slot);
+    CStreamingInfo &info = ms_aInfoForModel[slot + RESOURCE_ID_COL];
+    info.SetCdImage(imgIndex);
+    info.SetCdPosnAndSize(gMeshArchives.GetFileSector(file), gMeshArchives.GetFileNumSectors(file));
+    info.ClearFlags();
+    return true;
 }
 
 bool CStreaming::FindExtraObject(const char *pName, uint32 &posn, uint32 &size)

@@ -23,6 +23,7 @@ typedef struct
     bool required;
     bool inMemoryAlways;
     bool interior;
+    bool fromMesh;  // not PC's: a .cls file of mesh/'s archives
 } ColDef;
 
 #define NUM_COL_SLOTS 1024  // the collision file pool's size; Android's name, not the original's (unconfirmed); PC 255
@@ -51,6 +52,20 @@ public:
     static void RemoveColSlot(int32 index);
     static bool IsValidSlot(int32 index) { return ms_pColPool->GetSlot(index) != NULL; }
     static int32 FindColSlot(const char *pName);
+    // Not PC's: a .cls file of mesh/'s archives, which CFileLoader::LoadMeshCollisionFile reads
+    static void SetIsFromMesh(int32 index)
+    {
+        ColDef *pColDef = ms_pColPool->GetSlot(index);
+        pColDef->fromMesh = true;
+        // what AddColSlot takes from the names of the game's own files
+        pColDef->interior = false;
+        pColDef->inMemoryAlways = false;
+    }
+    static bool IsFromMesh(int32 index)
+    {
+        ColDef *pColDef = ms_pColPool->GetSlot(index);
+        return pColDef && pColDef->fromMesh;
+    }
     static void AddRef(int32 index);
     static void RemoveRef(int32 index);
     static void LoadCol(int32 index, const char *pFilename);

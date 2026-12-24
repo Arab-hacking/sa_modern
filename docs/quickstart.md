@@ -149,15 +149,19 @@ The game reads `.bpc` archives (ZIP files) from two folders in its own folder. B
 
 - `mesh/*.bpc`: models, `.mod`. One with the name of a model in the game's `.ide` files is used in place of the one in
   `gta3.img`. A model no `.ide` file names isn't used, unless a script asks for it as a special character. The archives'
-  collisions (`.cls`) and animations (`.ani`) aren't read yet: a vehicle whose file has no collision gets a simple one,
-  a box with spheres of its size.
+  animations (`.ani`) aren't read yet.
+- `mesh/*.bpc`: collisions, `.cls`, many models' in one file, by the models' names. They're used for the models that
+  come from `mesh/` or `common.bpc`, in place of the game's own; the first one of a name counts. `procobj.cls` and
+  `levelxre*.cls` are left out. A vehicle with none, there or in its own file, gets a simple one: a box with spheres of
+  its size.
 - `textures/*.bpc` and `*.astc.bpc`: textures, `.btx` (ASTC, or plain pixels). A model from `mesh/` looks for its
   textures there first, then in its TXD; the game's own models use them only for a texture their TXD hasn't. With a
   `.bpc.tmb` file beside the archive, its small previews are shown until the texture is ready.
 - A name's case and the folders inside an archive don't matter. When several archives have a name, `BugFix` comes
   first, then the hotfix, revert and event archives, then the others by name, then the `br_*` base ones.
 - The start's output has lines that begin with `bpc:`: how many files were found, how many of the game's models they
-  replace, and any archive or file that is damaged.
+  replace, how many collisions were read (and are empty, damaged or of no model), and any archive or file that is
+  damaged.
 
 ### Cars, peds and a map from common.bpc
 
@@ -174,8 +178,8 @@ from it, and nothing else yet:
   aren't read, so a building is seen only as far as its own draw distance.
 - Its peds have no voices: one with the id of a ped of the game's keeps that one's, another is silent.
 
-Its models and textures come from `mesh/` and `textures/`, above. As `.cls` collisions aren't read yet, **nothing in such
-a map can be stood on**.
+Its models, textures and collisions come from `mesh/` and `textures/`, above. A model that no `.cls` file has a
+collision for can be walked through, and the start's output names the first of those.
 
 **The game's own map** can be switched off: Display > Other > GTA SA Map, or `SAMap=0` in sa.ini's `[Game]`. It counts
 from the next start. With both maps on they stand in the same place. With the game's off, its roads' traffic and

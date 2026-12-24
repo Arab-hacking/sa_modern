@@ -235,6 +235,11 @@ bool CModelInfo::IsGameModel(int32 index)
     return !IsGameModelIndex.empty() && IsGameModelIndex[index];
 }
 
+bool CModelInfo::IsCommonModel(int32 index)
+{
+    return !IsGameModelIndex.empty() && !IsGameModelIndex[index] && ms_modelInfoPtrs[index] != NULL;
+}
+
 int32 CModelInfo::GetCommonIndexFromLine(int32 id, const char *pName, int32 type)
 {
     int32 index = GetCommonIndexFromId(id);

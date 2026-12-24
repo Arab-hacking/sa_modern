@@ -21,6 +21,7 @@
 // Not PC's: the name CdStreamOpen takes for the image that stands for mesh/'s BPC archives (Directory.h's CBpcFolder,
 // which must be open), whose sectors the readers get from gMeshArchives.ReadSectors
 #define MESH_IMAGE_NAME "MESH"
+#define MESH_COLLISION_EXT ".cls"  // its collision files', whose names in gMeshArchives keep it
 
 extern char gCdImageNames[MAX_CDIMAGES][CDIMAGE_NAME_LENGTH];
 

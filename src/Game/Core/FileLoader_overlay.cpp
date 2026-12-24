@@ -1170,7 +1170,8 @@ bool CFileLoader::LoadCollisionFileFirstTime(uint8 *pBuffer, uint32 size, uint16
             // lists (see TakeOutInstancesThatCanChange)
             pModel = CModelInfo::GetModelInfoFromHashKey(CKeyGen::GetUppercaseKey(colModelName), &index);
 
-        if (pModel)
+        // not PC's: a model of mesh/'s archives keeps the collision of theirs (LoadMeshCollisionFile)
+        if (pModel && !(pModel->HasColModel() && CColStore::IsFromMesh(pModel->GetColModel().GetLevel())))
         {
             CColStore::IncludeModelIndex(level, index);
 

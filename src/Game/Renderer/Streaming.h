@@ -303,8 +303,10 @@ public:
     static int32 GetGta3ImageIndex();
     static void LoadCdDirectory();
     static void LoadCdDirectory(const char *pDirName, int32 imgIndex);
-    // not PC's: mesh/'s archives (MESH_IMAGE_NAME, Directory.h). Their .mod models as the image's files
+    // not PC's: mesh/'s archives (MESH_IMAGE_NAME, Directory.h). Their .mod models and .cls collisions as the image's
+    // files
     static void RegisterMeshFiles(int32 imgIndex);
+    static bool AddMeshCollisionFile(int32 file, const char *pName, int32 imgIndex);
     // the place of a model no IDE has: mesh/'s, or the extra objects' directory's
     static bool FindExtraObject(const char *pName, uint32 &posn, uint32 &size);
     static bool IsFileFromMesh(int32 index);

@@ -34,9 +34,9 @@ public:
     bool IsEmpty() { return m_number == 0; }
 };
 
-// The BPC archives of a folder of the game's root (mesh/'s models, textures/' textures), read as one. Not PC's: a .bpc
-// is a ZIP file, whose files are stored or deflated. Each file is known by its name without folders, case or
-// extension, and the first archive that has a name gives it (CBpcFolder::Open has the archives' order).
+// The BPC archives of a folder of the game's root (mesh/'s models and collisions, textures/' textures), read as one.
+// Not PC's: a .bpc is a ZIP file, whose files are stored or deflated. Each file is known by its name without folders,
+// case or extension, and the first archive that has a name gives it (CBpcFolder::Open has the archives' order).
 //
 // The files also have places in a stream image that doesn't exist on the disk: file after file, each unpacked and
 // starting a CdStream sector. So the streaming reads mesh/ as it reads gta3.img, in sectors, and the CD stream's
@@ -47,15 +47,17 @@ class CBpcFolder
 {
 public:
     // Lists the files called *pFileExt in the folder's archives called *pArchiveExt (both in lower case, with their
-    // dots). False if there's none. A second call does nothing
-    bool Open(const char *pFolder, const char *pArchiveExt, const char *pFileExt);
+    // dots), and those called *pOtherExt if it isn't NULL, whose names keep that extension. False if there's none. A
+    // second call does nothing
+    bool Open(const char *pFolder, const char *pArchiveExt, const char *pFileExt, const char *pOtherExt = NULL);
     // Lists every file of one archive in the game's root, by its whole path there: any case, either slash. *pKey is
     // what the archive is XORed with (NULL for a plain one). False if it isn't there or can't be read
     bool OpenArchive(const char *pArchive, const char *pKey);
     bool IsOpen() const { return m_pContents != NULL; }
     int32 GetNumFiles() const;
     int32 FindFile(const char *pName) const;  // -1 if no archive has it
-    const char *GetFileName(int32 file) const;  // lower case, no extension (OpenArchive's: the whole path)
+    // lower case, no extension (Open's pOtherExt: with it; OpenArchive's: the whole path)
+    const char *GetFileName(int32 file) const;
     uint32 GetFileSize(int32 file) const;  // in bytes, unpacked
     uint32 GetFileSector(int32 file) const;
     uint32 GetFileNumSectors(int32 file) const;
@@ -70,7 +72,7 @@ private:
     Contents *m_pContents;  // NULL for a static one before Open
 };
 
-extern CBpcFolder gMeshArchives;  // mesh/*.bpc's .mod models (CStreaming::InitImageList)
+extern CBpcFolder gMeshArchives;  // mesh/*.bpc's .mod models and .cls collisions (CStreaming::InitImageList)
 extern CBpcFolder gTextureArchives;  // textures/*.bpc's .btx textures (CTxdStore::Initialise)
 extern CBpcFolder gTexturePreviews;  // their small copies, textures/*.bpc.tmb's
 extern CBpcFolder gCommonArchive;  // common.bpc's data files (CFileMgr::OpenCommonFile)
