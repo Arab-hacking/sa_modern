@@ -1878,6 +1878,60 @@ void SampleEdge(const uint8 *pFirst, uint32 numPixels, uint32 pitch, uint8 (*pSa
         }
     }
 }
+
+// the nearest power of two to v, at least 4 (in the log sense, as reVC's reader of the same chunks takes them)
+uint32 BtxPotDim(uint32 v)
+{
+    if (v < 4)
+        return 4;
+    uint32 lo = 1;
+    while (lo * 2 <= v)
+        lo *= 2;
+    if (lo == v)
+        return v;
+    const uint32 hi = lo * 2;
+    return (double)v / lo < (double)hi / v ? lo : hi;
+}
+
+bool BtxIsPot(uint32 v)
+{
+    return v && (v & (v - 1)) == 0;
+}
+
+// one RGBA level resampled to another size, bilinear
+void BtxResampleLevel(const uint8 *pPixels, uint32 width, uint32 height, uint8 *pOut, uint32 outWidth,
+                      uint32 outHeight)
+{
+    for (uint32 y = 0; y < outHeight; y++)
+    {
+        float fy = (y + 0.5f) * height / outHeight - 0.5f;
+        if (fy < 0)
+            fy = 0;
+        const uint32 y0 = (uint32)fy;
+        const uint32 y1 = MIN(y0 + 1, height - 1);
+        const float wy = fy - y0;
+        for (uint32 x = 0; x < outWidth; x++)
+        {
+            float fx = (x + 0.5f) * width / outWidth - 0.5f;
+            if (fx < 0)
+                fx = 0;
+            const uint32 x0 = (uint32)fx;
+            const uint32 x1 = MIN(x0 + 1, width - 1);
+            const float wx = fx - x0;
+            const uint8 *p00 = pPixels + (y0 * width + x0) * 4;
+            const uint8 *p01 = pPixels + (y0 * width + x1) * 4;
+            const uint8 *p10 = pPixels + (y1 * width + x0) * 4;
+            const uint8 *p11 = pPixels + (y1 * width + x1) * 4;
+            uint8 *pTo = pOut + (y * outWidth + x) * 4;
+            for (uint32 c = 0; c < 4; c++)
+            {
+                const float v =
+                    (p00[c] * (1 - wx) + p01[c] * wx) * (1 - wy) + (p10[c] * (1 - wx) + p11[c] * wx) * wy;
+                pTo[c] = (uint8)(v + 0.5f);
+            }
+        }
+    }
+}
 }
 
 bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, std::string &pWhy)
@@ -1936,22 +1990,38 @@ bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, std::
 
         if (level == 0)
         {
+            // NPOT sizes are refused by the native texture reader under the POW2 device caps in use (the reVC
+            // branch hit the same wall on the same reader and resamples): bring the texture to the nearest POT
+            // size and build its chain by halving from there instead of taking the file's own levels
+            if (!BtxIsPot(width) || !BtxIsPot(height))
+            {
+                const uint32 potWidth = BtxPotDim(width), potHeight = BtxPotDim(height);
+                std::vector<uint8> resampled(potWidth * potHeight * 4);
+                BtxResampleLevel(&pixels[0], width, height, &resampled[0], potWidth, potHeight);
+                pixels.swap(resampled);
+                levelWidth = potWidth;
+                levelHeight = potHeight;
+                bFromFile = false;
+                numLevels = 1;
+                while (MAX(levelWidth, levelHeight) >> numLevels)
+                    numLevels++;
+            }
             // the pixels say whether there is alpha, whatever the header flag does: all opaque needs no blending
             // (or DXT5's double size), and alpha the flag denies still has to be drawn
             bool bOpaque = true;
             for (uint32 i = 3; bOpaque && i < pixels.size(); i += 4)
                 bOpaque = pixels[i] == 255;
             bAlpha = !bOpaque;
-            bDxt = width % 4 == 0 && height % 4 == 0 && width * height > BTX_MIN_DXT_PIXELS;
+            bDxt = levelWidth % 4 == 0 && levelHeight % 4 == 0 && levelWidth * levelHeight > BTX_MIN_DXT_PIXELS;
 
             uint32 levelsSize = 0;
             for (uint32 i = 0; i < numLevels; i++)
             {
-                const uint32 w = MAX(width >> i, 1u), h = MAX(height >> i, 1u);
+                const uint32 w = MAX(levelWidth >> i, 1u), h = MAX(levelHeight >> i, 1u);
                 levelsSize += 4 + (bDxt ? (w + 3) / 4 * ((h + 3) / 4) * (bAlpha ? 16 : 8) : w * h * 4);
             }
             chunk.reserve(24 + NATIVE_HEADER_SIZE + levelsSize);
-            AddNativeHeader(chunk, width, height, numLevels, bAlpha, bDxt, levelsSize);
+            AddNativeHeader(chunk, levelWidth, levelHeight, numLevels, bAlpha, bDxt, levelsSize);
         }
 
         const uint32 outSize = bDxt ? (levelWidth + 3) / 4 * ((levelHeight + 3) / 4) * (bAlpha ? 16 : 8)
