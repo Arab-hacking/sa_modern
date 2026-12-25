@@ -560,10 +560,12 @@ bool CFileLoader::LoadCollisionFile(uint8 *pBuffer, uint32 size, uint16 level)
 }
 
 // Not PC's: the collisions of mesh/'s archives, .cls files. They're records like a .COL's (a tag, the size of what
-// follows it, the model's name), with zeros between them or not, of four kinds:
-//   CLST  as COL3, with a header of its own: the sphere before the box, and no shadow mesh
+// follows it, the model's name), with zeros between them or not, of four kinds, read as the converter cls2col.py
+// reads them (CLST -> COL3 and CLSF -> COLL, each by rewriting only the header):
+//   CLST  a header of 120 bytes: name[20] and "CED2", then the centre and radius before the box; from 0x48 on
+//         (u16 spheres, u16 boxes, u32 triangles, u32 flags, the offsets) it is a COL3 byte for byte
 //   COL3  the game's own, whose shadow mesh isn't read
-//   CLSF  as COLL, with the box before the sphere, or a kind with boxes or triangles only
+//   CLSF  a header of 72 bytes: name[20] and "CED2", then the box, the centre and the radius; from 72 on a COLL body
 //   COLL  the game's own
 // The names are the models' only link: there's no index. Every offset, count and index is tested, as the files aren't
 // the game's. Real names unknown
@@ -571,10 +573,10 @@ bool CFileLoader::LoadCollisionFile(uint8 *pBuffer, uint32 size, uint16 level)
 #define CLS_FILE_TAG_CLSF 0x46534C43  // "CLSF"
 #define CLS_NAME_LENGTH 24  // 20 with CLS_NAME_MARK after them
 #define CLS_NAME_MARK "CED2"
-#define CLS_HEADER_SIZE (sizeof(ColTag) + CLS_NAME_LENGTH)  // where the model starts in the record
-#define CLS_ARRAY_BASE 4  // the arrays' offsets are from here in the record, as in the game's own
-#define CLST_MODEL_SIZE 72  // the model without its arrays
-#define COL3_MODEL_SIZE 88
+#define CLS_HEADER_SIZE (sizeof(ColTag) + CLS_NAME_LENGTH)  // where the bounds start in the record: 32
+#define CLS_ARRAY_BASE 4  // the arrays' offsets are from the size field: absolute position is the value plus 4
+#define CLST_HEADER_SIZE 120  // to the first array, as COL3's
+#define CLSF_HEADER_SIZE 72  // to the body, as COLL's
 #define COL_BOUNDS_SIZE 40
 #define CLS_FLAG_SECTIONS 8
 #define CLS_SPHERE_SIZE 20
@@ -679,21 +681,23 @@ static bool ReadColBox(const uint8 *p, bool bOldLighting, std::vector<CColBox> &
 
 // CLST and COL3: the arrays are where their offsets say, so a wrong sphere, box or triangle is left out alone: without
 // the rest of its model there'd be nothing to stand on
-static bool ReadMeshShape(const uint8 *pRecord, uint32 size, uint32 modelSize, MeshCollisionShape &shape)
+static bool ReadMeshShape(const uint8 *pRecord, uint32 size, MeshCollisionShape &shape)
 {
-    const uint8 *pModel = pRecord + CLS_HEADER_SIZE;
-    const uint32 first = CLS_HEADER_SIZE + modelSize;
-    const int32 numSpheres = ReadAs<int16>(pModel + 0x28);
-    const int32 numBoxes = ReadAs<int16>(pModel + 0x2a);
-    const int32 numTriangles = ReadAs<int16>(pModel + 0x2c);
-    const uint32 sphereOffset = ReadAs<uint32>(pModel + 0x34);
-    const uint32 boxOffset = ReadAs<uint32>(pModel + 0x38);
-    const uint32 vertexOffset = ReadAs<uint32>(pModel + 0x40);
-    const uint32 triangleOffset = ReadAs<uint32>(pModel + 0x44);
+    // CLST and COL3 from 0x48 on, field for field as cls2col.py's convert_clst_to_col3 leaves them: the body is
+    // byte-identical, only the bounds before it are ordered differently (ReadMeshCollision)
+    const uint32 first = CLST_HEADER_SIZE;
+    const uint32 numSpheres = ReadAs<uint16>(pRecord + 0x48);
+    const uint32 numBoxes = ReadAs<uint16>(pRecord + 0x4A);
+    const uint32 numTriangles = ReadAs<uint32>(pRecord + 0x4C);
+    const uint32 flags = ReadAs<uint32>(pRecord + 0x50);
+    const uint32 sphereOffset = ReadAs<uint32>(pRecord + 0x54);
+    const uint32 boxOffset = ReadAs<uint32>(pRecord + 0x58);
+    const uint32 vertexOffset = ReadAs<uint32>(pRecord + 0x60);
+    const uint32 triangleOffset = ReadAs<uint32>(pRecord + 0x64);
     int32 i;
 
-    if (numSpheres < 0 || numBoxes < 0 || numTriangles < 0 || sphereOffset > size || boxOffset > size ||
-        vertexOffset > size || triangleOffset > size)
+    if (numTriangles > 0xffff || sphereOffset > size || boxOffset > size || vertexOffset > size ||
+        triangleOffset > size)
         return false;
 
     const uint32 spheres = sphereOffset + CLS_ARRAY_BASE;
@@ -741,7 +745,7 @@ static bool ReadMeshShape(const uint8 *pRecord, uint32 size, uint32 modelSize, M
 
     // the groups of triangles go backwards from their number, which is just before the triangles. The game does without
     // them if they aren't right, only slower
-    if (!(ReadAs<uint32>(pModel + 0x30) & CLS_FLAG_SECTIONS) || triangles < first + sizeof(int32))
+    if (!(flags & CLS_FLAG_SECTIONS) || triangles < first + sizeof(int32))
         return true;
     const uint32 countPosn = triangles - sizeof(int32);
     const uint32 numSections = ReadAs<uint32>(pRecord + countPosn);
@@ -807,7 +811,7 @@ static bool ReadOldShape(const uint8 *pRecord, uint32 size, MeshCollisionShape &
                                                    COLL_VERTEX_SIZE, COLL_TRIANGLE_SIZE};
     uint32 num[NUM_OLD_ARRAYS];
     uint32 posns[NUM_OLD_ARRAYS];
-    uint32 posn = CLS_HEADER_SIZE + COL_BOUNDS_SIZE;
+    uint32 posn = CLSF_HEADER_SIZE;  // cls2col.py's convert_clsf_to_coll copies the body from 72 unchanged
     uint32 i;
 
     for (i = 0; i < NUM_OLD_ARRAYS; i++)
@@ -836,79 +840,53 @@ static bool ReadOldShape(const uint8 *pRecord, uint32 size, MeshCollisionShape &
     return ReadOldMesh(pRecord + posns[3], num[3], pRecord + posns[4], num[4], shape);
 }
 
-// CLSF's other kind: after two numbers that are 0, the number of boxes and the boxes, or 0 and the number of triangles,
-// then the vertices, a list that isn't known, and the triangles at the record's end
-static bool ReadShortShape(const uint8 *pRecord, uint32 size, MeshCollisionShape &shape)
-{
-    const uint32 counts = CLS_HEADER_SIZE + COL_BOUNDS_SIZE + 2 * sizeof(uint32);
-    uint32 i;
-
-    if (size < counts + sizeof(uint32) || ReadAs<uint32>(pRecord + counts - 8) || ReadAs<uint32>(pRecord + counts - 4))
-        return false;
-    const uint32 numBoxes = ReadAs<uint32>(pRecord + counts);
-    if (numBoxes)
-    {
-        if (numBoxes > 0x7fff || !ArrayFits(size, counts + sizeof(uint32), numBoxes, CLS_BOX_SIZE))
-            return false;
-        for (i = 0; i < numBoxes; i++)
-            if (!ReadColBox(pRecord + counts + sizeof(uint32) + i * CLS_BOX_SIZE, true, shape.boxes))
-                return false;
-        return true;
-    }
-    if (size < counts + 2 * sizeof(uint32))
-        return true;  // nothing in it
-    const uint32 numTriangles = ReadAs<uint32>(pRecord + counts + sizeof(uint32));
-    const uint32 vertices = counts + 2 * sizeof(uint32);
-    if (!ArrayFits(size, vertices, numTriangles, COLL_TRIANGLE_SIZE))
-        return false;
-    const uint32 triangles = size - numTriangles * COLL_TRIANGLE_SIZE;
-    uint32 lastVertex = 0;
-    for (i = 0; i < numTriangles * 3; i++)
-        lastVertex = MAX(lastVertex, ReadAs<uint32>(pRecord + triangles + i / 3 * COLL_TRIANGLE_SIZE + i % 3 * 4));
-    if (numTriangles == 0)
-        return true;
-    if (lastVertex >= 0xffff || !ArrayFits(triangles, vertices, lastVertex + 1, COLL_VERTEX_SIZE))
-        return false;
-    return ReadOldMesh(pRecord + vertices, lastVertex + 1, pRecord + triangles, numTriangles, shape);
-}
-
 // The collision of a whole record, tag and all, into a model that has no volumes. False, and the model is as it was, if
 // the record can't be used
 static bool ReadMeshCollision(const uint8 *pRecord, uint32 size, CColModel &colModel)
 {
     const uint32 tag = ReadAs<uint32>(pRecord);
-    const bool bSphereFirst = tag == CLS_FILE_TAG_CLST || tag == COL_FILE_TAG_COLL;
     MeshCollisionShape shape;
     float f[COL_BOUNDS_SIZE / sizeof(float)];
     bool rt;
 
-    const uint32 modelSize = tag == CLS_FILE_TAG_CLST ? CLST_MODEL_SIZE
-                             : tag == COL_FILE_TAG_COL3 ? COL3_MODEL_SIZE
-                                                        : COL_BOUNDS_SIZE;
-    if (size < CLS_HEADER_SIZE + modelSize)
+    if (tag == CLS_FILE_TAG_CLST || tag == COL_FILE_TAG_COL3)
+    {
+        if (size < CLST_HEADER_SIZE)  // cls2col.py's shortest CLST (and COL3's header)
+            return false;
+    }
+    else if (size < CLSF_HEADER_SIZE)
         return false;
     const bool bNumbers = ReadFloats(pRecord + CLS_HEADER_SIZE, COL_BOUNDS_SIZE / sizeof(float), f);
-    // the sphere is the centre and the radius, but COLL's the radius and the centre
-    const float *pSphere = bSphereFirst ? f : f + 6;
-    const float *pBox = bSphereFirst ? f + 4 : f;
-    const float radius = tag == COL_FILE_TAG_COLL ? pSphere[0] : pSphere[3];
-    const float *pCentre = tag == COL_FILE_TAG_COLL ? pSphere + 1 : pSphere;
+    // the bounds' order differs by kind, as cls2col.py's two header rewrites have it: CLST the centre and radius
+    // before the box, COL3 and CLSF the box before them, COLL the radius and centre before the box
+    const float *pCentre;
+    const float *pBox;
+    float radius;
+    if (tag == CLS_FILE_TAG_CLST)
+    {
+        pCentre = f;
+        radius = f[3];
+        pBox = f + 4;
+    }
+    else if (tag == COL_FILE_TAG_COLL)
+    {
+        radius = f[0];
+        pCentre = f + 1;
+        pBox = f + 4;
+    }
+    else
+    {
+        pBox = f;
+        pCentre = f + 6;
+        radius = pCentre[3];
+    }
     const bool bBounds =
         bNumbers && radius > 0.0f && pBox[0] <= pBox[3] && pBox[1] <= pBox[4] && pBox[2] <= pBox[5];
 
     if (tag == CLS_FILE_TAG_CLST || tag == COL_FILE_TAG_COL3)
-    {
-        rt = ReadMeshShape(pRecord, size, modelSize, shape);
-    }
+        rt = ReadMeshShape(pRecord, size, shape);
     else
-    {
         rt = ReadOldShape(pRecord, size, shape);
-        if (!rt && tag == CLS_FILE_TAG_CLSF)
-        {
-            shape = MeshCollisionShape();
-            rt = ReadShortShape(pRecord, size, shape);
-        }
-    }
     if (!rt)
         return false;
 

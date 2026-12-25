@@ -151,9 +151,11 @@ The game reads `.bpc` archives (ZIP files) from two folders in its own folder. B
 - `mesh/*.bpc`: models, `.mod`. One with the name of a model in the game's `.ide` files is used in place of the one in
   `gta3.img`. A model no `.ide` file names isn't used, unless a script asks for it as a special character. The archives'
   animations (`.ani`) aren't read yet.
-- `mesh/*.bpc`: collisions, `.cls`, many models' in one file, by the models' names. They're used for the models that
-  come from `mesh/` or `common.bpc`, in place of the game's own; the first one of a name that has something in it
-  counts.
+- `mesh/*.bpc`: collisions, `.cls`, many models' in one file, by the models' names. They're read as the converter
+  `cls2col.py` converts them: a `CLST` is a `COL3` from its counts on (a 120-byte header, the centre and radius
+  before the box), a `CLSF` is a `COLL` from byte 72 (the box, the centre and the radius first). They're used for
+  the models that come from `mesh/` or `common.bpc`, in place of the game's own; the first one of a name that has
+  something in it counts.
   All are read at the start and stay in memory. A record with nothing in it, or one whose shapes can't be read, is left
   out, and the model keeps the collision it has (the game's own, or the one made from its mesh). `procobj.cls` and
   `levelxre*.cls` are left out. A vehicle with none, there or in its own file, gets a simple one: a box with spheres of
