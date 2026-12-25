@@ -247,27 +247,71 @@ struct BpcFile
     mutable bool bReported;
 };
 
-// inflate's memory: taken off one block and never given back to it. zlib 1.1.3 can free the same block twice when its
-// input is damaged (CVE-2002-0059), which this makes harmless
+// inflate's memory: one block taken for a whole stream, with a free list in it, because zlib 1.1.3 frees its decode
+// tables at each block's end and a stream of any length has many blocks: without the list the 80 KB are gone in a few
+// blocks, and every larger entry reads as damaged. zlib 1.1.3 can free the same block twice when its input is damaged
+// (CVE-2002-0059): the block then stands in the list twice and may be given out twice to one stream, which only garbles
+// that stream - the entry's CRC says so - and can't reach the heap outside the block; the search is bounded anyway
 struct InflateArena
 {
     double memory[INFLATE_ARENA_SIZE / sizeof(double)];
     uint32 used;
+    uint32 freeHead;  // offset in memory of the free list's first block, 0 for none
 };
+
+// a block's header, in its first 16 bytes: its size (with the header) and the next free one's offset
+static uint32 *ArenaHeader(InflateArena *pArena, uint32 offset)
+{
+    return (uint32 *)((char *)pArena->memory + offset);
+}
 
 voidpf ArenaAlloc(voidpf pOpaque, uInt items, uInt size)
 {
     InflateArena *pArena = (InflateArena *)pOpaque;
-    uint32 bytes = (items * size + 15) & ~15u;
+    const uint32 bytes = ((items * size + 15) & ~15u) + 16;
+    uint32 offset = pArena->freeHead;
+    uint32 previous = 0;
+    uint32 steps = 0;
+
+    while (offset && steps++ <= INFLATE_ARENA_SIZE / 16)
+    {
+        uint32 *pHeader = ArenaHeader(pArena, offset);
+        if (pHeader[0] >= bytes)
+        {
+            if (previous)
+                ArenaHeader(pArena, previous)[1] = pHeader[1];
+            else
+                pArena->freeHead = pHeader[1];
+            return (voidpf)(pHeader + 4);
+        }
+        previous = offset;
+        offset = pHeader[1];
+    }
+
     if (bytes > sizeof(pArena->memory) - pArena->used)
         return Z_NULL;
-    void *pBlock = (char *)pArena->memory + pArena->used;
+    uint32 *pHeader = ArenaHeader(pArena, pArena->used);
+    pHeader[0] = bytes;
+    pHeader[1] = 0;
     pArena->used += bytes;
-    return (voidpf)pBlock;
+    return (voidpf)(pHeader + 4);
 }
 
-void ArenaFree(voidpf, voidpf)
+void ArenaFree(voidpf pOpaque, voidpf pBlock)
 {
+    if (pBlock == NULL)
+        return;
+
+    InflateArena *pArena = (InflateArena *)pOpaque;
+    char *pBase = (char *)pArena->memory;
+    char *pChar = (char *)pBlock - 16;
+
+    if (pChar < pBase || pChar >= pBase + sizeof(pArena->memory))
+        return;
+
+    uint32 *pHeader = (uint32 *)pChar;
+    pHeader[1] = pArena->freeHead;
+    pArena->freeHead = (uint32)(pChar - pBase);
 }
 
 // A raw deflate stream (a ZIP's has no zlib header) that must give exactly `size` bytes
@@ -277,6 +321,7 @@ bool Inflate(uint8 *pPacked, uint32 packedSize, uint8 *pOut, uint32 size)
     if (pArena == NULL)
         return false;
     pArena->used = 0;
+    pArena->freeHead = 0;
     z_stream stream;
     memset(&stream, 0, sizeof(stream));
     stream.zalloc = ArenaAlloc;
