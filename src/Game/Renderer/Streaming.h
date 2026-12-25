@@ -31,13 +31,14 @@ enum
 // are PC's ids, which a saved game has
 #define RESOURCE_ID_TXD 200000
 #define RESOURCE_ID_COL 220000
-#define RESOURCE_ID_IPL 253792
-#define RESOURCE_ID_DAT 254816
-#define RESOURCE_ID_IFP 254880
-#define RESOURCE_ID_RRR 255904
-#define RESOURCE_ID_SCM 256379
-#define RESOURCE_ID_LISTS 256461
-#define NUM_RESOURCE_IDS 256465
+// the collision range is NUM_COL_SLOTS wide (ColStore.h), for mesh/'s many .cls files before the images' .COL ones
+#define RESOURCE_ID_IPL 285536
+#define RESOURCE_ID_DAT 286560
+#define RESOURCE_ID_IFP 286624
+#define RESOURCE_ID_RRR 287648
+#define RESOURCE_ID_SCM 288123
+#define RESOURCE_ID_LISTS 288205
+#define NUM_RESOURCE_IDS 288209
 // PC's ids, those of the flags in a saved game (CStreaming::Save). Real names unknown
 #define SAVED_RESOURCE_ID_TXD 20000  // real name unknown
 #define SAVED_RESOURCE_ID_COL 25000  // real name unknown

@@ -1119,9 +1119,9 @@ static void LoadMeshCollisions(const uint8 *pBuffer, uint32 size)
     }
 }
 
-bool CFileLoader::LoadMeshCollisionFile(uint8 *pBuffer, uint32 size, uint16 level)
+bool CFileLoader::LoadMeshCollisionFile(uint8 *pBuffer, uint32 size, int32 level)
 {
-    static std::set<uint16> levelsRead;  // once each: what they have stays
+    static std::set<int32> levelsRead;  // once each: what they have stays
 
     if (levelsRead.insert(level).second)
         LoadMeshCollisions(pBuffer, size);

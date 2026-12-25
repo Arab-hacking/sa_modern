@@ -27,10 +27,13 @@ typedef struct
 } ColDef;
 
 // the collision file pool's size (Android's name, not the original's, unconfirmed; PC 255): room for the images' .COL
-// files and for mesh/'s .cls files, which come first and can be one for each model
+// files and for mesh/'s .cls files, which come first and can be one for each model. The total is 65536 because a slot's
+// index is a collision model's level (CColModel's m_level, 16 bits): past it two files would share a level, and the
+// second's volumes would never be taken out again. BR's archives bring more .cls files than the 32768 this had: a file
+// past the limit got no slot and its collisions never loaded
 #define NUM_IMAGE_COL_SLOTS 1024  // real name unknown: not PC's
-#define NUM_MESH_COL_SLOTS 32768  // real name unknown: not PC's
-#define NUM_COL_SLOTS (NUM_IMAGE_COL_SLOTS + NUM_MESH_COL_SLOTS)
+#define NUM_MESH_COL_SLOTS 64511  // real name unknown: not PC's
+#define NUM_COL_SLOTS (NUM_IMAGE_COL_SLOTS + NUM_MESH_COL_SLOTS + 1)  // 65536: slot 0 is the "generic" file's
 // CColStore's quad tree (over WORLD_HALF_SIZE's square): the tree's depth
 #define COLSTORE_QUADTREE_DEPTH 5  // real name unknown; 3 on PC, whose world is smaller
 // BoundingBoxesPostProcess grows each slot's box by COLDEF_BOX_GROWTH. A slot of another area than the current one is

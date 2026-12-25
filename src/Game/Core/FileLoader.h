@@ -163,7 +163,7 @@ public:
     static bool LoadCollisionFileFirstTime(uint8 *pBuffer, uint32 size, uint16 level);
     // Not PC's: a .cls file of mesh/'s archives (CStreaming::AddMeshCollisionFile), whose collisions stay in memory;
     // what's done and said once all have been read; and whether a model has a collision of theirs
-    static bool LoadMeshCollisionFile(uint8 *pBuffer, uint32 size, uint16 level);
+    static bool LoadMeshCollisionFile(uint8 *pBuffer, uint32 size, int32 level);
     static void EndMeshCollisionsFirstTime();
     static bool HasMeshCollision(int32 index);
     // libGTASA's DWARF declares LoadBBFromCollisionFile(uint8 *, uint32, uint8) here (FileLoader.h:155): left out,

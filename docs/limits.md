@@ -14,7 +14,8 @@ table or crashed.
 | Object models (IDE `objs`/`anim`), timed, weapons, peds | no limit but the 200000 (the stores grow) | 14000, 169, 51, 278 | `Templates/Store.h` |
 | Vehicle models | 2000 | 212 | `NUM_VEHICLE_MODEL_INFOS` |
 | TXDs | 20000 | 5000 | `TxdStore.h` |
-| Collision (COL) files, streamed IPLs, animation (IFP) files | 1024 each | 255, 256, 180 | `Streaming.h`'s `RESOURCE_ID_*` |
+| Collision (COL) files | 65536 slots: the generic file's, up to 64511 `.cls` files of `mesh/`'s archives, then 1024 of the game's own | 255 | `ColStore.h`'s `NUM_*_COL_SLOTS` |
+| Streamed IPLs, animation (IFP) files | 1024 each | 256, 180 | `Streaming.h`'s `RESOURCE_ID_*` |
 | Animations, animation groups (animgrp.dat; message) | 10000, 500 | 2500, 145 | `AnimManager.h` |
 | IMG archives | 100 | 8 | `Streaming.h` |
 
