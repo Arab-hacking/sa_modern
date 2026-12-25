@@ -160,7 +160,8 @@ static bool GetDrawToFog()
 //   a longer draw range (a model's own times the setting) faded out at 300 m: at PC's 1.8 that's anything whose own
 //   range is over 167 m. Above 1.8 the scan reaches 300 m times the setting / 1.8, so that cut comes at the same
 //   models' ranges as at 1.8 (667 m at 4.0), and never past the far clip, beyond which nothing is drawn.
-// - ms_fFogDrawDist, with DrawDistanceToFog: the far clip, as far as GetFogDrawDistance draws anything; 0 without.
+// - ms_fFogDrawDist, with DrawDistanceToFog: the far clip scaled by the setting (see SetupDrawDistances), as far as
+//   GetFogDrawDistance draws anything; 0 without.
 //   The fog is linear from CTimeCycle's fog start to the far clip (RenderScene: the camera's fogPlane to farPlane), so
 //   at the far clip it is whole. The fog and the far clip themselves stay PC's.
 // At 1.8 and below and without DrawDistanceToFog, both are PC's: 300 m and nothing.
@@ -220,7 +221,13 @@ float CRenderer::GetMapEntityDrawDistance(CEntity *pEntity, CBaseModelInfo *pMod
 
 void CRenderer::SetupDrawDistances()
 {
-    ms_fFogDrawDist = GetDrawToFog() ? ms_fFarClipPlane : 0.0f;
+    // #5729: with DrawDistanceToFog the map is drawn out to the far clip; scaled by the Draw Distance setting so the
+    // slider still rules it: PC's most (1.8) is the whole far clip, less draws proportionally less of the fog's reach
+    // (at the least, 0.925, just over half of it), and past 1.8 there is no further to draw to. Unscaled, the setting
+    // did nothing at all - everything was at the far clip whatever it was set to
+    ms_fFogDrawDist = GetDrawToFog() ? ms_fFarClipPlane *
+                                       CMaths::Min(ms_lodDistScale / PC_LOD_DIST_SCALE_MAX, 1.0f)
+                                     : 0.0f;
     // pixels on screen per metre of radius at a metre away: half the screen's height over tan(half the vertical FOV;
     // CDraw's is the horizontal one at 4:3)
     ms_fFogPixelScale = RsGlobal.screenHeight * 0.5f / CMaths::Tan(DEGTORAD(CDraw::GetFOV() * 0.5f) * 0.75f) /

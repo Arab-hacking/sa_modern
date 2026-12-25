@@ -298,8 +298,9 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Display", "Brightness", "0 to 384"},
     {"Display", "DrawDistance", "0.925 to 4.0 (PC's most was 1.8)"},
     {"Display", "DrawDistanceToFog",
-     "1 (the default) draws the map out into the fog, each thing as far as it can still be seen through it, so"
-     " nothing pops in in clear air; 0 is PC's: each model's own range times DrawDistance"},
+     "1 (the default) draws the map out into the fog, each thing as far as it can still be seen through it and the"
+     " DrawDistance setting reaches (1.8 is the whole far clip), so nothing pops in in clear air; 0 is PC's: each"
+     " model's own range times DrawDistance"},
     {"Display", "FixAlphaEdges",
      "1 (the default) draws the soft edges of see-through textures (plants, bushes, grilles) after what's behind them,"
      " so they don't hide it or show a blue outline; 0 is PC's"},
