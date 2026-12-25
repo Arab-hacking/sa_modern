@@ -598,11 +598,21 @@ RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
         // a model may name a picture's file: "wall.tga"
         const size_t dot = name.find('.');
         if (dot == std::string::npos || dot == 0)
+        {
+            static int32 numMissed;
+            if (numMissed++ < 25)
+                fprintf(stderr, "btx: no texture named %s in the archives\n", pTexname);
             return NULL;
+        }
         name.erase(dot);
         file = gTextureArchives.FindFile(name.c_str());
         if (file == -1)
+        {
+            static int32 numMissed;
+            if (numMissed++ < 25)
+                fprintf(stderr, "btx: no texture named %s in the archives\n", pTexname);
             return NULL;
+        }
     }
 
     std::map<std::string, ArchiveTexture *>::iterator it = gArchiveTextures.find(name);
@@ -615,10 +625,20 @@ RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
     std::vector<uint8> chunk;
     const int32 preview = gTexturePreviews.FindFile(name.c_str());
     if (preview == -1 || !ReadBtx(gTexturePreviews, preview, chunk))
+    {
+        static int32 numNoPreview;
+        if (preview == -1 && numNoPreview++ < 10)
+            fprintf(stderr, "btx: no preview for the texture %s\n", name.c_str());
         BtxPlainColour(ARCHIVE_TEXTURE_PLAIN_GREY, chunk);
+    }
     RwTexture *pTexture = TextureFromChunk(chunk);
     if (pTexture == NULL)
+    {
+        static int32 numPreviewFailed;
+        if (numPreviewFailed++ < 25)
+            fprintf(stderr, "btx: the graphics card didn't take the preview of the texture %s\n", name.c_str());
         return NULL;
+    }
     RwTextureSetName(pTexture, name.substr(0, rwTEXTUREBASENAMELENGTH - 1).c_str());
 
     ArchiveTexture *pArchiveTexture = new ArchiveTexture;
@@ -668,6 +688,9 @@ void CTxdStore::UpdateArchiveTextures()
             RwTexture *pNew = TextureFromChunk(pPicture->chunk);
             if (pNew)
             {
+                static int32 numSwapped;
+                if (++numSwapped == 1 || numSwapped % 200 == 0)
+                    fprintf(stderr, "btx: %d textures unpacked so far\n", numSwapped);
                 GiveTexturePicture(pFor->pTexture, pNew);
                 pFor->bytes = (uint32)pPicture->chunk.size();
                 gArchiveTextureMemory += pFor->bytes;
@@ -701,6 +724,11 @@ void CTxdStore::RemoveUnusedArchiveTextures(uint32 maxBytes)
     {
         ArchiveTexture *pArchiveTexture = next->second->second;
         gArchiveTextureMemory -= pArchiveTexture->bytes;
+        {
+            static int32 numLetGo;
+            if (numLetGo++ < 10)
+                fprintf(stderr, "btx: let go of the texture %s\n", next->second->first.c_str());
+        }
         RwTextureDestroy(pArchiveTexture->pTexture);
         delete pArchiveTexture;
         gArchiveTextures.erase(next->second);
