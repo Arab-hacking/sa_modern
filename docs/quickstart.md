@@ -152,8 +152,10 @@ The game reads `.bpc` archives (ZIP files) from two folders in its own folder. B
   `gta3.img`. A model no `.ide` file names isn't used, unless a script asks for it as a special character. The archives'
   animations (`.ani`) aren't read yet.
 - `mesh/*.bpc`: collisions, `.cls`, many models' in one file, by the models' names. They're used for the models that
-  come from `mesh/` or `common.bpc`, in place of the game's own; the first one of a name that has something in it counts. All are read at the start and
-  stay in memory. `procobj.cls` and
+  come from `mesh/` or `common.bpc`, in place of the game's own; the first one of a name that has something in it
+  counts.
+  All are read at the start and stay in memory. A record with nothing in it, or one whose shapes can't be read, is left
+  out, and the model keeps the collision it has (the game's own, or the one made from its mesh). `procobj.cls` and
   `levelxre*.cls` are left out. A vehicle with none, there or in its own file, gets a simple one: a box with spheres of
   its size.
 - `textures/*.bpc` and `*.astc.bpc`: textures, `.btx` (ASTC, or plain pixels). A model from `mesh/` looks for its

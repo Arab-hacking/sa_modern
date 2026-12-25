@@ -1044,8 +1044,12 @@ static void AddMeshCollision(const uint8 *pRecord, uint32 size, int32 index)
     if (bFromMesh && pModel->GetColModel().m_hasCollisionVolumes)
         return;
 
+    // A record with nothing in it, or one whose shapes couldn't be read, leaves the model's own collision (the game's
+    // col file, or the one made from the model's mesh) as it is: an empty one installed here would make HasColModel()
+    // true, and the model would be drawn with nothing to stand on. The first of a name that has something to hit is the
+    // one used, so a full record of the same name later still gets in
     CColModel *pColModel = new CColModel;
-    if (!ReadMeshCollision(pRecord, size, *pColModel) || (bFromMesh && !pColModel->m_hasCollisionVolumes))
+    if (!ReadMeshCollision(pRecord, size, *pColModel) || !pColModel->m_hasCollisionVolumes)
     {
         delete pColModel;
         return;
@@ -1112,6 +1116,10 @@ static void LoadMeshCollisions(const uint8 *pBuffer, uint32 size)
         const int32 markPosn = CLS_NAME_LENGTH - (int32)strlen(CLS_NAME_MARK);
         if (!strcmp(name + markPosn, CLS_NAME_MARK))
             name[markPosn] = '\0';
+        // a name the archives pad with spaces rather than zeros wouldn't match its model, and the model would have no
+        // collision. Real names unknown: the ports trim them
+        for (int32 i = (int32)strlen(name) - 1; i >= 0 && name[i] == ' '; i--)
+            name[i] = '\0';
 
         NumMeshRecords++;
         CColModel test;
