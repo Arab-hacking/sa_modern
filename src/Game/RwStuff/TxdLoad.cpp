@@ -970,16 +970,556 @@ uint32 BtxGet32(const uint8 *p)
     return p[0] | p[1] << 8 | p[2] << 16 | (uint32)p[3] << 24;
 }
 
+// The compressed schemes beside ASTC that a BTX file's glInternalFormat can name
+enum KtxCompressed
+{
+    KTXC_NONE,
+    KTXC_BC1,
+    KTXC_BC2,
+    KTXC_BC3,
+    KTXC_ETC1,
+    KTXC_ETC2,
+    KTXC_ETC2A1,
+    KTXC_ETC2A8,
+    KTXC_ETC2A8P,  // ETC2A8 with a punchthrough colour block
+    KTXC_PVRTC2,
+    KTXC_PVRTC4
+};
+
+uint32 BcExpand5(uint32 v)
+{
+    return (v << 3) | (v >> 2);
+}
+
+void BcColour(uint32 c, uint8 *pColour)
+{
+    const uint32 r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
+    pColour[0] = (uint8)BcExpand5(r);
+    pColour[1] = (uint8)((g << 2) | (g >> 4));
+    pColour[2] = (uint8)BcExpand5(b);
+}
+
+// one BC1/BC2/BC3 block to 16 RGBA texels, row by row
+void BcDecodeBlock(const uint8 *pBlock, uint32 compressed, uint8 *pTexels)
+{
+    const uint8 *pColour = compressed == KTXC_BC1 ? pBlock : pBlock + 8;
+    const uint32 c0 = pColour[0] | (uint32)pColour[1] << 8;
+    const uint32 c1 = pColour[2] | (uint32)pColour[3] << 8;
+    uint8 rgb[2][3], mixed[2][3];
+    BcColour(c0, rgb[0]);
+    BcColour(c1, rgb[1]);
+    // BC3's colour half always mixes in thirds; only BC1 can leave the fourth colour transparent
+    const bool bHole = compressed == KTXC_BC1 && c0 <= c1;
+    for (uint32 i = 0; i < 3; i++)
+    {
+        if (bHole)
+            mixed[0][i] = (uint8)((rgb[0][i] + rgb[1][i]) / 2);
+        else
+        {
+            mixed[0][i] = (uint8)((2 * rgb[0][i] + rgb[1][i]) / 3);
+            mixed[1][i] = (uint8)((rgb[0][i] + 2 * rgb[1][i]) / 3);
+        }
+    }
+    uint32 alphaTable[8] = {};
+    uint64 alphaBits = 0;
+    if (compressed == KTXC_BC3)
+    {
+        const uint32 a0 = pBlock[0], a1 = pBlock[1];
+        alphaTable[0] = a0;
+        alphaTable[1] = a1;
+        if (a0 > a1)
+        {
+            for (uint32 i = 1; i <= 6; i++)
+                alphaTable[i + 1] = ((7 - i) * a0 + i * a1) / 7;
+        }
+        else
+        {
+            for (uint32 i = 1; i <= 4; i++)
+                alphaTable[i + 1] = ((5 - i) * a0 + i * a1) / 5;
+            alphaTable[6] = 0;
+            alphaTable[7] = 255;
+        }
+        alphaBits = (uint64)BtxGet32(pBlock + 2) | (uint64)(pBlock[6] | (uint32)pBlock[7] << 8) << 32;
+    }
+    const uint32 bits = BtxGet32(pColour + 4);
+    for (uint32 i = 0; i < 16; i++)
+    {
+        const uint32 index = (bits >> (2 * i)) & 3;
+        uint8 *pTexel = pTexels + i * 4;
+        if (index == 0)
+            memcpy(pTexel, rgb[0], 3);
+        else if (index == 1)
+            memcpy(pTexel, rgb[1], 3);
+        else if (index == 2)
+            memcpy(pTexel, mixed[0], 3);
+        else if (bHole)
+            memset(pTexel, 0, 3);
+        else
+            memcpy(pTexel, mixed[1], 3);
+        if (compressed == KTXC_BC1)
+            pTexel[3] = bHole && index == 3 ? 0 : 255;
+        else if (compressed == KTXC_BC2)
+            pTexel[3] = (uint8)(((pBlock[i / 2] >> (4 * (i % 2))) & 15) * 17);
+        else
+            pTexel[3] = (uint8)alphaTable[(alphaBits >> (3 * i)) & 7];
+    }
+}
+
+const int32 EtcModifierTable[8][2] = {{2, 8}, {5, 17}, {9, 29}, {13, 42}, {18, 60}, {24, 80}, {33, 106}, {47, 183}};
+// the steps T and H modes move a paint colour by, from their distance field
+const int32 EtcDistanceTable[8] = {3, 6, 11, 16, 23, 32, 41, 64};
+// EAC alpha modifiers, each table's eight, by the texel's 3-bit alpha index
+const int32 EtcAlphaTable[16][8] = {
+    {-3, -6, -9, -15, 2, 5, 8, 14}, {-3, -7, -10, -13, 2, 6, 9, 12}, {-2, -5, -8, -13, 1, 4, 7, 12},
+    {-2, -4, -6, -13, 1, 3, 5, 12}, {-3, -6, -8, -12, 2, 5, 7, 11},  {-3, -7, -9, -11, 2, 6, 8, 10},
+    {-4, -7, -8, -11, 3, 6, 7, 10}, {-3, -5, -8, -11, 2, 4, 7, 10},  {-2, -6, -8, -10, 1, 5, 7, 9},
+    {-2, -5, -8, -10, 1, 4, 7, 9},  {-2, -4, -8, -10, 1, 3, 7, 9},   {-2, -5, -7, -10, 1, 4, 6, 9},
+    {-3, -4, -7, -10, 2, 3, 6, 9},  {-1, -2, -3, -10, 0, 1, 2, 9},   {-4, -6, -8, -9, 3, 5, 7, 8},
+    {-3, -5, -7, -9, 2, 4, 6, 8}};
+
+int32 EtcClamp(int32 v)
+{
+    return v < 0 ? 0 : v > 255 ? 255 : v;
+}
+
+// the texel a block's i-th index bits (from the top of each 16-bit plane) belongs to: column by column
+inline uint32 EtcTexelIndex(uint32 i)
+{
+    return (i & 3) * 4 + (i >> 2);
+}
+
+inline uint32 EtcExpand4(uint32 v)
+{
+    return (v << 4) | v;
+}
+
+inline int32 EtcSigned3(uint32 v)
+{
+    return (int32)(v ^ 4) - 4;
+}
+
+// one ETC1/ETC2 colour block (8 bytes) to 16 RGBA texels. The punchthrough form (KTXC_ETC2A1) has no individual
+// mode: its bit 33 is an opaque flag instead of the diff bit, and with it clear the texels of index 2 (before the
+// modifier) are transparent and take no small modifier
+void EtcDecodeBlock(const uint8 *data, uint32 compressed, uint8 *pTexels)
+{
+    const bool bPunchThrough = compressed == KTXC_ETC2A1;
+    const bool bEtc1 = compressed == KTXC_ETC1;
+    const uint32 code[2] = {(uint32)(data[3] >> 5), (uint32)(data[3] >> 2 & 7)};
+    const uint32 flip = data[3] & 1;
+    uint32 msbBits = data[4] << 8 | data[5];
+    uint32 lsbBits = data[6] << 8 | data[7];
+    uint8 colour[2][3] = {};
+    // the modifier a texel takes: the table's small or large step, signed by its index's top bit
+    auto modifier = [&](uint32 i, uint32 msbBit, uint32 lsbBit) {
+        uint32 step = EtcModifierTable[code[(flip ? (i >> 1) & 1 : i >> 3)]][lsbBit];
+        if (bPunchThrough && !(data[3] >> 1 & 1) && !lsbBit)
+            step = 0;  // punchthrough's transparent texels (index 2: top bit set, low clear) get no small step
+        return msbBit ? -(int32)step : (int32)step;
+    };
+    auto putModified = [&](uint32 i, uint32 msbBit, uint32 lsbBit, uint8 alpha) {
+        uint8 *pTexel = pTexels + EtcTexelIndex(i) * 4;
+        const int32 mod = modifier(i, msbBit, lsbBit);
+        for (uint32 c = 0; c < 3; c++)
+            pTexel[c] = (uint8)EtcClamp(colour[flip ? (i >> 1) & 1 : i >> 3][c] + mod);
+        pTexel[3] = alpha;
+    };
+    if (!bPunchThrough && !(data[3] & 2))
+    {
+        // individual mode: two 4-bit colours
+        for (uint32 c = 0; c < 3; c++)
+        {
+            colour[0][c] = (uint8)EtcExpand4(data[c] >> 4);
+            colour[1][c] = (uint8)EtcExpand4(data[c] & 15);
+        }
+        for (uint32 i = 0; i < 16; i++, msbBits >>= 1, lsbBits >>= 1)
+            putModified(i, msbBits & 1, lsbBits & 1, 255);
+        return;
+    }
+    // the differential family's reading of the base colours and their 3-bit steps
+    const int32 base[3] = {data[0] >> 3, data[1] >> 3, data[2] >> 3};
+    const int32 step[3] = {EtcSigned3(data[0] & 7), EtcSigned3(data[1] & 7), EtcSigned3(data[2] & 7)};
+    const bool overflow[3] = {base[0] + step[0] < 0 || base[0] + step[0] > 31, base[1] + step[1] < 0 ||
+                                                                         base[1] + step[1] > 31,
+                              base[2] + step[2] < 0 || base[2] + step[2] > 31};
+    if (!bEtc1 && overflow[0])
+    {
+        // T mode: two colours, the second also stepped both ways by the distance
+        uint8 c1[3], c2[3];
+        c1[0] = (uint8)((data[0] << 3 & 0xc0) | (data[0] << 4 & 0x30) | (data[0] >> 1 & 0xc) | (data[0] & 3));
+        c1[1] = (uint8)EtcExpand4(data[1] >> 4);
+        c1[2] = (uint8)EtcExpand4(data[1] & 15);
+        c2[0] = (uint8)EtcExpand4(data[2] >> 4);
+        c2[1] = (uint8)EtcExpand4(data[2] & 15);
+        c2[2] = (uint8)EtcExpand4(data[3] >> 4);
+        const int32 d = EtcDistanceTable[(data[3] >> 1 & 6) | (data[3] & 1)];
+        for (uint32 i = 0; i < 16; i++, msbBits >>= 1, lsbBits >>= 1)
+        {
+            const uint32 index = (msbBits & 1) << 1 | (lsbBits & 1);
+            uint8 *pTexel = pTexels + EtcTexelIndex(i) * 4;
+            const uint8 *pBase = index == 0 ? c1 : c2;
+            const int32 mod = index == 1 ? d : index == 3 ? -d : 0;
+            for (uint32 c = 0; c < 3; c++)
+                pTexel[c] = (uint8)EtcClamp(pBase[c] + mod);
+            pTexel[3] = bPunchThrough && !(data[3] >> 1 & 1) && index == 2 ? 0 : 255;
+        }
+        return;
+    }
+    if (!bEtc1 && overflow[1])
+    {
+        // H mode: both colours stepped both ways; the distance index rises by one when the first colour is the
+        // greater of the two, compared channel by channel from red down
+        uint8 c1[3], c2[3];
+        c1[0] = (uint8)((data[0] << 1 & 0xf0) | (data[0] >> 3 & 0xf));
+        c1[1] = (uint8)((data[0] << 5 & 0xe0) | (data[1] & 0x10));
+        c1[1] |= c1[1] >> 4;
+        c1[2] = (uint8)((data[1] & 8) | (data[1] << 1 & 6) | data[2] >> 7);
+        c1[2] |= c1[2] << 4;
+        c2[0] = (uint8)((data[2] << 1 & 0xf0) | (data[2] >> 3 & 0xf));
+        c2[1] = (uint8)((data[2] << 5 & 0xe0) | (data[3] >> 3 & 0x10));
+        c2[1] |= c2[1] >> 4;
+        c2[2] = (uint8)((data[3] << 1 & 0xf0) | (data[3] >> 3 & 0xf));
+        uint32 dIndex = (data[3] & 4) | (data[3] << 1 & 2);
+        if (c1[0] > c2[0] || (c1[0] == c2[0] && (c1[1] > c2[1] || (c1[1] == c2[1] && c1[2] >= c2[2]))))
+            dIndex++;
+        const int32 d = EtcDistanceTable[dIndex];
+        for (uint32 i = 0; i < 16; i++, msbBits >>= 1, lsbBits >>= 1)
+        {
+            const uint32 index = (msbBits & 1) << 1 | (lsbBits & 1);
+            uint8 *pTexel = pTexels + EtcTexelIndex(i) * 4;
+            const uint8 *pBase = index < 2 ? c1 : c2;
+            const int32 mod = index == 0 || index == 2 ? d : -d;
+            for (uint32 c = 0; c < 3; c++)
+                pTexel[c] = (uint8)EtcClamp(pBase[c] + mod);
+            pTexel[3] = bPunchThrough && !(data[3] >> 1 & 1) && index == 2 ? 0 : 255;
+        }
+        return;
+    }
+    if (!bEtc1 && overflow[2])
+    {
+        // planar mode: three corner colours the block is interpolated between, origin, right and bottom
+        uint8 origin[3], right[3], bottom[3];
+        origin[0] = (uint8)((data[0] << 1 & 0xfc) | (data[0] >> 5 & 3));
+        origin[1] = (uint8)((data[0] << 7 & 0x80) | (data[1] & 0x7e) | (data[0] & 1));
+        origin[2] = (uint8)((data[1] << 7 & 0x80) | (data[2] << 2 & 0x60) | (data[2] << 3 & 0x18) | (data[3] >> 5 & 4));
+        origin[2] |= origin[2] >> 6;
+        right[0] = (uint8)((data[3] << 1 & 0xf8) | (data[3] << 2 & 4) | (data[3] >> 5 & 3));
+        right[1] = (uint8)((data[4] & 0xfe) | data[4] >> 7);
+        right[2] = (uint8)((data[4] << 7 & 0x80) | (data[5] >> 1 & 0x7c));
+        right[2] |= right[2] >> 6;
+        bottom[0] = (uint8)((data[5] << 5 & 0xe0) | (data[6] >> 3 & 0x1c) | (data[5] >> 1 & 3));
+        bottom[1] = (uint8)((data[6] << 3 & 0xf8) | (data[7] >> 5 & 0x6) | (data[6] >> 4 & 1));
+        bottom[2] = (uint8)((data[7] << 2 & 0xfc) | (data[7] >> 4 & 3));
+        for (uint32 y = 0; y < 4; y++)
+            for (uint32 x = 0; x < 4; x++)
+            {
+                uint8 *pTexel = pTexels + (y * 4 + x) * 4;
+                for (uint32 c = 0; c < 3; c++)
+                    pTexel[c] = (uint8)EtcClamp(((int32)x * (right[c] - origin[c]) +
+                                                 (int32)y * (bottom[c] - origin[c]) + 4 * origin[c] + 2) >>
+                                                2);
+                pTexel[3] = 255;
+            }
+        return;
+    }
+    // differential mode: a 5-bit base colour and the stepped one, the step wrapping round in 5 bits (ETC1's way too)
+    for (uint32 c = 0; c < 3; c++)
+    {
+        colour[0][c] = (uint8)BcExpand5(base[c]);
+        colour[1][c] = (uint8)BcExpand5((base[c] + step[c] + 32) & 31);
+    }
+    for (uint32 i = 0; i < 16; i++, msbBits >>= 1, lsbBits >>= 1)
+    {
+        const uint32 msbBit = msbBits & 1, lsbBit = lsbBits & 1;
+        putModified(i, msbBit, lsbBit,
+                    bPunchThrough && !(data[3] >> 1 & 1) && msbBit && !lsbBit ? 0 : 255);
+    }
+}
+
+// the alpha block of an ETC2A8 block (its first 8 bytes), over texels whose colours are already decoded: each
+// texel's 3-bit index is taken from the top of the 48-bit field at the column-by-column position from the end
+void EtcDecodeAlphaBlock(const uint8 *data, uint8 *pTexels)
+{
+    const uint32 multiplier = data[1] >> 4;
+    const int32 *table = EtcAlphaTable[data[1] & 15];
+    uint64 bits = 0;
+    for (uint32 i = 2; i < 8; i++)
+        bits = bits << 8 | data[i];
+    for (uint32 i = 0; i < 16; i++, bits >>= 3)
+    {
+        // the reference order runs the field from its low end: texel 15 first; texel i of the column order from the end
+        uint8 *pTexel = pTexels + EtcTexelIndex(15 - i) * 4;
+        pTexel[3] = (uint8)EtcClamp(data[0] + (int32)multiplier * table[bits & 7]);
+    }
+}
+
+// PVRTC1, the 2 and 4 bit forms: each 8-byte block carries two endpoint colours and a modulation weight per texel;
+// a texel's colour is the bilinear blend of its and its neighbours' endpoints, mixed by its weight. The block grid
+// is in Morton order. This follows the algorithm of K0lb3's MIT-licensed texture2ddecoder (pvrtc.cpp).
+struct PvrtcColour
+{
+    uint8 channel[4];
+};
+
+struct PvrtcInfo
+{
+    PvrtcColour colour[2];
+    int8 weight[32];
+    uint32 punchThrough;
+};
+
+void PvrtcTexelColours(const uint8 *data, PvrtcInfo &info)
+{
+    const uint32 ca = data[4] | (uint32)data[5] << 8;
+    const uint32 cb = data[6] | (uint32)data[7] << 8;
+    if (ca & 0x8000)
+    {
+        info.colour[0].channel[0] = (uint8)(ca >> 10 & 0x1f);
+        info.colour[0].channel[1] = (uint8)(ca >> 5 & 0x1f);
+        info.colour[0].channel[2] = (uint8)((ca & 0x1e) | (ca >> 4 & 1));
+        info.colour[0].channel[3] = 0xf;
+    }
+    else
+    {
+        info.colour[0].channel[0] = (uint8)((ca >> 7 & 0x1e) | (ca >> 11 & 1));
+        info.colour[0].channel[1] = (uint8)((ca >> 3 & 0x1e) | (ca >> 7 & 1));
+        info.colour[0].channel[2] = (uint8)((ca << 1 & 0x1c) | (ca >> 2 & 3));
+        info.colour[0].channel[3] = (uint8)(ca >> 11 & 0xe);
+    }
+    if (cb & 0x8000)
+    {
+        info.colour[1].channel[0] = (uint8)(cb >> 10 & 0x1f);
+        info.colour[1].channel[1] = (uint8)(cb >> 5 & 0x1f);
+        info.colour[1].channel[2] = (uint8)(cb & 0x1f);
+        info.colour[1].channel[3] = 0xf;
+    }
+    else
+    {
+        info.colour[1].channel[0] = (uint8)((cb >> 7 & 0x1e) | (cb >> 11 & 1));
+        info.colour[1].channel[1] = (uint8)((cb >> 3 & 0x1e) | (cb >> 7 & 1));
+        info.colour[1].channel[2] = (uint8)((cb << 1 & 0x1e) | (cb >> 3 & 1));
+        info.colour[1].channel[3] = (uint8)(cb >> 11 & 0xe);
+    }
+}
+
+const int32 PvrtcWeightStandard[4] = {0, 3, 5, 8};
+const int32 PvrtcWeightPunchThrough[4] = {0, 4, 4, 8};
+
+void PvrtcTexelWeights4bpp(const uint8 *data, PvrtcInfo &info)
+{
+    info.punchThrough = 0;
+    uint32 modBits = BtxGet32(data);
+    if (data[4] & 1)
+    {
+        for (uint32 i = 0; i < 16; i++, modBits >>= 2)
+        {
+            info.weight[i] = (int8)PvrtcWeightPunchThrough[modBits & 3];
+            if ((modBits & 3) == 2)
+                info.punchThrough |= 1 << i;
+        }
+    }
+    else
+    {
+        for (uint32 i = 0; i < 16; i++, modBits >>= 2)
+            info.weight[i] = (int8)PvrtcWeightStandard[modBits & 3];
+    }
+}
+
+void PvrtcTexelWeights2bpp(const uint8 *data, PvrtcInfo &info)
+{
+    info.punchThrough = 0;
+    uint32 modBits = BtxGet32(data);
+    if (data[4] & 1)
+    {
+        // the missing weights are marked to be averaged from their neighbours when the texel is drawn; the two
+        // sets of texels interleave column by column, the marked ones starting each row one past the stored ones
+        const int fillflag = data[0] & 1 ? (data[2] & 0x10 ? -1 : -2) : -3;
+        for (int y = 0, i = 1; y < 4; ++y & 1 ? --i : ++i)
+            for (int x = 0; x < 4; x++, i += 2)
+                info.weight[i] = (int8)fillflag;
+        for (int y = 0, i = 0; y < 4; ++y & 1 ? ++i : --i)
+            for (int x = 0; x < 4; x++, i += 2, modBits >>= 2)
+                info.weight[i] = (int8)PvrtcWeightStandard[modBits & 3];
+        info.weight[0] = (int8)(info.weight[0] + 3) & 8;
+        if (data[0] & 1)
+            info.weight[20] = (int8)(info.weight[20] + 3) & 8;
+    }
+    else
+    {
+        for (uint32 i = 0; i < 32; i++, modBits >>= 1)
+            info.weight[i] = (int8)(modBits & 1 ? 8 : 0);
+    }
+}
+
+uint32 PvrtcMortonIndex(uint32 x, uint32 y, uint32 minDim)
+{
+    uint32 offset = 0, shift = 0;
+    for (uint32 mask = 1; mask < minDim; mask <<= 1, shift++)
+        offset |= (((y & mask) | ((x & mask) << 1))) << shift;
+    offset |= ((x | y) >> shift) << (shift * 2);
+    return offset;
+}
+
+void PvrtcBlend4bpp(PvrtcInfo *const info[9], uint8 *pBlock)
+{
+    static const int32 Interp[4][3] = {{2, 2, 0}, {1, 3, 0}, {0, 4, 0}, {0, 3, 1}};
+    int32 blended[2][16][4] = {};
+    for (uint32 y = 0, i = 0; y < 4; y++)
+        for (uint32 x = 0; x < 4; x++, i++)
+            for (uint32 end = 0; end < 2; end++)
+                for (uint32 acy = 0, ac = 0; acy < 3; acy++)
+                    for (uint32 acx = 0; acx < 3; acx++, ac++)
+                    {
+                        const int32 w = Interp[x][acx] * Interp[y][acy];
+                        for (uint32 c = 0; c < 4; c++)
+                            blended[end][i][c] += info[ac]->colour[end].channel[c] * w;
+                    }
+    for (uint32 i = 0; i < 16; i++)
+        for (uint32 end = 0; end < 2; end++)
+            for (uint32 c = 0; c < 3; c++)
+                blended[end][i][c] = (blended[end][i][c] >> 1) + (blended[end][i][c] >> 6);
+    for (uint32 i = 0; i < 16; i++)
+        for (uint32 end = 0; end < 2; end++)
+            blended[end][i][3] += blended[end][i][3] >> 4;
+    PvrtcInfo *self = info[4];
+    for (uint32 i = 0; i < 16; i++)
+    {
+        uint8 *pTexel = pBlock + i * 4;
+        for (uint32 c = 0; c < 3; c++)
+            pTexel[c] = (uint8)((blended[0][i][c] * (8 - self->weight[i]) + blended[1][i][c] * self->weight[i]) / 8);
+        pTexel[3] = self->punchThrough >> i & 1
+                        ? 0
+                        : (uint8)((blended[0][i][3] * (8 - self->weight[i]) + blended[1][i][3] * self->weight[i]) / 8);
+    }
+}
+
+void PvrtcBlend2bpp(PvrtcInfo *const info[9], uint8 *pBlock)
+{
+    static const int32 InterpX[8][3] = {{4, 4, 0}, {3, 5, 0}, {2, 6, 0}, {1, 7, 0},
+                                       {0, 8, 0}, {0, 7, 1}, {0, 6, 2}, {0, 5, 3}};
+    static const int32 InterpY[4][3] = {{2, 2, 0}, {1, 3, 0}, {0, 4, 0}, {0, 3, 1}};
+    int32 blended[2][32][4] = {};
+    for (uint32 y = 0, i = 0; y < 4; y++)
+        for (uint32 x = 0; x < 8; x++, i++)
+            for (uint32 end = 0; end < 2; end++)
+                for (uint32 acy = 0, ac = 0; acy < 3; acy++)
+                    for (uint32 acx = 0; acx < 3; acx++, ac++)
+                    {
+                        const int32 w = InterpX[x][acx] * InterpY[y][acy];
+                        for (uint32 c = 0; c < 4; c++)
+                            blended[end][i][c] += info[ac]->colour[end].channel[c] * w;
+                    }
+    for (uint32 i = 0; i < 32; i++)
+        for (uint32 end = 0; end < 2; end++)
+        {
+            for (uint32 c = 0; c < 3; c++)
+                blended[end][i][c] = (blended[end][i][c] >> 2) + (blended[end][i][c] >> 7);
+            blended[end][i][3] = (blended[end][i][3] >> 1) + (blended[end][i][3] >> 5);
+        }
+    // where a weight is a marked one, it is the mean of the named neighbours' weights (see PvrtcTexelWeights2bpp)
+    static const int32 PosYA[4][2] = {{1, 24}, {4, -8}, {4, -8}, {4, -8}};
+    static const int32 PosYB[4][2] = {{4, 8}, {4, 8}, {4, 8}, {7, -24}};
+    static const int32 PosXL[8][2] = {{3, 7}, {4, -1}, {4, -1}, {4, -1}, {4, -1}, {4, -1}, {4, -1}, {4, -1}};
+    static const int32 PosXR[8][2] = {{4, 1}, {4, 1}, {4, 1}, {4, 1}, {4, 1}, {4, 1}, {4, 1}, {5, -7}};
+    PvrtcInfo *self = info[4];
+    for (uint32 y = 0, i = 0; y < 4; y++)
+        for (uint32 x = 0; x < 8; x++, i++)
+        {
+            switch (self->weight[i])
+            {
+            case -1:
+                self->weight[i] = (int8)((info[PosYA[y][0]]->weight[i + PosYA[y][1]] +
+                                          info[PosYB[y][0]]->weight[i + PosYB[y][1]] + 1) /
+                                         2);
+                break;
+            case -2:
+                self->weight[i] = (int8)((info[PosXL[x][0]]->weight[i + PosXL[x][1]] +
+                                          info[PosXR[x][0]]->weight[i + PosXR[x][1]] + 1) /
+                                         2);
+                break;
+            case -3:
+                self->weight[i] = (int8)((info[PosYA[y][0]]->weight[i + PosYA[y][1]] +
+                                          info[PosYB[y][0]]->weight[i + PosYB[y][1]] +
+                                          info[PosXL[x][0]]->weight[i + PosXL[x][1]] +
+                                          info[PosXR[x][0]]->weight[i + PosXR[x][1]] + 2) /
+                                         4);
+                break;
+            }
+            uint8 *pTexel = pBlock + i * 4;
+            const int32 weight = self->weight[i];
+            for (uint32 c = 0; c < 3; c++)
+                pTexel[c] = (uint8)((blended[0][i][c] * (8 - weight) + blended[1][i][c] * weight) / 8);
+            pTexel[3] = self->punchThrough >> i & 1
+                            ? 0
+                            : (uint8)((blended[0][i][3] * (8 - weight) + blended[1][i][3] * weight) / 8);
+        }
+}
+
+// a PVRTC level to 8-bit RGBA; the blocks are in Morton order, their neighbours wrapping round the edges
+void PvrtcDecodeLevel(const uint8 *data, uint32 width, uint32 height, bool b2bpp, uint8 *pPixels)
+{
+    const uint32 blockWidth = b2bpp ? 8 : 4;
+    const uint32 blocksX = MAX((width + blockWidth - 1) / blockWidth, 2u);
+    const uint32 blocksY = MAX((height + 3) / 4, 2u);
+    const uint32 numBlocks = blocksX * blocksY;
+    const uint32 minDim = MIN(blocksX, blocksY);
+    std::vector<PvrtcInfo> infos(numBlocks);
+    for (uint32 i = 0; i < numBlocks; i++)
+    {
+        PvrtcTexelColours(data + i * 8, infos[i]);
+        if (b2bpp)
+            PvrtcTexelWeights2bpp(data + i * 8, infos[i]);
+        else
+            PvrtcTexelWeights4bpp(data + i * 8, infos[i]);
+    }
+    uint8 block[32 * 4];
+    for (uint32 by = 0; by < blocksY; by++)
+    {
+        const uint32 posY[3] = {by == 0 ? blocksY - 1 : by - 1, by, by == blocksY - 1 ? 0 : by + 1};
+        for (uint32 bx = 0; bx < blocksX; bx++)
+        {
+            const uint32 posX[3] = {bx == 0 ? blocksX - 1 : bx - 1, bx, bx == blocksX - 1 ? 0 : bx + 1};
+            PvrtcInfo *localInfo[9];
+            for (uint32 cy = 0, c = 0; cy < 3; cy++)
+                for (uint32 cx = 0; cx < 3; cx++, c++)
+                {
+                    uint32 index = PvrtcMortonIndex(posX[cx], posY[cy], minDim);
+                    localInfo[c] = &infos[MIN(index, numBlocks - 1)];
+                }
+            if (b2bpp)
+                PvrtcBlend2bpp(localInfo, block);
+            else
+                PvrtcBlend4bpp(localInfo, block);
+            for (uint32 ty = 0; ty < 4; ty++)
+                for (uint32 tx = 0; tx < blockWidth; tx++)
+                {
+                    const uint32 px = bx * blockWidth + tx, py = by * 4 + ty;
+                    if (px < width && py < height)
+                        memcpy(&pPixels[(py * width + px) * 4], &block[(ty * blockWidth + tx) * 4], 4);
+                }
+        }
+    }
+}
+
 // How a KTX file's levels are stored
 struct KtxFormat
 {
     int32 blockWidth, blockHeight;  // ASTC's, or 0
-    uint32 type, format;  // the plain pixels'
+    uint32 compressed;              // a KTXC_* besides ASTC's, or KTXC_NONE for plain pixels
+    uint32 blockBytes;              // one compressed block's bytes (PVRTC's included)
+    uint32 type, format;            // the plain pixels'
 
     uint32 LevelSize(uint32 width, uint32 height) const
     {
+        if (compressed == KTXC_PVRTC2 || compressed == KTXC_PVRTC4)
+        {
+            const uint32 bw = compressed == KTXC_PVRTC2 ? 8 : 4;
+            return MAX((width + bw - 1) / bw, 2u) * MAX((height + 3) / 4, 2u) * 8;
+        }
         if (blockWidth)
             return (width + blockWidth - 1) / blockWidth * ((height + blockHeight - 1) / blockHeight) * 16;
+        if (compressed)
+            return (width + 3) / 4 * ((height + 3) / 4) * blockBytes;
         const uint32 pixelSize = type != KTX_UNSIGNED_BYTE ? 2 : format == KTX_RGB ? 3 : 4;
         return ((width * pixelSize + 3) & ~3u) * height;  // KTX's rows are padded to 4 bytes
     }
@@ -988,6 +1528,34 @@ struct KtxFormat
 // a level to 8-bit RGBA
 void KtxDecodeLevel(const KtxFormat &format, const uint8 *pData, uint32 width, uint32 height, uint8 *pPixels)
 {
+    if (format.compressed == KTXC_PVRTC2 || format.compressed == KTXC_PVRTC4)
+    {
+        PvrtcDecodeLevel(pData, width, height, format.compressed == KTXC_PVRTC2, pPixels);
+        return;
+    }
+    if (format.compressed && !format.blockWidth)
+    {
+        // BC and ETC blocks are 4 x 4 texels; an ETC2A8 block is an alpha block before its colour block
+        for (uint32 blockY = 0; blockY < height; blockY += 4)
+            for (uint32 blockX = 0; blockX < width; blockX += 4, pData += format.blockBytes)
+            {
+                uint8 texels[16 * 4];
+                if (format.compressed == KTXC_BC1 || format.compressed == KTXC_BC2 || format.compressed == KTXC_BC3)
+                    BcDecodeBlock(pData, format.compressed, texels);
+                else if (format.compressed == KTXC_ETC2A8 || format.compressed == KTXC_ETC2A8P)
+                {
+                    EtcDecodeBlock(pData + 8, format.compressed == KTXC_ETC2A8P ? KTXC_ETC2A1 : KTXC_ETC2, texels);
+                    EtcDecodeAlphaBlock(pData, texels);
+                }
+                else
+                    EtcDecodeBlock(pData, format.compressed, texels);
+                const uint32 rows = MIN(4u, height - blockY);
+                const uint32 columns = MIN(4u, width - blockX);
+                for (uint32 y = 0; y < rows; y++)
+                    memcpy(&pPixels[((blockY + y) * width + blockX) * 4], &texels[y * 16], columns * 4);
+            }
+        return;
+    }
     if (format.blockWidth)
     {
         uint8 texels[ASTC_MAX_TEXELS * 4];
@@ -1129,7 +1697,7 @@ struct BtxHeader
     const uint8 *pLevels;
 };
 
-bool ReadBtxHeader(const uint8 *pFile, uint32 size, BtxHeader &header, const char *&pWhy)
+bool ReadBtxHeader(const uint8 *pFile, uint32 size, BtxHeader &header, std::string &pWhy)
 {
     static const uint8 ktxIdentifier[12] = {0xAB, 'K', 'T', 'X', ' ', '1', '1', 0xBB, '\r', '\n', 0x1A, '\n'};
 
@@ -1141,6 +1709,8 @@ bool ReadBtxHeader(const uint8 *pFile, uint32 size, BtxHeader &header, const cha
     KtxFormat &format = header.format;
     header.bAlpha = (BtxGet32(pFile) & BTX_HAS_ALPHA) != 0;
     format.blockWidth = format.blockHeight = 0;
+    format.compressed = KTXC_NONE;
+    format.blockBytes = 0;
     format.type = BtxGet32(pHeader + 16);
     format.format = BtxGet32(pHeader + 24);
     const uint32 internalFormat = BtxGet32(pHeader + 28);
@@ -1160,14 +1730,91 @@ bool ReadBtxHeader(const uint8 *pFile, uint32 size, BtxHeader &header, const cha
         uint32 blockSize = internalFormat - KTX_ASTC_FIRST;
         if (blockSize >= 14)
             blockSize = internalFormat - KTX_ASTC_SRGB_FIRST;
-        if (blockSize >= 14)
-            return false;
-        format.blockWidth = AstcBlockSizes[blockSize][0];
-        format.blockHeight = AstcBlockSizes[blockSize][1];
+        if (blockSize < 14)
+        {
+            format.blockWidth = AstcBlockSizes[blockSize][0];
+            format.blockHeight = AstcBlockSizes[blockSize][1];
+        }
+        else
+        {
+            // the other schemes BR packs come in, by their glInternalFormat (sRGB spellings beside the plain ones)
+            switch (internalFormat)
+            {
+            case 0x83F1:
+            case 0x8C4C:
+                format.compressed = KTXC_BC1;
+                format.blockBytes = 8;
+                break;
+            case 0x83F2:
+            case 0x8C4D:
+                format.compressed = KTXC_BC2;
+                format.blockBytes = 16;
+                break;
+            case 0x83F3:
+            case 0x8C4E:
+                format.compressed = KTXC_BC3;
+                format.blockBytes = 16;
+                break;
+            case 0x8D64:
+                format.compressed = KTXC_ETC1;
+                format.blockBytes = 8;
+                break;
+            case 0x9274:
+            case 0x9275:
+                format.compressed = KTXC_ETC2;
+                format.blockBytes = 8;
+                break;
+            case 0x9276:
+            case 0x9277:
+                format.compressed = KTXC_ETC2A1;
+                format.blockBytes = 8;
+                break;
+            case 0x9278:
+            case 0x9279:
+                format.compressed = KTXC_ETC2A8;
+                format.blockBytes = 16;
+                break;
+            case 0x927A:
+            case 0x927B:
+                format.compressed = KTXC_ETC2A8P;
+                format.blockBytes = 16;
+                break;
+            case 0x8C00:
+            case 0x8C02:
+            case 0x8C51:
+            case 0x8C52:
+                format.compressed = KTXC_PVRTC4;
+                format.blockBytes = 8;
+                break;
+            case 0x8C01:
+            case 0x8C03:
+            case 0x8C4F:
+            case 0x8C50:
+                format.compressed = KTXC_PVRTC2;
+                format.blockBytes = 8;
+                break;
+            default:
+            {
+                char buffer[128];
+                snprintf(buffer, sizeof(buffer),
+                         "its pixel format isn't one the game reads (glType %u, glFormat %u, glInternalFormat 0x%X)",
+                         format.type, format.format, internalFormat);
+                pWhy = buffer;
+                return false;
+            }
+            }
+        }
     }
     else if (!(format.type == KTX_UNSIGNED_BYTE && (format.format == KTX_RGB || format.format == KTX_RGBA)) &&
              format.type != KTX_UNSIGNED_SHORT_4_4_4_4 && format.type != KTX_UNSIGNED_SHORT_5_6_5)
+    {
+        char buffer[128];
+        snprintf(buffer, sizeof(buffer),
+                 "its pixel format isn't one the game reads (glType %u, glFormat %u, glInternalFormat 0x%X)",
+                 format.type, format.format, internalFormat);
+        pWhy = buffer;
         return false;
+    }
 
     pWhy = "it's cut short";
     if (keysSize > size - 4 - KTX_HEADER_SIZE)
@@ -1194,7 +1841,7 @@ void SampleEdge(const uint8 *pFirst, uint32 numPixels, uint32 pitch, uint8 (*pSa
 }
 }
 
-bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, const char *&pWhy)
+bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, std::string &pWhy)
 {
     chunk.clear();
     BtxHeader header;
@@ -1277,13 +1924,13 @@ bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, const
             levelHeight = MAX(levelHeight >> 1, 1u);
         }
     }
-    pWhy = NULL;
+    pWhy.clear();
     return true;
 }
 
 bool BtxReadEdges(const uint8 *pFile, uint32 size, BtxEdges &edges)
 {
-    const char *pWhy;
+    std::string pWhy;
     BtxHeader header;
     if (!ReadBtxHeader(pFile, size, header, pWhy))
         return false;

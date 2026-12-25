@@ -470,13 +470,13 @@ volatile bool gPictureThreadsStop;
 
 bool ReadBtx(const CBpcFolder &archives, int32 file, std::vector<uint8> &chunk)
 {
-    const char *pWhy;
+    std::string pWhy;
     std::vector<uint8> data(archives.GetFileSize(file));
     if (!archives.ReadFile(file, &data[0]))
         return false;  // it has said why
     if (BtxDecode(&data[0], (uint32)data.size(), chunk, pWhy))
         return true;
-    fprintf(stderr, "btx: can't use the texture %s: %s\n", archives.GetFileName(file), pWhy);
+    fprintf(stderr, "btx: can't use the texture %s: %s\n", archives.GetFileName(file), pWhy.c_str());
     chunk.clear();
     return false;
 }
