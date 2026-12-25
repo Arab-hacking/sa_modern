@@ -382,7 +382,9 @@ enum
 {
     KTX_UNSIGNED_BYTE = 0x1401,
     KTX_UNSIGNED_SHORT_4_4_4_4 = 0x8033,
+    KTX_UNSIGNED_SHORT_5_5_5_1 = 0x8034,
     KTX_UNSIGNED_SHORT_5_6_5 = 0x8363,
+    KTX_UNSIGNED_SHORT_5_6_5_REV = 0x8364,
     KTX_RGB = 0x1907,
     KTX_RGBA = 0x1908,
     KTX_ASTC_FIRST = 0x93B0,  // RGBA_ASTC_4x4, then the other 13 block sizes
@@ -1507,6 +1509,7 @@ struct KtxFormat
     int32 blockWidth, blockHeight;  // ASTC's, or 0
     uint32 compressed;              // a KTXC_* besides ASTC's, or KTXC_NONE for plain pixels
     uint32 blockBytes;              // one compressed block's bytes (PVRTC's included)
+    uint32 rowPitch;                // a plain level's unpadded row stride when the file has one, else 0
     uint32 type, format;            // the plain pixels'
 
     uint32 LevelSize(uint32 width, uint32 height) const
@@ -1579,7 +1582,7 @@ void KtxDecodeLevel(const KtxFormat &format, const uint8 *pData, uint32 width, u
         return;
     }
 
-    const uint32 stride = format.LevelSize(width, height) / height;
+    const uint32 stride = format.rowPitch ? format.rowPitch : format.LevelSize(width, height) / height;
     for (uint32 y = 0; y < height; y++, pData += stride)
     {
         for (uint32 x = 0; x < width; x++, pPixels += 4)
@@ -1594,12 +1597,20 @@ void KtxDecodeLevel(const KtxFormat &format, const uint8 *pData, uint32 width, u
                 continue;
             }
             const uint32 p = pData[x * 2] | pData[x * 2 + 1] << 8;
-            if (format.type == KTX_UNSIGNED_SHORT_5_6_5)
+            if (format.type == KTX_UNSIGNED_SHORT_5_6_5 || format.type == KTX_UNSIGNED_SHORT_5_6_5_REV)
             {
-                pPixels[0] = (uint8)((p >> 11) * 255 / 31);
+                const bool bRev = format.type == KTX_UNSIGNED_SHORT_5_6_5_REV;
+                pPixels[bRev ? 2 : 0] = (uint8)((p >> 11) * 255 / 31);
                 pPixels[1] = (uint8)((p >> 5 & 0x3f) * 255 / 63);
-                pPixels[2] = (uint8)((p & 0x1f) * 255 / 31);
+                pPixels[bRev ? 0 : 2] = (uint8)((p & 0x1f) * 255 / 31);
                 pPixels[3] = 255;
+            }
+            else if (format.type == KTX_UNSIGNED_SHORT_5_5_5_1)
+            {
+                pPixels[0] = (uint8)((p >> 11 & 0x1f) * 255 / 31);
+                pPixels[1] = (uint8)((p >> 6 & 0x1f) * 255 / 31);
+                pPixels[2] = (uint8)((p >> 1 & 0x1f) * 255 / 31);
+                pPixels[3] = p & 1 ? 255 : 0;
             }
             else
             {
@@ -1711,6 +1722,7 @@ bool ReadBtxHeader(const uint8 *pFile, uint32 size, BtxHeader &header, std::stri
     format.blockWidth = format.blockHeight = 0;
     format.compressed = KTXC_NONE;
     format.blockBytes = 0;
+    format.rowPitch = 0;
     format.type = BtxGet32(pHeader + 16);
     format.format = BtxGet32(pHeader + 24);
     const uint32 internalFormat = BtxGet32(pHeader + 28);
@@ -1725,6 +1737,9 @@ bool ReadBtxHeader(const uint8 *pFile, uint32 size, BtxHeader &header, std::stri
         header.height > KTX_MAX_TEXTURE_SIZE || numFaces > 1)
         return false;
     pWhy = "its pixel format isn't one the game reads";
+    // a plain RGB8 can be named by its internal format instead of glFormat (BR does this)
+    if (format.type == KTX_UNSIGNED_BYTE && (internalFormat == 0x8051 || internalFormat == 0x1907))
+        format.format = KTX_RGB;
     if (format.type == 0)
     {
         uint32 blockSize = internalFormat - KTX_ASTC_FIRST;
@@ -1734,6 +1749,29 @@ bool ReadBtxHeader(const uint8 *pFile, uint32 size, BtxHeader &header, std::stri
         {
             format.blockWidth = AstcBlockSizes[blockSize][0];
             format.blockHeight = AstcBlockSizes[blockSize][1];
+            // BR labels its ASTC 0x93B4 (6x6) whatever the blocks are: the first level's stored size names the
+            // real block size, so take the size that matches it when the label's own does not
+            if (keysSize <= size - 4 - KTX_HEADER_SIZE)
+            {
+                const uint8 *pFirst = pHeader + KTX_HEADER_SIZE + keysSize;
+                if (pFile + size - pFirst >= 4)
+                {
+                    const uint32 stored0 = BtxGet32(pFirst);
+                    const uint32 bw = (uint32)format.blockWidth, bh = (uint32)format.blockHeight;
+                    const uint32 declared = (header.width + bw - 1) / bw * ((header.height + bh - 1) / bh) * 16;
+                    if (stored0 != declared)
+                        for (uint32 i = 0; i < 14; i++)
+                        {
+                            const uint32 cbw = AstcBlockSizes[i][0], cbh = AstcBlockSizes[i][1];
+                            if ((header.width + cbw - 1) / cbw * ((header.height + cbh - 1) / cbh) * 16 == stored0)
+                            {
+                                format.blockWidth = (int32)cbw;
+                                format.blockHeight = (int32)cbh;
+                                break;
+                            }
+                        }
+                }
+            }
         }
         else
         {
@@ -1806,7 +1844,8 @@ bool ReadBtxHeader(const uint8 *pFile, uint32 size, BtxHeader &header, std::stri
         }
     }
     else if (!(format.type == KTX_UNSIGNED_BYTE && (format.format == KTX_RGB || format.format == KTX_RGBA)) &&
-             format.type != KTX_UNSIGNED_SHORT_4_4_4_4 && format.type != KTX_UNSIGNED_SHORT_5_6_5)
+             format.type != KTX_UNSIGNED_SHORT_4_4_4_4 && format.type != KTX_UNSIGNED_SHORT_5_5_5_1 &&
+             format.type != KTX_UNSIGNED_SHORT_5_6_5 && format.type != KTX_UNSIGNED_SHORT_5_6_5_REV)
     {
         char buffer[128];
         snprintf(buffer, sizeof(buffer),
@@ -1864,27 +1903,45 @@ bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, std::
     bool bFromFile = true;
     for (uint32 level = 0; level < numLevels; level++)
     {
-        const uint32 fileSize = format.LevelSize(levelWidth, levelHeight);
-        bFromFile = bFromFile && level < numFileLevels && pFileEnd - pLevel >= 4 && BtxGet32(pLevel) == fileSize &&
-                    (uint32)(pFileEnd - pLevel) - 4 >= fileSize;
+        uint32 fileSize = format.LevelSize(levelWidth, levelHeight);
+        const uint32 storedSize = pFileEnd - pLevel >= 4 ? BtxGet32(pLevel) : 0;
+        header.format.rowPitch = 0;
+        bool bLevelFromFile = level < numFileLevels && pFileEnd - pLevel >= 4 &&
+                              (uint32)(pFileEnd - pLevel) - 4 >= fileSize;
+        if (bLevelFromFile && !format.blockWidth && !format.compressed)
+        {
+            // a plain level's rows may be unpadded where KTX's alignment would pad them (BR does this too)
+            const uint32 pixelSize = format.type != KTX_UNSIGNED_BYTE ? 2 : format.format == KTX_RGB ? 3 : 4;
+            const uint32 unpadded = levelWidth * pixelSize * levelHeight;
+            if (storedSize < fileSize && storedSize >= unpadded)
+            {
+                header.format.rowPitch = levelWidth * pixelSize;
+                fileSize = unpadded;
+            }
+            else if (storedSize < fileSize)
+                bLevelFromFile = false;
+        }
+        else if (bLevelFromFile)
+            bLevelFromFile = storedSize >= fileSize;
+        bFromFile = bFromFile && bLevelFromFile;
         if (level == 0 && !bFromFile)
             return false;
         if (bFromFile)
         {
             pixels.resize(levelWidth * levelHeight * 4);
             KtxDecodeLevel(format, pLevel + 4, levelWidth, levelHeight, &pixels[0]);
-            const uint32 step = MIN(4 + ((fileSize + 3) & ~3u), (uint32)(pFileEnd - pLevel));
+            const uint32 step = MIN(4 + ((storedSize + 3) & ~3u), (uint32)(pFileEnd - pLevel));
             pLevel += step;
         }
 
         if (level == 0)
         {
-            // a texture marked as having alpha that is all opaque needn't be blended, or take DXT5's double size
+            // the pixels say whether there is alpha, whatever the header flag does: all opaque needs no blending
+            // (or DXT5's double size), and alpha the flag denies still has to be drawn
             bool bOpaque = true;
-            for (uint32 i = 3; bAlpha && bOpaque && i < pixels.size(); i += 4)
+            for (uint32 i = 3; bOpaque && i < pixels.size(); i += 4)
                 bOpaque = pixels[i] == 255;
-            if (bOpaque)
-                bAlpha = false;
+            bAlpha = !bOpaque;
             bDxt = width % 4 == 0 && height % 4 == 0 && width * height > BTX_MIN_DXT_PIXELS;
 
             uint32 levelsSize = 0;
@@ -1937,7 +1994,7 @@ bool BtxReadEdges(const uint8 *pFile, uint32 size, BtxEdges &edges)
     const KtxFormat &format = header.format;
     const uint32 width = header.width, height = header.height, levelSize = format.LevelSize(width, height);
     const uint32 left = size - (uint32)(header.pLevels - pFile);
-    if (left < 4 || BtxGet32(header.pLevels) != levelSize || left - 4 < levelSize)
+    if (left < 4 || BtxGet32(header.pLevels) < levelSize || left - 4 < levelSize)
         return false;
     const uint8 *pData = header.pLevels + 4;
 
