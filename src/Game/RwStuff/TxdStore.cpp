@@ -689,7 +689,9 @@ void CTxdStore::UpdateArchiveTextures()
             if (pNew)
             {
                 static int32 numSwapped;
-                if (++numSwapped == 1 || numSwapped % 200 == 0)
+                if (++numSwapped == 1)
+                    fprintf(stderr, "btx: the texture %s unpacked first\n", gTextureArchives.GetFileName(pFor->file));
+                else if (numSwapped % 200 == 0)
                     fprintf(stderr, "btx: %d textures unpacked so far\n", numSwapped);
                 GiveTexturePicture(pFor->pTexture, pNew);
                 pFor->bytes = (uint32)pPicture->chunk.size();
