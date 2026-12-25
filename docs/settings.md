@@ -37,7 +37,8 @@ alone keeps its number as `[Port] ImportedVideoMode` until the first start finds
 - `key=value`, one a line, under `[Section]` headers; `;` or `#` starts a comment line. Sections and keys are found
   whatever their case. Booleans are `0` or `1`.
 - A value the game can't read (not a number, outside the range below, an unknown key name in a binding) is replaced by
-  its default, and the game says so on its output (stderr; on Windows the log `GTASA_PORT_LOG` names), for example
+  its default, and the game says so on its output (stderr; on Windows, in `sa_modern.log` in the user folder - the
+  folder with the saves and the crash reports; `GTASA_PORT_LOG` names another file), for example
   `sa.ini: [Audio] SfxVolume=999 isn't a number from 0 to 64; the default is used`.
 - Comments, blank lines, lines that aren't settings and keys the game doesn't know are kept where they are when the
   game writes the file again. A key the game adds goes in its section, in this page's order, with a comment line above

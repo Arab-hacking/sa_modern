@@ -512,6 +512,41 @@ char *InitUserDirectories()
     return gUserFilesDir;
 }
 
+// Not PC's: a window program's stdout and stderr go nowhere, so everything the start says for itself - the
+// archives' and the collision files' counts among it - was lost unless the exe was started from a console, and a
+// report of a fault had none of it. Both streams go to sa_modern.log in the user folder (the crash reports'
+// folder), each start's own: the file is made empty first, then both append to it, unbuffered, so a crash keeps
+// what was said. Started from a console the output stays there, unless $GTASA_PORT_LOG names a file, as it had
+// for stderr alone
+static void InitLogFile()
+{
+    char path[MAX_PATH];
+    const char *pLog = getenv("GTASA_PORT_LOG");
+
+    if (!pLog)
+    {
+        DWORD mode;
+        HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+
+        if (output != NULL && output != INVALID_HANDLE_VALUE && GetConsoleMode(output, &mode))
+            return;
+
+        if (snprintf(path, sizeof(path), "%s\\sa_modern.log", InitUserDirectories()) >= (int)sizeof(path))
+            return;
+        pLog = path;
+    }
+
+    HANDLE file = CreateFileA(pLog, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    CloseHandle(file);
+
+    if (freopen(pLog, "a", stdout))
+        setvbuf(stdout, NULL, _IONBF, 0);
+    if (freopen(pLog, "a", stderr))
+        setvbuf(stderr, NULL, _IONBF, 0);
+}
+
 void psWindowSetText(const RwChar *text)
 {
     SetWindowTextA((HWND)PSGLOBAL(hWnd), text);
@@ -4286,6 +4321,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
     {
         return FALSE;
     }
+
+    InitLogFile();  // stdout and stderr to sa_modern.log, before anything is said (above)
 
     // not PC's: gtasamf, the modding framework, is built into the game (no ASI loader): started before the game's
     // own initialisation, stopped at the end (and by atexit on the early returns). It never stops the game.
