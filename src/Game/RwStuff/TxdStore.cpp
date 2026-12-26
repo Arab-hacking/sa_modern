@@ -613,10 +613,16 @@ RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
     RwTexture *pTexture = TextureFromChunk(chunk);
     if (pTexture == NULL)
     {
+        // A preview the card doesn't take isn't the texture: a grey stand-in, which the full picture then replaces like
+        // any other. NULL here made the model untextured (white) for good, and its full picture never got asked for
         static int32 numPreviewFailed;
         if (numPreviewFailed++ < 25)
-            fprintf(stderr, "btx: the graphics card didn't take the preview of the texture %s\n", name.c_str());
-        return NULL;
+            fprintf(stderr, "btx: the graphics card didn't take the preview of the texture %s: a grey stand-in\n",
+                    name.c_str());
+        BtxPlainColour(ARCHIVE_TEXTURE_PLAIN_GREY, chunk);
+        pTexture = TextureFromChunk(chunk);
+        if (pTexture == NULL)
+            return NULL;
     }
     RwTextureSetName(pTexture, name.substr(0, rwTEXTUREBASENAMELENGTH - 1).c_str());
 
