@@ -16,7 +16,7 @@
 # pull request merged into main, as that's what would land. A pull request that only changes docs/ builds nothing,
 # and `gates` still reports, as a success, so that the required check is there for it too.
 #
-# Every push to main runs it too, as a check on what actually landed: two pull requests that each passed against an
+# Every push to main, and to a working branch (arena/**), runs it too, as a check on what actually landed: two pull requests that each passed against an
 # older main can still break together (branch protection doesn't make a branch catch up with main first), and the
 # upstream syncs (merges of gtasa-windows-matching, pushed over SSH) have no pull request at all. A push always builds
 # everything, docs-only or not, so that a run skipped for a later push can't hide code that was never built. On main a
@@ -28,7 +28,7 @@ name: verify
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'arena/**']  # the working branches build on every push too (Windows and Linux; macOS is skipped on push)
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
