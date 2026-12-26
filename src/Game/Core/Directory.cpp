@@ -387,6 +387,7 @@ struct CBpcFolder::Contents
     std::map<std::string, int32> names;
     uint32 numSectors;
     bool bPaths;  // the files are known by their whole paths, not by their names (OpenArchive)
+    bool bTexKeys;  // a texture archive: the names also resolve by the extra keys reVC's do (AddArchive)
     CRITICAL_SECTION lock;  // the archives' file positions
 
     enum Result
@@ -407,6 +408,7 @@ bool CBpcFolder::Contents::Open(const std::vector<std::string> &archiveNames, co
                                 const char *pOtherExt, const char *pKey)
 {
     numSectors = 0;
+    bTexKeys = !bPaths && pFileExt != NULL && strcmp(pFileExt, ".btx") == 0;
     InitializeCriticalSection(&lock);
     for (size_t i = 0; i < archiveNames.size(); i++)
         AddArchive(archiveNames[i], pFileExt, pOtherExt, pKey);
@@ -530,6 +532,30 @@ bool CBpcFolder::Contents::AddArchive(const std::string &name, const std::string
         // the first archive that has a name keeps it
         if (!names.insert(std::make_pair(file.name, (int32)files.size())).second)
             continue;
+        // A texture archive also takes the name forms reVC's texture database resolves by (its CustomModels.cpp's
+        // PairTexDbFullEntries and FindTexDbSource): the packs' entries are named "name.astc.btx" and the like, whose
+        // model says "name", so the key without its first extension is registered beside the name's, and a name
+        // longer than the 31 characters an RW texture name holds also its cut. Whatever is registered first keeps it
+        if (bTexKeys)
+        {
+            const std::string *keys[2] = {&file.name, NULL};
+            std::string pathKey;
+            const size_t dot = file.name.find('.');
+            if (dot != std::string::npos && dot > 0)
+            {
+                pathKey = file.name.substr(0, dot);
+                keys[1] = &pathKey;
+            }
+            for (int i = 0; i < 2; i++)
+            {
+                if (keys[i] == NULL)
+                    continue;
+                if (keys[i]->size() > 31)
+                    names.insert(std::make_pair(keys[i]->substr(0, 31), (int32)files.size()));
+                if (i == 1)
+                    names.insert(std::make_pair(*keys[i], (int32)files.size()));
+            }
+        }
         numSectors += (file.size + CDSTREAM_SECTOR_SIZE - 1) / CDSTREAM_SECTOR_SIZE;
         files.push_back(file);
     }
@@ -676,6 +702,58 @@ int32 CBpcFolder::FindFile(const char *pName) const
     std::map<std::string, int32>::const_iterator it =
         m_pContents->names.find(m_pContents->bPaths ? PathInArchive(pName) : LowerCase(pName));
     return it != m_pContents->names.end() ? it->second : -1;
+}
+
+// A texture archive's file, by the name a model says, in the forms reVC's texture database resolves (its
+// CustomModels.cpp's FindTexDbSource): the name as it is, then without its last extension, then without its first one
+// (the pack's entry may be "name.astc.btx" where the model says "name", and AddArchive registers that side too), each
+// also as the 31 characters an RW texture name holds. A name with a folder is taken by its file, as the files are
+// known without theirs. -1 if no archive has any of the forms
+int32 CBpcFolder::FindTextureFile(const char *pName, std::string *pKeyName) const
+{
+    if (m_pContents == NULL || pName == NULL || pName[0] == '\0')
+        return -1;
+    std::string name = pName;
+    const size_t slash = name.find_last_of("/\\");
+    if (slash != std::string::npos)
+        name.erase(0, slash + 1);
+    for (size_t i = 0; i < name.size(); i++)
+        if (name[i] >= 'A' && name[i] <= 'Z')
+            name[i] += 'a' - 'A';
+
+    std::string forms[3];
+    forms[0] = name;
+    const size_t lastDot = name.find_last_of('.');
+    if (lastDot != std::string::npos && lastDot > 0)
+        forms[1] = name.substr(0, lastDot);
+    const size_t firstDot = name.find('.');
+    if (firstDot != std::string::npos && firstDot > 0)
+        forms[2] = name.substr(0, firstDot);
+
+    for (int i = 0; i < 3; i++)
+    {
+        if (forms[i].empty())
+            continue;
+        int32 file = FindFile(forms[i].c_str());
+        if (file != -1)
+        {
+            if (pKeyName)
+                *pKeyName = forms[i];
+            return file;
+        }
+        if (forms[i].size() > 31)
+        {
+            const std::string alias = forms[i].substr(0, 31);
+            file = FindFile(alias.c_str());
+            if (file != -1)
+            {
+                if (pKeyName)
+                    *pKeyName = alias;
+                return file;
+            }
+        }
+    }
+    return -1;
 }
 
 const char *CBpcFolder::GetFileName(int32 file) const

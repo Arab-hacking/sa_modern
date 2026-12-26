@@ -551,15 +551,6 @@ void GiveTexturePicture(RwTexture *pTexture, RwTexture *pNew)
     RpAnisotTextureSetMaxAnisotropy(pTexture, RpAnisotTextureGetMaxAnisotropy(pNew));
     RwTextureDestroy(pNew);
 }
-
-std::string LowerCaseName(const char *pName)
-{
-    std::string name(pName);
-    for (size_t i = 0; i < name.size(); i++)
-        if (name[i] >= 'A' && name[i] <= 'Z')
-            name[i] += 'a' - 'A';
-    return name;
-}
 }
 
 bool CTxdStore::HasTextureArchives()
@@ -574,12 +565,12 @@ uint32 CTxdStore::GetArchiveTextureMemory()
 
 bool CTxdStore::IsArchiveTexture(const char *pTexname)
 {
-    return gTextureArchives.IsOpen() && gTextureArchives.FindFile(pTexname) != -1;
+    return gTextureArchives.IsOpen() && gTextureArchives.FindTextureFile(pTexname) != -1;
 }
 
 bool CTxdStore::GetArchiveTextureEdges(const char *pTexname, BtxEdges &edges)
 {
-    const int32 file = gTextureArchives.IsOpen() ? gTextureArchives.FindFile(pTexname) : -1;
+    const int32 file = gTextureArchives.IsOpen() ? gTextureArchives.FindTextureFile(pTexname) : -1;
     if (file == -1 || gTextureArchives.GetFileSize(file) == 0)
         return false;
     std::vector<uint8> data(gTextureArchives.GetFileSize(file));
@@ -591,28 +582,16 @@ RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
     if (!gTextureArchives.IsOpen() || pTexname[0] == '\0')
         return NULL;
 
-    std::string name = LowerCaseName(pTexname);
-    int32 file = gTextureArchives.FindFile(name.c_str());
+    // the name the archive has it by (FindTextureFile also takes the forms reVC's texture database resolves: without
+    // its last or first extension, cut to 31 characters, a folder dropped; the entries themselves answer under those)
+    std::string name;
+    int32 file = gTextureArchives.FindTextureFile(pTexname, &name);
     if (file == -1)
     {
-        // a model may name a picture's file: "wall.tga"
-        const size_t dot = name.find('.');
-        if (dot == std::string::npos || dot == 0)
-        {
-            static int32 numMissed;
-            if (numMissed++ < 25)
-                fprintf(stderr, "btx: no texture named %s in the archives\n", pTexname);
-            return NULL;
-        }
-        name.erase(dot);
-        file = gTextureArchives.FindFile(name.c_str());
-        if (file == -1)
-        {
-            static int32 numMissed;
-            if (numMissed++ < 25)
-                fprintf(stderr, "btx: no texture named %s in the archives\n", pTexname);
-            return NULL;
-        }
+        static int32 numMissed;
+        if (numMissed++ < 25)
+            fprintf(stderr, "btx: no texture named %s in the archives\n", pTexname);
+        return NULL;
     }
 
     std::map<std::string, ArchiveTexture *>::iterator it = gArchiveTextures.find(name);

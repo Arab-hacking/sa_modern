@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dma.h"
+#include <string>
 
 #define DIRECTORY_NAME_SIZE 24  // real name unknown: an image directory entry's name, its terminator included
 
@@ -59,6 +60,10 @@ public:
     bool IsOpen() const { return m_pContents != NULL; }
     int32 GetNumFiles() const;
     int32 FindFile(const char *pName) const;  // -1 if no archive has it
+    // A texture archive's file by the name a model says: also the forms reVC's texture database resolves (the name
+    // without its last or first extension, each cut to 31 characters, a folder in the name dropped). *pKeyName, if it
+    // isn't NULL, takes the form that hit
+    int32 FindTextureFile(const char *pName, std::string *pKeyName = NULL) const;
     // lower case, no extension (Open's pOtherExt: with it; OpenArchive's: the whole path)
     const char *GetFileName(int32 file) const;
     uint32 GetFileSize(int32 file) const;  // in bytes, unpacked

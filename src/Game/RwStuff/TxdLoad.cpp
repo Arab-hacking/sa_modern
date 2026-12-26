@@ -375,7 +375,9 @@ const uint32 BTX_HAS_ALPHA = 0x02;
 
 const uint32 KTX_HEADER_SIZE = 64;
 const uint32 KTX_ENDIANNESS = 0x04030201;
-const uint32 KTX_MAX_TEXTURE_SIZE = 4096;
+// reVC's reader of the same files takes sides up to 8192 (brtex.h's parseBtx and peekBtx), and the packs' big
+// terrain textures do come that big: at 4096 theirs failed the header, and a model kept its little preview
+const uint32 KTX_MAX_TEXTURE_SIZE = 8192;
 
 // the OpenGL enums KTX names its formats with
 enum
