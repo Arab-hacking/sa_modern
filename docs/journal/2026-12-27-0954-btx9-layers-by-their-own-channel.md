@@ -60,3 +60,8 @@ layer's, with the grass: exactly the swap reported. A mask's red texel weighing 
 - The user's rebuild: the field should be grass, the shore and the seabed sand and rock. If a patch of ground still looks
   like the wrong layer, the blend is right for that mask and the question is which file the material's slot really named
   (`btx:` lines in the log name what was blended).
+
+**Added 10:02, the push's run**
+
+- Run `52091135743` on `ff0ce84` is green: Windows x86 and x64, `scm`, `spirv`, all six Linux builds (the four nix ones
+  and both Ubuntu's packages), macOS skipped on a push, `gates` success.
