@@ -588,9 +588,16 @@ RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
     int32 file = gTextureArchives.FindTextureFile(pTexname, &name);
     if (file == -1)
     {
-        static int32 numMissed;
-        if (numMissed++ < 25)
-            fprintf(stderr, "btx: no texture named %s in the archives\n", pTexname);
+        // every name once, not the first 25 lookups: a name that is missing keeps its material untextured for good
+        // (RwTextureRead binds what the find callback gives when the model is read), so the log has to say which
+        static std::map<std::string, int32> missed;
+        std::string key = pTexname;
+        for (size_t i = 0; i < key.size(); i++)
+            if (key[i] >= 'A' && key[i] <= 'Z')
+                key[i] += 'a' - 'A';
+        if (missed[key]++ == 0)
+            fprintf(stderr, "btx: no texture named %s in the archives (%d names so far)\n", pTexname,
+                    (int32)missed.size());
         return NULL;
     }
 
