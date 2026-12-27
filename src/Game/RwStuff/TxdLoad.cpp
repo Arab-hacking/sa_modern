@@ -1100,6 +1100,44 @@ inline int32 EtcSigned3(uint32 v)
     return (int32)(v ^ 4) - 4;
 }
 
+// one ETC colour block's pieces the texel helpers below read: its two 3-bit codes, its flip bit, and the punchthrough
+// flag (that form has no individual mode: its bit 33 is an opaque flag instead)
+struct EtcColourBlock
+{
+    const uint8 *data;
+    uint32 code[2];
+    uint32 flip;
+    bool bPunchThrough;
+};
+
+// which of the block's two subblocks a texel is in: by the flip bit, the column or the row of the texel
+inline uint32 EtcSubblock(const EtcColourBlock &block, uint32 i)
+{
+    return block.flip ? (i >> 1) & 1 : i >> 3;
+}
+
+// the modifier a texel takes: the table's small or large step, signed by its index's top bit (punchthrough's
+// transparent texels, index 2: top bit set, low clear, get no small step)
+int32 EtcTexelModifier(const EtcColourBlock &block, uint32 i, uint32 msbBit, uint32 lsbBit)
+{
+    uint32 step = EtcModifierTable[block.code[EtcSubblock(block, i)]][lsbBit];
+    if (block.bPunchThrough && !(block.data[3] >> 1 & 1) && !lsbBit)
+        step = 0;
+    return msbBit ? -(int32)step : (int32)step;
+}
+
+// the i-th index bits' texel from one of the colour modes: its subblock's base colour moved by the modifier, and its
+// alpha (the ETC2A8 block's alpha block fills those in afterwards)
+void EtcPutModified(const EtcColourBlock &block, const uint8 colour[2][3], uint32 i, uint32 msbBit, uint32 lsbBit,
+                    uint8 alpha, uint8 *pTexels)
+{
+    uint8 *pTexel = pTexels + EtcTexelIndex(i) * 4;
+    const int32 mod = EtcTexelModifier(block, i, msbBit, lsbBit);
+    for (uint32 c = 0; c < 3; c++)
+        pTexel[c] = (uint8)EtcClamp((int32)colour[EtcSubblock(block, i)][c] + mod);
+    pTexel[3] = alpha;
+}
+
 // one ETC1/ETC2 colour block (8 bytes) to 16 RGBA texels. The punchthrough form (KTXC_ETC2A1) has no individual
 // mode: its bit 33 is an opaque flag instead of the diff bit, and with it clear the texels of index 2 (before the
 // modifier) are transparent and take no small modifier
@@ -1111,21 +1149,14 @@ void EtcDecodeBlock(const uint8 *data, uint32 compressed, uint8 *pTexels)
     const uint32 flip = data[3] & 1;
     uint32 msbBits = data[4] << 8 | data[5];
     uint32 lsbBits = data[6] << 8 | data[7];
-    uint8 colour[2][3] = {};
-    // the modifier a texel takes: the table's small or large step, signed by its index's top bit
-    auto modifier = [&](uint32 i, uint32 msbBit, uint32 lsbBit) {
-        uint32 step = EtcModifierTable[code[(flip ? (i >> 1) & 1 : i >> 3)]][lsbBit];
-        if (bPunchThrough && !(data[3] >> 1 & 1) && !lsbBit)
-            step = 0;  // punchthrough's transparent texels (index 2: top bit set, low clear) get no small step
-        return msbBit ? -(int32)step : (int32)step;
-    };
-    auto putModified = [&](uint32 i, uint32 msbBit, uint32 lsbBit, uint8 alpha) {
-        uint8 *pTexel = pTexels + EtcTexelIndex(i) * 4;
-        const int32 mod = modifier(i, msbBit, lsbBit);
-        for (uint32 c = 0; c < 3; c++)
-            pTexel[c] = (uint8)EtcClamp(colour[flip ? (i >> 1) & 1 : i >> 3][c] + mod);
-        pTexel[3] = alpha;
-    };
+    uint8 colour[2][3] = {{0, 0, 0}, {0, 0, 0}};
+    // this block, as the two helpers above read it
+    EtcColourBlock block;
+    block.data = data;
+    block.code[0] = code[0];
+    block.code[1] = code[1];
+    block.flip = flip;
+    block.bPunchThrough = bPunchThrough;
     if (!bPunchThrough && !(data[3] & 2))
     {
         // individual mode: two 4-bit colours
@@ -1135,7 +1166,7 @@ void EtcDecodeBlock(const uint8 *data, uint32 compressed, uint8 *pTexels)
             colour[1][c] = (uint8)EtcExpand4(data[c] & 15);
         }
         for (uint32 i = 0; i < 16; i++, msbBits >>= 1, lsbBits >>= 1)
-            putModified(i, msbBits & 1, lsbBits & 1, 255);
+            EtcPutModified(block, colour, i, msbBits & 1, lsbBits & 1, 255, pTexels);
         return;
     }
     // the differential family's reading of the base colours and their 3-bit steps
@@ -1233,8 +1264,8 @@ void EtcDecodeBlock(const uint8 *data, uint32 compressed, uint8 *pTexels)
     for (uint32 i = 0; i < 16; i++, msbBits >>= 1, lsbBits >>= 1)
     {
         const uint32 msbBit = msbBits & 1, lsbBit = lsbBits & 1;
-        putModified(i, msbBit, lsbBit,
-                    bPunchThrough && !(data[3] >> 1 & 1) && msbBit && !lsbBit ? 0 : 255);
+        EtcPutModified(block, colour, i, msbBit, lsbBit,
+                       bPunchThrough && !(data[3] >> 1 & 1) && msbBit && !lsbBit ? 0 : 255, pTexels);
     }
 }
 
