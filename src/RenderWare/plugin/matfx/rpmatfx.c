@@ -762,7 +762,7 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
     RwChar name[rpGENERICMATERIALNAMELENGTH];
     RwTexture *diffuse = NULL;
     RwTexture *albedo = NULL;
-    RwBool terrain = FALSE;
+    RwTexture *other = NULL;  /* the second list's first texture (bump, dual, env ...), if there's no diffuse or albedo */
     RwBool ok = TRUE;
     RwRGBA color;
     RwUInt32 list, count;
@@ -789,6 +789,8 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
                     slot = &diffuse;
                 else if (list == 0 && strcmp(name, "albedoTex") == 0)
                     slot = &albedo;
+                else if (list == 1)
+                    slot = &other;
 
                 /* the chunk's own length places what follows: a texture that isn't found leaves the stream in it */
                 ok = RwStreamFindChunk(stream, rwID_TEXTURE, &size, NULL);
@@ -821,8 +823,6 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
                     RwChar value[rpGENERICMATERIALNAMELENGTH];
 
                     ok = ReadGenericName(stream, value);
-                    if (ok && strcmp(name, "materialName") == 0 && strstr(value, "pbrTerrain"))
-                        terrain = TRUE;
                 }
                 else if (size == 16 && strcmp(name, "albedoColor") == 0)
                 {
@@ -852,9 +852,12 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
 
     if (ok)
     {
-        /* a terrain material's textures are its layers', not one for the whole */
-        if (!terrain && (diffuse || albedo))
-            RpMaterialSetTexture(material, diffuse ? diffuse : albedo);
+        /* the base texture: diffuse, else albedo, else the second list's first. A terrain material (pbrTerrain) takes
+           it too, for the whole: its layers have no renderer here, and without a texture the ground was the checker */
+        RwTexture *base = diffuse ? diffuse : (albedo ? albedo : other);
+
+        if (base)
+            RpMaterialSetTexture(material, base);
         RpMaterialSetColor(material, &color);
     }
 
@@ -862,6 +865,8 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
         RwTextureDestroy(diffuse);
     if (albedo)
         RwTextureDestroy(albedo);
+    if (other)
+        RwTextureDestroy(other);
 
     return ok;
 }
