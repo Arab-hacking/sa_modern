@@ -551,6 +551,38 @@ void GiveTexturePicture(RwTexture *pTexture, RwTexture *pNew)
     RpAnisotTextureSetMaxAnisotropy(pTexture, RpAnisotTextureGetMaxAnisotropy(pNew));
     RwTextureDestroy(pNew);
 }
+
+// A terrain material's blended texture (rpmatfx.c's ReadGenericMaterial calls it), one per set of names: the cache has
+// one reference to each, and a caller gets one more, to release as any texture of a material. NULL if no layer can be
+// read. Built from the archives' full pictures, so a layer's grey stand-in doesn't go into it
+extern "C" RwTexture *TerrainSplatTexture(const char *const names[5])
+{
+    static std::map<std::string, RwTexture *> splats;
+
+    std::string key;
+    for (int32 i = 0; i < 5; i++)
+    {
+        if (names[i] != NULL)
+        {
+            for (const char *p = names[i]; *p != '\0'; p++)
+                key += (*p >= 'A' && *p <= 'Z') ? (char)(*p + 'a' - 'A') : *p;
+        }
+        key += '|';
+    }
+
+    std::map<std::string, RwTexture *>::iterator it = splats.find(key);
+    if (it == splats.end())
+    {
+        std::vector<uint8> chunk;
+        RwTexture *pTexture = BtxTerrainSplatChunk(names, chunk) ? TextureFromChunk(chunk) : NULL;
+        if (pTexture != NULL)
+            RwTextureSetName(pTexture, names[4] != NULL ? names[4] : "terrain");
+        it = splats.insert(std::make_pair(key, pTexture)).first;
+    }
+    if (it->second != NULL)
+        it->second->refCount++;
+    return it->second;
+}
 }
 
 bool CTxdStore::HasTextureArchives()

@@ -2108,3 +2108,109 @@ void BtxPlainColour(uint8 grey, std::vector<uint8> &chunk)
     AddBytes(chunk, 4, 4);
     AddBytes(chunk, 0xff000000 | grey << 16 | grey << 8 | grey, 4);
 }
+
+// The level 0 of a BTX file as RGBA pixels (the file's own size, not the power-of-two one BtxDecode makes)
+static bool BtxReadLevel0Rgba(const uint8 *pFile, uint32 size, uint32 &width, uint32 &height, std::vector<uint8> &rgba)
+{
+    std::string why;
+    BtxHeader header;
+    if (!ReadBtxHeader(pFile, size, header, why) || header.numLevels == 0 || header.pLevels == NULL)
+        return false;
+    const uint8 *pEnd = pFile + size;
+    if (pEnd - header.pLevels < 4)
+        return false;
+    width = header.width;
+    height = header.height;
+    const uint32 levelSize = header.format.LevelSize(width, height);
+    if ((uint32)(pEnd - header.pLevels) - 4 < levelSize)
+        return false;
+    rgba.resize(width * height * 4);
+    KtxDecodeLevel(header.format, header.pLevels + 4, width, height, &rgba[0]);
+    return true;
+}
+
+// The layers and mask come from textures/'s archives by their file names, so the bake doesn't wait for a picture to
+// come in: a layer still a grey stand-in is baked as its full picture would be
+static bool BtxReadArchiveLevel0(const char *pName, uint32 &width, uint32 &height, std::vector<uint8> &rgba)
+{
+    const int32 file = gTextureArchives.FindTextureFile(pName);
+    if (file == -1 || gTextureArchives.GetFileSize(file) == 0)
+        return false;
+    std::vector<uint8> data(gTextureArchives.GetFileSize(file));
+    return gTextureArchives.ReadFile(file, &data[0]) && BtxReadLevel0Rgba(&data[0], (uint32)data.size(), width, height, rgba);
+}
+
+bool BtxTerrainSplatChunk(const char *const names[5], std::vector<uint8> &chunk)
+{
+    const uint32 SPLAT_SIZE = 512;  // the baked texture's side
+    const uint32 SPLAT_TILE = 4;    // how many times a layer repeats across it (the layers' tiling isn't in the material)
+
+    std::vector<uint8> layer[4], mask;
+    uint32 layerWidth[4], layerHeight[4], maskWidth = 0, maskHeight = 0;
+    bool hasLayer[4], hasMask = false;
+    bool anyLayer = false;
+    for (int32 i = 0; i < 4; i++)
+    {
+        layerWidth[i] = layerHeight[i] = 0;
+        hasLayer[i] = names[i] != NULL && BtxReadArchiveLevel0(names[i], layerWidth[i], layerHeight[i], layer[i]);
+        anyLayer = anyLayer || hasLayer[i];
+    }
+    if (names[4] != NULL)
+        hasMask = BtxReadArchiveLevel0(names[4], maskWidth, maskHeight, mask);
+    if (!anyLayer)
+        return false;
+
+    int32 first = 0;
+    while (!hasLayer[first])
+        first++;
+
+    chunk.clear();
+    AddNativeHeader(chunk, SPLAT_SIZE, SPLAT_SIZE, 1, true, false, 4 + SPLAT_SIZE * SPLAT_SIZE * 4);
+    AddBytes(chunk, SPLAT_SIZE * SPLAT_SIZE * 4, 4);
+    for (uint32 y = 0; y < SPLAT_SIZE; y++)
+        for (uint32 x = 0; x < SPLAT_SIZE; x++)
+        {
+            // the weights: the mask's channels (or equal ones without a mask); a layer that can't be read gives its
+            // weight to the first one that can
+            uint32 weight[4], extra = 0, total = 0;
+            for (int32 i = 0; i < 4; i++)
+            {
+                weight[i] = 255;
+                if (hasMask)
+                {
+                    const uint32 mx = x * maskWidth / SPLAT_SIZE, my = y * maskHeight / SPLAT_SIZE;
+                    weight[i] = mask[(my * maskWidth + mx) * 4 + i];
+                }
+                if (!hasLayer[i])
+                {
+                    extra += weight[i];
+                    weight[i] = 0;
+                }
+            }
+            weight[first] += extra;
+            for (int32 i = 0; i < 4; i++)
+                total += weight[i];
+            if (total == 0)
+            {
+                weight[first] = total = 1;
+            }
+
+            uint32 colour[3] = {0, 0, 0};  // R, G, B
+            for (int32 i = 0; i < 4; i++)
+            {
+                if (weight[i] == 0)
+                    continue;
+                const uint32 u = (x * SPLAT_TILE) % SPLAT_SIZE, v = (y * SPLAT_TILE) % SPLAT_SIZE;
+                const uint32 lx = u * layerWidth[i] / SPLAT_SIZE, ly = v * layerHeight[i] / SPLAT_SIZE;
+                const uint8 *pTexel = &layer[i][(ly * layerWidth[i] + lx) * 4];
+                for (int32 c = 0; c < 3; c++)
+                    colour[c] += weight[i] * pTexel[c];
+            }
+            // the native chunk's pixels are B, G, R, A
+            chunk.push_back((uint8)(colour[2] / total));
+            chunk.push_back((uint8)(colour[1] / total));
+            chunk.push_back((uint8)(colour[0] / total));
+            chunk.push_back(255);
+        }
+    return true;
+}

@@ -24,3 +24,7 @@ struct BtxEdges
 bool BtxReadEdges(const uint8 *pFile, uint32 size, BtxEdges &edges);
 // a 1 x 1 texture's chunk, in a grey
 void BtxPlainColour(uint8 grey, std::vector<uint8> &chunk);
+// A terrain material's texture, not PC's: names[0..3] are its layers (landscapeMapA, B, G, R: the mask's red, green,
+// blue and alpha weights) and names[4] its mask (landscapeMask), each NULL if the material has none. The layers are
+// blended by the mask into a 512 x 512 chunk, read from textures/'s archives. False if none of the layers can be read
+bool BtxTerrainSplatChunk(const char *const names[5], std::vector<uint8> &chunk);

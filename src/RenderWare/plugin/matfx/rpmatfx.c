@@ -737,6 +737,23 @@ static RwStream *MatFXMaterialStreamWrite(RwStream *stream, RwInt32 binaryLength
 #define rpGENERICMATERIALTEXTURELISTS 2
 #define rpGENERICMATERIALNAMELENGTH 32
 
+/* The terrain material's texture slots (Game's BtxTerrainSplatChunk): the four layers, which the mask's R, G, B and A
+   weigh, and the mask. Blended by Game's TerrainSplatTexture, one texture per set of names, with a reference for the caller */
+#define rpTERRAINSPLATSLOTS 5
+static const char *const rpTerrainSplatSlotNames[rpTERRAINSPLATSLOTS] = {
+    "landscapeMapA", "landscapeMapB", "landscapeMapG", "landscapeMapR", "landscapeMask"};
+RwTexture *TerrainSplatTexture(const char *const names[rpTERRAINSPLATSLOTS]);
+
+static RwInt32 TerrainSplatSlot(const RwChar *name)
+{
+    RwInt32 i;
+
+    for (i = 0; i < rpTERRAINSPLATSLOTS; i++)
+        if (strcmp(name, rpTerrainSplatSlotNames[i]) == 0)
+            return i;
+    return -1;
+}
+
 /* A name in a generic material: a length, then so many characters. A longer one than the buffer is cut */
 static RwBool ReadGenericName(RwStream *stream, RwChar *name)
 {
@@ -763,11 +780,15 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
     RwTexture *diffuse = NULL;
     RwTexture *albedo = NULL;
     RwTexture *other = NULL;  /* the second list's first texture (bump, dual, env ...), if there's no diffuse or albedo */
+    RwTexture *splat[rpTERRAINSPLATSLOTS];
+    RwInt32 slotIndex, k;
     RwBool ok = TRUE;
     RwRGBA color;
     RwUInt32 list, count;
 
     color.red = color.green = color.blue = color.alpha = 255;
+    for (k = 0; k < rpTERRAINSPLATSLOTS; k++)
+        splat[k] = NULL;
 
     for (list = 0; ok && list < rpGENERICMATERIALTEXTURELISTS + sizeof(valueSizes) / sizeof(valueSizes[0]); list++)
     {
@@ -789,6 +810,8 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
                     slot = &diffuse;
                 else if (list == 0 && strcmp(name, "albedoTex") == 0)
                     slot = &albedo;
+                else if ((slotIndex = TerrainSplatSlot(name)) >= 0)
+                    slot = &splat[slotIndex];
                 else if (list == 1)
                     slot = &other;
 
@@ -855,9 +878,24 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
         /* the base texture: diffuse, else albedo, else the second list's first. A terrain material (pbrTerrain) takes
            it too, for the whole: its layers have no renderer here, and without a texture the ground was the checker */
         RwTexture *base = diffuse ? diffuse : (albedo ? albedo : other);
+        RwTexture *blended = NULL;
+        const RwChar *splatNames[rpTERRAINSPLATSLOTS];
+        RwBool anySplat = FALSE;
+
+        for (k = 0; k < rpTERRAINSPLATSLOTS; k++)
+        {
+            splatNames[k] = splat[k] ? splat[k]->name : NULL;
+            anySplat = anySplat || splat[k] != NULL;
+        }
+        if (anySplat)
+            blended = TerrainSplatTexture(splatNames);
+        if (blended)
+            base = blended;
 
         if (base)
             RpMaterialSetTexture(material, base);
+        if (blended)
+            RwTextureDestroy(blended);
         RpMaterialSetColor(material, &color);
     }
 
@@ -867,6 +905,9 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
         RwTextureDestroy(albedo);
     if (other)
         RwTextureDestroy(other);
+    for (k = 0; k < rpTERRAINSPLATSLOTS; k++)
+        if (splat[k])
+            RwTextureDestroy(splat[k]);
 
     return ok;
 }
