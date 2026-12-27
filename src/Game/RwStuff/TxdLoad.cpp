@@ -2006,12 +2006,21 @@ bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, std::
                 while (MAX(levelWidth, levelHeight) >> numLevels)
                     numLevels++;
             }
-            // the pixels say whether there is alpha, whatever the header flag does: all opaque needs no blending
-            // (or DXT5's double size), and alpha the flag denies still has to be drawn
-            bool bOpaque = true;
-            for (uint32 i = 3; bOpaque && i < pixels.size(); i += 4)
-                bOpaque = pixels[i] == 255;
-            bAlpha = !bOpaque;
+            // The pixels say whether there is alpha, and the BTX flag 0x02 (BTX_HAS_ALPHA) settles the one case they
+            // can't: a channel that is zero all over. ASTC and DXT5 writers leave one on pictures that have no alpha
+            // at all (Android's packs do it), and an alpha channel there is worse than useless - DXT5 or 8888 makes
+            // the raster one the game blends, so the model is drawn away and looks missing while it loads fine. The
+            // flag claims an alpha channel, so a zero one is real then (an overlay) and kept. Alpha the flag denies
+            // still draws when the pixels have it: a leaf or a fence with transparent texels must stay transparent.
+            // All opaque needs neither blending nor DXT5's double size, as before
+            bool bOpaque = true, bZeroAlpha = true;
+            for (uint32 i = 0; i < pixels.size() && (bOpaque || bZeroAlpha); i += 4)
+            {
+                const uint8 alpha = pixels[i + 3];
+                bOpaque = bOpaque && alpha == 255;
+                bZeroAlpha = bZeroAlpha && alpha == 0;
+            }
+            bAlpha = !bOpaque && !(bZeroAlpha && !header.bAlpha);
             bDxt = levelWidth % 4 == 0 && levelHeight % 4 == 0 && levelWidth * levelHeight > BTX_MIN_DXT_PIXELS;
 
             uint32 levelsSize = 0;

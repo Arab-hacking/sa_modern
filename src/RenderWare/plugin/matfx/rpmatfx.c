@@ -772,6 +772,73 @@ static void MatFXPromoteTexture(RpMaterial *material, RwTexture *texture)
     }
 }
 
+/* A terrain's slots: landscapeMapA is the first of the four layers the ground is painted with, and landscapeMask their
+   weights (BR's packs name them so; the model and the ground's shader in the Android build use all five). The game has
+   one picture a material, so the first layer becomes the material's base and the rest are left out: their textures are
+   read past, not reported as slots the reader doesn't know. */
+static RwBool MatFXIsOtherTerrainSlot(const RwChar *name)
+{
+    return strcmp(name, "landscapeMapB") == 0 || strcmp(name, "landscapeMapG") == 0 ||
+           strcmp(name, "landscapeMapR") == 0 || strcmp(name, "landscapeMask") == 0;
+}
+
+/* A texture slot no reader here takes is said once by its name: a pack's own slot names (a terrain's, a normal map's)
+   show up in the log, so one that a material's base should come from is a table entry away, not a guess. The first
+   eight distinct names are enough to name a pack's set, and a name said once is said for every material after it. */
+#define rpGENERICMATERIALREPORTEDSLOTS 8
+static void MatFXReportTextureSlot(const RwChar *name)
+{
+    static RwChar reported[rpGENERICMATERIALREPORTEDSLOTS][rpGENERICMATERIALNAMELENGTH];
+    static RwUInt32 numReported;
+    RwUInt32 i;
+
+    for (i = 0; i < numReported; i++)
+    {
+        if (strcmp(reported[i], name) == 0)
+        {
+            return;
+        }
+    }
+
+    if (numReported >= rpGENERICMATERIALREPORTEDSLOTS)
+    {
+        return;
+    }
+
+    strncpy(reported[numReported], name, rpGENERICMATERIALNAMELENGTH - 1);
+    reported[numReported][rpGENERICMATERIALNAMELENGTH - 1] = '\0';
+    numReported++;
+
+    fprintf(stderr, "matfx: a material's texture slot \"%s\" isn't one this reader takes\n", reported[numReported - 1]);
+}
+
+/* The exporter's other effects (7 to 9, see ReadGenericMaterial): no reader here, so their textures are left out and a
+   material whose picture is only in one of them draws untextured. Each number is said once, which names the one a pack
+   puts its terrain in. */
+static void MatFXReportExtraEffect(RwInt32 effect)
+{
+    static RwInt32 reported[rpMATFXEFFECTEXTRAGENERIC - rpMATFXEFFECTEXTRAFIRST];
+    static RwUInt32 numReported;
+    const RwUInt32 maxReported = sizeof(reported) / sizeof(reported[0]);
+    RwUInt32 i;
+
+    for (i = 0; i < numReported; i++)
+    {
+        if (reported[i] == effect)
+        {
+            return;
+        }
+    }
+
+    if (numReported >= maxReported)
+    {
+        return;
+    }
+
+    reported[numReported++] = effect;
+    fprintf(stderr, "matfx: a material's effect %d has no reader here, so its textures are left out\n", (int)effect);
+}
+
 static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
 {
     /* the bytes of each list's values, after the texture lists: float, 2, 3 and 4 floats, a matrix, a string (its own
@@ -780,6 +847,7 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
     RwChar name[rpGENERICMATERIALNAMELENGTH];
     RwTexture *diffuse = NULL, *albedo = NULL, *baseColor = NULL;
     RwTexture *diffuse2 = NULL, *albedo2 = NULL, *layer = NULL;
+    RwTexture *landscape = NULL;
     RwBool ok = TRUE;
     RwRGBA color;
     RwUInt32 list, count;
@@ -808,12 +876,16 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
                     slot = &albedo;
                 else if (list == 0 && (strcmp(name, "baseColorTex") == 0 || strcmp(name, "colorTex") == 0))
                     slot = &baseColor;
+                else if (strcmp(name, "landscapeMapA") == 0)
+                    slot = &landscape;
                 else if (list == 1 && strcmp(name, "diffuseTex") == 0)
                     slot = &diffuse2;
                 else if (list == 1 && strcmp(name, "albedoTex") == 0)
                     slot = &albedo2;
                 else if (strcmp(name, "layer0") == 0)
                     slot = &layer;
+                else if (!MatFXIsOtherTerrainSlot(name))
+                    MatFXReportTextureSlot(name);
 
                 /* the chunk's own length places what follows: a texture that isn't found leaves the stream in it */
                 ok = RwStreamFindChunk(stream, rwID_TEXTURE, &size, NULL);
@@ -875,11 +947,12 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
 
     if (ok)
     {
-        RwTexture *candidates[] = {diffuse, albedo, baseColor, diffuse2, albedo2, layer};
+        RwTexture *candidates[] = {diffuse, albedo, baseColor, landscape, diffuse2, albedo2, layer};
         RwUInt32 i;
 
-        /* the material's base texture, by priority (a terrain's too: its diffuse is the ground's picture);
-           the chunk's own texture stays when none of these is found */
+        /* the material's base texture, by priority (a terrain's too: its diffuse is the ground's picture, and its
+           landscapeMapA the first of the four layers when there is no diffuse); the chunk's own texture stays when
+           none of these is found */
         for (i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++)
             if (!MatFXIsMissingTexture(candidates[i]))
             {
@@ -901,6 +974,8 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
         RwTextureDestroy(albedo2);
     if (layer)
         RwTextureDestroy(layer);
+    if (landscape)
+        RwTextureDestroy(landscape);
 
     return ok;
 }
@@ -964,6 +1039,8 @@ static RwStream *MatFXMaterialStreamRead(RwStream *stream, RwInt32 binaryLength,
             return NULL;
         if (effect == rpMATFXEFFECTEXTRAGENERIC && !ReadGenericMaterial(stream, material))
             return NULL;
+        else if (effect != rpMATFXEFFECTEXTRAGENERIC)
+            MatFXReportExtraEffect(effect); /* its textures are left out: said once by number, so the log names it */
 
         stream->Type.memory.position = end;
         return stream;
