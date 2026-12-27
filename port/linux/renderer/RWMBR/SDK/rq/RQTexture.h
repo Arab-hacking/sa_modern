@@ -74,7 +74,10 @@ protected:
         xWrap = WM_Clamp;
         yWrap = WM_Clamp;
         mipMode = MM_None;
-        anisoMode = AM_Normal;
+        // PC: a texture is drawn with the anisotropic filtering the ground wants, up to 8 where the device has it
+        // (docs/journal/2026-12-27-1043-btx10-ground-eight-repeats-and-anisotropy.md); a texture that asks for less
+        // gets AM_Normal through SetAniso
+        anisoMode = AM_High;
     }
 public:
     virtual ~RQTexture() {}  // vtable 0

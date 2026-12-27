@@ -748,6 +748,28 @@ if(NOT APPLE)
   add_test(NAME render_queue COMMAND render_queue_test)
 endif()
 
+# The terrain's picture: the packs' four landscape layers and their mask blended into the one texture a material draws
+# (TxdLoad.cpp's BtxBlend). That reader is the end of src/Game/RwStuff/TxdLoad.cpp, so it's written out as a file of its
+# own here - from its first comment to the end of the source - and tests/btx_blend.cpp includes it: the test drives the
+# code the game runs, not a copy of it, on the BTX files it makes. It locks which of the mask's channels weighs which
+# layer (the packs name a layer by the channel that weighs it), the mask's once across a cell against a layer's eight
+# times, the averaging that keeps a repeated layer from shimmering, and the chunk (DXT1 with its mip chain)
+set(BTX_SECTION ${CMAKE_CURRENT_BINARY_DIR}/btx_section.cpp)
+file(READ ${ROOT}/src/Game/RwStuff/TxdLoad.cpp BTX_SOURCE)
+string(FIND "${BTX_SOURCE}" "// BTX textures (textures/*.bpc's files), not PC's from here to the file's end." BTX_START)
+if(BTX_START EQUAL -1)
+  message(FATAL_ERROR "port/linux: TxdLoad.cpp's BTX section isn't where btx_blend_test looks for it (its first comment)")
+endif()
+string(SUBSTRING "${BTX_SOURCE}" ${BTX_START} -1 BTX_SECTION_TEXT)
+file(WRITE ${BTX_SECTION} "${BTX_SECTION_TEXT}")
+unset(BTX_SOURCE)
+unset(BTX_SECTION_TEXT)
+add_executable(btx_blend_test tests/btx_blend.cpp ${BTX_SECTION})
+set_source_files_properties(${BTX_SECTION} PROPERTIES HEADER_FILE_ONLY TRUE)
+set_property(SOURCE tests/btx_blend.cpp PROPERTY COMPILE_OPTIONS "-std=gnu++11;-w")
+target_include_directories(btx_blend_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${GTASA_RW_INCLUDE})
+add_test(NAME btx_blend COMMAND btx_blend_test)
+
 # The CD stream's reads of no sectors (files that no image has): however many in a row, a later read isn't lost.
 # cdstream_linux.cpp as it is, on an image the test makes
 add_executable(cdstream_test tests/cdstream.cpp platform/cdstream_linux.cpp platform/win32.cpp)

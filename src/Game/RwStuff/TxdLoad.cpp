@@ -2097,9 +2097,18 @@ bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, std::
 
 namespace
 {
-// The blend is made at the biggest of its sources, at most this: the packs' ground is 512 x 512 a layer and 256 x 256 a
-// mask, and a bigger picture buys no detail the mask has
-const uint32 BTX_BLEND_MAX_SIZE = 1024;
+// How many times a layer covers the cell its material is drawn on: the mask once, its blotches being per cell, but a
+// layer once too is one texel of the layer to 10-15 cm of ground (a 512 layer on a cell of tens of metres), which is the
+// mush the ground was drawn with. Eight times puts a texel of the layer to a metre or two. The mask stays once: its
+// patches are what the cell is, not the detail
+const uint32 BTX_BLEND_LAYER_REPEAT = 8;
+
+// The blend is made at the biggest of its layers times the repeat, at most this: the packs' ground is 512 x 512 a layer
+// and 256 x 256 a mask, so 8 x 512 = 4096, capped here at half of it - each repeat of a layer keeps 2 of its texels in 4,
+// and the 16 MB of levels (and the 16 MB of the picture being made) that 4096 would take are not worth the second step:
+// the ground's texels come out 2 cm instead of 1. What it costs is the picture: 2048 x 2048 is 2.7 MB of DXT1 levels,
+// 300 ms to make on the thread that makes them (1024 would be 80 ms, and half the detail)
+const uint32 BTX_BLEND_MAX_SIZE = 2048;
 
 // a texel of the mask is one of these (0 to 255), and the four of them weigh one texel of the blend: below this sum the
 // mask has no weight left and the first layer stands alone (the shader's 0.02 of a whole, 4 * 255 * 0.02)
@@ -2154,8 +2163,9 @@ bool BtxDecodeLevel0(const uint8 *pFile, uint32 size, BtxBlendSource &source, st
     return true;
 }
 
-// one texel of a source, bilinear and wrapped round as the shader's sampler reads it
-void BtxSampleSource(const BtxBlendSource &source, float u, float v, uint8 *pOut)
+// one texel of a source, bilinear and wrapped round as the shader's sampler reads it. The wrap is done by adding or
+// taking away the size, not by a remainder: a blend is millions of these reads and the divisions showed
+void BtxBilinear(const BtxBlendSource &source, float u, float v, uint8 *pOut)
 {
     const float px = u * source.width - 0.5f, py = v * source.height - 0.5f;
     int32 x = (int32)px, y = (int32)py;
@@ -2165,8 +2175,14 @@ void BtxSampleSource(const BtxBlendSource &source, float u, float v, uint8 *pOut
         y--;
     const float wx = px - (float)x, wy = py - (float)y;
     const int32 w = (int32)source.width, h = (int32)source.height;
-    const uint32 x0 = (uint32)((x % w + w) % w), x1 = (x0 + 1) % (uint32)w;
-    const uint32 y0 = (uint32)((y % h + h) % h), y1 = (y0 + 1) % (uint32)h;
+    x %= w;
+    if (x < 0)
+        x += w;
+    y %= h;
+    if (y < 0)
+        y += h;
+    const uint32 x0 = (uint32)x, y0 = (uint32)y;
+    const uint32 x1 = x0 + 1 < (uint32)w ? x0 + 1 : 0, y1 = y0 + 1 < (uint32)h ? y0 + 1 : 0;
     const uint8 *p00 = &source.pixels[(y0 * source.width + x0) * 4];
     const uint8 *p01 = &source.pixels[(y0 * source.width + x1) * 4];
     const uint8 *p10 = &source.pixels[(y1 * source.width + x0) * 4];
@@ -2177,6 +2193,40 @@ void BtxSampleSource(const BtxBlendSource &source, float u, float v, uint8 *pOut
         const float bottom = p10[c] * (1.0f - wx) + p11[c] * wx;
         pOut[c] = (uint8)(top * (1.0f - wy) + bottom * wy + 0.5f);
     }
+}
+
+// one texel of a source with the footprint an output texel covers of it (in its own texels, both axes): one texel or less
+// is the bilinear read above, more is the mean of what the footprint covers - a layer repeats across the picture, so the
+// 512 layer's texels are 2 of a 2048 picture's, and reading the one under the centre would make the ground shimmer as it
+// moved. The taps are laid out evenly in the footprint, a bilinear read each
+void BtxSampleSource(const BtxBlendSource &source, float u, float v, float footU, float footV, uint8 *pOut)
+{
+    const float foot = MAX(footU, footV);
+    if (foot <= 1.0f)
+    {
+        BtxBilinear(source, u, v, pOut);
+        return;
+    }
+
+    const uint32 taps = (uint32)(foot + 0.999f);
+    const uint32 numTaps = taps * taps;
+    const float stepU = footU / (float)source.width / (float)taps;  // a tap's own step, in u and v
+    const float stepV = footV / (float)source.height / (float)taps;
+    uint32 sum[4] = {0, 0, 0, 0};
+    for (uint32 j = 0; j < taps; j++)
+    {
+        const float dv = ((float)j - ((float)taps - 1.0f) * 0.5f) * stepV;
+        for (uint32 i = 0; i < taps; i++)
+        {
+            const float du = ((float)i - ((float)taps - 1.0f) * 0.5f) * stepU;
+            uint8 texel[4];
+            BtxBilinear(source, u + du, v + dv, texel);
+            for (uint32 c = 0; c < 4; c++)
+                sum[c] += texel[c];
+        }
+    }
+    for (uint32 c = 0; c < 4; c++)
+        pOut[c] = (uint8)((sum[c] + numTaps / 2) / numTaps);
 }
 
 // one RGBA level into the chunk in the reader's order: B, G, R, A (opaque here), or DXT1's blocks
@@ -2206,7 +2256,6 @@ bool BtxBlend(const BtxLayer layers[4], const BtxLayer &mask, std::vector<uint8>
 
     BtxBlendSource sources[4];
     bool bPresent[4];
-    uint32 width = 0, height = 0;
     for (uint32 i = 0; i < 4; i++)
     {
         bPresent[i] = layers[i].pFile != NULL && layers[i].size != 0;
@@ -2216,11 +2265,6 @@ bool BtxBlend(const BtxLayer layers[4], const BtxLayer &mask, std::vector<uint8>
                 return false;  // no picture at all: the material keeps the first layer it found, as before
             bPresent[i] = false;  // its weight goes to the first layer below
         }
-        if (bPresent[i])
-        {
-            width = MAX(width, sources[i].width);
-            height = MAX(height, sources[i].height);
-        }
     }
     if (!bPresent[0])
         return false;
@@ -2228,30 +2272,62 @@ bool BtxBlend(const BtxLayer layers[4], const BtxLayer &mask, std::vector<uint8>
     BtxBlendSource maskSource;
     if (!BtxDecodeLevel0(mask.pFile, mask.size, maskSource, pWhy))
         return false;
-    width = MAX(width, maskSource.width);
-    height = MAX(height, maskSource.height);
 
-    // the picture is at the biggest of its sources' sizes, down to the cap: the sizes only scale the sampling below
-    while (MAX(width, height) > BTX_BLEND_MAX_SIZE)
+    // A layer covers the cell BTX_BLEND_LAYER_REPEAT times and the mask once, so the picture is a repeat of the biggest
+    // layer (the layer's own size, halved until the picture fits the cap) times the repeat: the halving only scales the
+    // sampling below, and the repeats are what keeps the layer's texels apart on the ground
+    uint32 repeatWidth = 0, repeatHeight = 0;
+    for (uint32 i = 0; i < 4; i++)
+        if (bPresent[i])
+        {
+            repeatWidth = MAX(repeatWidth, sources[i].width);
+            repeatHeight = MAX(repeatHeight, sources[i].height);
+        }
+    while (MAX(repeatWidth, repeatHeight) * BTX_BLEND_LAYER_REPEAT > BTX_BLEND_MAX_SIZE)
     {
-        width = MAX(width / 2, 1u);
-        height = MAX(height / 2, 1u);
+        repeatWidth = MAX(repeatWidth / 2, 1u);
+        repeatHeight = MAX(repeatHeight / 2, 1u);
+    }
+    const uint32 width = repeatWidth * BTX_BLEND_LAYER_REPEAT;
+    const uint32 height = repeatHeight * BTX_BLEND_LAYER_REPEAT;
+
+    // how much of a source an output texel covers: the mask's once, a layer's with its repeats (a layer the material
+    // doesn't have is drawn as the first, so it's the first one's footprints it's read with)
+    const float maskFootU = (float)maskSource.width / (float)width;
+    const float maskFootV = (float)maskSource.height / (float)height;
+
+    // Every repeat of a layer is the same picture, so a layer is sampled once into one repeat's tile and read straight
+    // out of it below: the blend costs a texel of the mask and four lookups an output texel, not a filtered read of four
+    // layers (which at 2048 x 2048 was a second a picture, on the thread that makes them)
+    std::vector<uint8> tiles[4];
+    for (uint32 i = 0; i < 4; i++)
+    {
+        const BtxBlendSource &source = bPresent[i] ? sources[i] : sources[0];
+        const float footU = (float)source.width / (float)repeatWidth;
+        const float footV = (float)source.height / (float)repeatHeight;
+        tiles[i].resize(repeatWidth * repeatHeight * 4);
+        for (uint32 y = 0; y < repeatHeight; y++)
+            for (uint32 x = 0; x < repeatWidth; x++)
+                BtxSampleSource(source, ((float)x + 0.5f) / (float)repeatWidth, ((float)y + 0.5f) / (float)repeatHeight,
+                                footU, footV, &tiles[i][(y * repeatWidth + x) * 4]);
     }
 
     std::vector<uint8> pixels(width * height * 4), next;
     for (uint32 y = 0; y < height; y++)
     {
         const float v = ((float)y + 0.5f) / (float)height;
+        const size_t tileRow = (size_t)(y % repeatHeight) * repeatWidth * 4;
+        size_t tileColumn = 0;
         for (uint32 x = 0; x < width; x++)
         {
             const float u = ((float)x + 0.5f) / (float)width;
-            uint8 maskTexel[4], weight[4], texel[4];
+            uint8 maskTexel[4], weight[4];
             uint32 sum = 0;
 
             // a layer is weighed by the mask's channel of its own letter: landscapeMapR by red, G by green, B by blue
             // and A by alpha. The packs' ground is grass in R and the sand and rock the seabed and the shore show in A,
             // so the letters are the channels and not the order the layers are listed in
-            BtxSampleSource(maskSource, u, v, maskTexel);
+            BtxSampleSource(maskSource, u, v, maskFootU, maskFootV, maskTexel);
             weight[0] = maskTexel[3];  // layer A
             weight[1] = maskTexel[2];  // layer B
             weight[2] = maskTexel[1];  // layer G
@@ -2260,18 +2336,21 @@ bool BtxBlend(const BtxLayer layers[4], const BtxLayer &mask, std::vector<uint8>
                 sum += weight[i];
 
             uint8 *pTo = &pixels[(y * width + x) * 4];
+            const size_t tileAt = tileRow + tileColumn;
             if (sum <= BTX_BLEND_EMPTY_WEIGHT)
             {
                 // the mask has no weight here: the first layer alone, as the shader does
-                BtxSampleSource(sources[0], u, v, pTo);
+                const uint8 *texel = &tiles[0][tileAt];
+                for (uint32 c = 0; c < 3; c++)
+                    pTo[c] = texel[c];
             }
             else
             {
                 uint32 colour[3] = {0, 0, 0};
                 for (uint32 i = 0; i < 4; i++)
                 {
-                    // a layer the material doesn't have draws as the first one, so its weight changes nothing
-                    BtxSampleSource(bPresent[i] ? sources[i] : sources[0], u, v, texel);
+                    // a layer the material doesn't have is in its tile as the first one, so its weight changes nothing
+                    const uint8 *texel = &tiles[i][tileAt];
                     for (uint32 c = 0; c < 3; c++)
                         colour[c] += weight[i] * texel[c];
                 }
@@ -2279,6 +2358,10 @@ bool BtxBlend(const BtxLayer layers[4], const BtxLayer &mask, std::vector<uint8>
                     pTo[c] = (uint8)((colour[c] + sum / 2) / sum);
             }
             pTo[3] = 255;  // the ground is opaque
+
+            tileColumn += 4;
+            if (tileColumn == (size_t)repeatWidth * 4)
+                tileColumn = 0;
         }
     }
 
