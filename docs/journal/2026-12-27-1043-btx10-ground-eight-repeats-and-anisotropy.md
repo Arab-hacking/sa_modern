@@ -63,3 +63,9 @@ program's own diagnosis of the same picture (ТЕКСТУРЫ_РАЗБОР.md's 
 - The user's rebuild: the ground should be sharp where the camera is close, and the stripes and smears under an angle
   should be gone. If it's still soft up close, the next lever is the 4096 picture (4x the memory and the time) - and
   after that, the shader this work deliberately doesn't touch.
+
+**Added 10:52, the push's run**
+
+- Run `52096693914` on `996b18f` is green: Windows x86 and x64, `scm`, `spirv`, all six Linux builds (the four nix ones
+  and both Ubuntu's packages - the renderer backends' anisotropy compiles everywhere), macOS skipped on a push, `gates`
+  success. The Linux jobs' `ctest` step runs `btx_blend` along with the rest: the new test passes on every one of them.
