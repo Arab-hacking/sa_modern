@@ -2245,10 +2245,17 @@ bool BtxBlend(const BtxLayer layers[4], const BtxLayer &mask, std::vector<uint8>
         for (uint32 x = 0; x < width; x++)
         {
             const float u = ((float)x + 0.5f) / (float)width;
-            uint8 weight[4], texel[4];
+            uint8 maskTexel[4], weight[4], texel[4];
             uint32 sum = 0;
 
-            BtxSampleSource(maskSource, u, v, weight);
+            // a layer is weighed by the mask's channel of its own letter: landscapeMapR by red, G by green, B by blue
+            // and A by alpha. The packs' ground is grass in R and the sand and rock the seabed and the shore show in A,
+            // so the letters are the channels and not the order the layers are listed in
+            BtxSampleSource(maskSource, u, v, maskTexel);
+            weight[0] = maskTexel[3];  // layer A
+            weight[1] = maskTexel[2];  // layer B
+            weight[2] = maskTexel[1];  // layer G
+            weight[3] = maskTexel[0];  // layer R
             for (uint32 i = 0; i < 4; i++)
                 sum += weight[i];
 

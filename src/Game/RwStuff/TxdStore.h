@@ -74,8 +74,8 @@ public:
     // preview (or grey), and gets its picture when a thread has unpacked it (UpdateArchiveTextures)
     static RwTexture *FindArchiveTexture(const char *pTexname);
     // A terrain material's picture: its four landscape layers as pLayerA..pLayerR (any of the three inner ones NULL
-    // where the material has none), blended by pMask the way the Android build's ground shader does - the mask's red,
-    // green, blue and alpha weigh the four. Made by the same threads that unpack the textures, so the material gets a
+    // where the material has none), blended by pMask the way the Android build's ground shader does - each layer by the
+    // mask's channel of its own letter (A by alpha, B by blue, G by green, R by red). Made by the same threads that unpack the textures, so the material gets a
     // grey (or the first layer's preview) at once and the picture when it's ready; shared by every material with these
     // five textures, and let go by RemoveUnusedArchiveTextures like any other
     static RwTexture *FindTerrainBlendTexture(const char *pLayerA, const char *pLayerB, const char *pLayerG,

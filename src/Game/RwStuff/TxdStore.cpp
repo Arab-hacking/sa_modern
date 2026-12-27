@@ -756,8 +756,16 @@ RwTexture *CTxdStore::FindTerrainBlendTexture(const char *pLayerA, const char *p
         return NULL;
 
     // a name of the picture's own: no archive file has a colon in its name, and every material with these five shares
-    // it, so the tiles of a street are blended once
-    std::string name = "lndblend:" + maskName + "|" + firstName;
+    // it, so the tiles of a street are blended once. All five are in it - a mask and a first layer can come with other
+    // layers under them, and those are other pictures
+    std::string name = "lndblend:";
+    for (int32 i = 0; i < 5; i++)
+    {
+        if (i != 0)
+            name += "|";
+        if (pNames[i] != NULL)
+            name += LowerCaseName(pNames[i]);
+    }
 
     std::map<std::string, ArchiveTexture *>::iterator it = gArchiveTextures.find(name);
     if (it != gArchiveTextures.end())
