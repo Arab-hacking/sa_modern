@@ -68,6 +68,14 @@ RpMaterial *RpMatFXMaterialSetupBumpMap(RpMaterial *material, RwTexture *texture
 RpMaterial *RpMatFXMaterialSetupDualTexture(RpMaterial *material, RwTexture *texture, RwBlendFunction srcBlendMode, RwBlendFunction dstBlendMode);
 RpMaterial *RpMatFXMaterialSetupEnvMap(RpMaterial *material, RwTexture *texture, RwFrame *frame, RwBool useFrameBufferAlpha, RwReal coef);
 RwBool RpMatFXPluginAttach(void);
+/* Not the SDK's (the game's textures' archives, TxdStore.cpp's terrain blends): a terrain material of the exporter's
+   generic kind has its four landscape layers and a mask rather than one picture. The game is asked for the five
+   textures' names and answers the picture they make together - a texture of its own, which its cache keeps, so the
+   material takes a reference to it as it does to any texture - or NULL when it can't make one, and the material then
+   keeps its first layer. Read at each material, so a game that has no archives just never sets it */
+typedef RwTexture *(*rpMatFXTerrainBlendCallBack)(const RwChar *layerA, const RwChar *layerB, const RwChar *layerG,
+                                                  const RwChar *layerR, const RwChar *mask);
+RwBool RpMatFXSetTerrainBlendCallBack(rpMatFXTerrainBlendCallBack callBack);
 RpWorldSector *RpMatFXWorldSectorEnableEffects(RpWorldSector *worldSector);
 RwBool RpMatFXWorldSectorQueryEffects(RpWorldSector *worldSector);
 

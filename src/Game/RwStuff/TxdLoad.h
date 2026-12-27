@@ -15,6 +15,18 @@ RwTexture *RwTextureGtaStreamRead(RwStream *stream);
 // BTX textures, not PC's (TxdLoad.cpp's end). A BTX file as the native texture chunk RwTextureGtaStreamRead reads; false
 // and why if it can't be used. Any thread may call it
 bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, std::string &pWhy);
+// one of a terrain material's layers as the blend takes it: the file and its size, pFile NULL where the material has no
+// such layer (its weight goes to the first layer, so the ground keeps its picture)
+struct BtxLayer
+{
+    const uint8 *pFile;
+    uint32 size;
+};
+// A terrain material's picture as the Android build's terrain shader makes it: the mask's red, green, blue and alpha
+// weight the four layers, the sum of the weights divides the result, and a mask with no weight at a texel is the first
+// layer there alone. The chunk is the one BtxDecode makes (DXT, or 888 for a small picture), so every renderer draws it
+// as it draws any other texture. Any thread may call it
+bool BtxBlend(const BtxLayer layers[4], const BtxLayer &mask, std::vector<uint8> &chunk, std::string &pWhy);
 // the colours along a BTX file's four edges, each from left to right or from top to bottom (Radar.cpp's tiles)
 #define BTX_EDGE_SAMPLES 32
 struct BtxEdges

@@ -2064,6 +2064,220 @@ bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, std::
     return true;
 }
 
+namespace
+{
+// The blend is made at the biggest of its sources, at most this: the packs' ground is 512 x 512 a layer and 256 x 256 a
+// mask, and a bigger picture buys no detail the mask has
+const uint32 BTX_BLEND_MAX_SIZE = 1024;
+
+// a texel of the mask is one of these (0 to 255), and the four of them weigh one texel of the blend: below this sum the
+// mask has no weight left and the first layer stands alone (the shader's 0.02 of a whole, 4 * 255 * 0.02)
+const uint32 BTX_BLEND_EMPTY_WEIGHT = 20;
+
+// one source picture of the blend: its first level as 8-bit RGBA
+struct BtxBlendSource
+{
+    std::vector<uint8> pixels;
+    uint32 width, height;
+};
+
+// a BTX file's first level as 8-bit RGBA, the way BtxDecode takes it (an unpadded plain level accepted, a stored size
+// at least the computed one)
+bool BtxDecodeLevel0(const uint8 *pFile, uint32 size, BtxBlendSource &source, std::string &pWhy)
+{
+    BtxHeader header;
+    if (!ReadBtxHeader(pFile, size, header, pWhy))
+        return false;
+
+    pWhy = "it's cut short";
+    const KtxFormat &format = header.format;
+    const uint32 levelSize = format.LevelSize(header.width, header.height);
+    if (size - (uint32)(header.pLevels - pFile) < 4)
+        return false;
+
+    const bool bPlain = !format.blockWidth && !format.compressed;
+    const uint32 pixelSize = bPlain ? (format.type != KTX_UNSIGNED_BYTE ? 2 : format.format == KTX_RGB ? 3 : 4) : 0;
+    // a plain level's rows may be unpadded where KTX's alignment would pad them (BR does this too)
+    const uint32 unpadded = header.width * pixelSize * header.height;
+
+    uint32 storedSize = BtxGet32(header.pLevels);
+    KtxFormat levelFormat = format;
+    levelFormat.rowPitch = 0;
+    if (storedSize < levelSize)
+    {
+        if (!bPlain || storedSize < unpadded)
+            return false;
+        levelFormat.rowPitch = header.width * pixelSize;
+    }
+
+    // the level's own size word isn't the picture's when the rows are unpadded
+    const uint32 needed = levelFormat.rowPitch ? unpadded : levelSize;
+    if (size - (uint32)(header.pLevels - pFile) - 4 < needed)
+        return false;
+
+    source.width = header.width;
+    source.height = header.height;
+    source.pixels.resize(source.width * source.height * 4);
+    KtxDecodeLevel(levelFormat, header.pLevels + 4, source.width, source.height, &source.pixels[0]);
+    pWhy.clear();
+    return true;
+}
+
+// one texel of a source, bilinear and wrapped round as the shader's sampler reads it
+void BtxSampleSource(const BtxBlendSource &source, float u, float v, uint8 *pOut)
+{
+    const float px = u * source.width - 0.5f, py = v * source.height - 0.5f;
+    int32 x = (int32)px, y = (int32)py;
+    if (px < 0)
+        x--;
+    if (py < 0)
+        y--;
+    const float wx = px - (float)x, wy = py - (float)y;
+    const int32 w = (int32)source.width, h = (int32)source.height;
+    const uint32 x0 = (uint32)((x % w + w) % w), x1 = (x0 + 1) % (uint32)w;
+    const uint32 y0 = (uint32)((y % h + h) % h), y1 = (y0 + 1) % (uint32)h;
+    const uint8 *p00 = &source.pixels[(y0 * source.width + x0) * 4];
+    const uint8 *p01 = &source.pixels[(y0 * source.width + x1) * 4];
+    const uint8 *p10 = &source.pixels[(y1 * source.width + x0) * 4];
+    const uint8 *p11 = &source.pixels[(y1 * source.width + x1) * 4];
+    for (uint32 c = 0; c < 4; c++)
+    {
+        const float top = p00[c] * (1.0f - wx) + p01[c] * wx;
+        const float bottom = p10[c] * (1.0f - wx) + p11[c] * wx;
+        pOut[c] = (uint8)(top * (1.0f - wy) + bottom * wy + 0.5f);
+    }
+}
+
+// one RGBA level into the chunk in the reader's order: B, G, R, A (opaque here), or DXT1's blocks
+void BtxAddLevel(std::vector<uint8> &chunk, const std::vector<uint8> &pixels, uint32 width, uint32 height, bool bDxt)
+{
+    const uint32 outSize = bDxt ? (width + 3) / 4 * ((height + 3) / 4) * 8 : width * height * 4;
+    AddBytes(chunk, outSize, 4);
+    const size_t outPosn = chunk.size();
+    chunk.resize(outPosn + outSize);
+    if (bDxt)
+        CompressLevel(&pixels[0], width, height, false, &chunk[outPosn]);
+    else
+        for (uint32 i = 0; i < outSize; i += 4)  // B, G, R, A
+        {
+            chunk[outPosn + i + 0] = pixels[i + 2];
+            chunk[outPosn + i + 1] = pixels[i + 1];
+            chunk[outPosn + i + 2] = pixels[i + 0];
+            chunk[outPosn + i + 3] = 255;
+        }
+}
+}
+
+bool BtxBlend(const BtxLayer layers[4], const BtxLayer &mask, std::vector<uint8> &chunk, std::string &pWhy)
+{
+    chunk.clear();
+    pWhy = "the terrain's layers can't be read";
+
+    BtxBlendSource sources[4];
+    bool bPresent[4];
+    uint32 width = 0, height = 0;
+    for (uint32 i = 0; i < 4; i++)
+    {
+        bPresent[i] = layers[i].pFile != NULL && layers[i].size != 0;
+        if (bPresent[i] && !BtxDecodeLevel0(layers[i].pFile, layers[i].size, sources[i], pWhy))
+        {
+            if (i == 0)
+                return false;  // no picture at all: the material keeps the first layer it found, as before
+            bPresent[i] = false;  // its weight goes to the first layer below
+        }
+        if (bPresent[i])
+        {
+            width = MAX(width, sources[i].width);
+            height = MAX(height, sources[i].height);
+        }
+    }
+    if (!bPresent[0])
+        return false;
+
+    BtxBlendSource maskSource;
+    if (!BtxDecodeLevel0(mask.pFile, mask.size, maskSource, pWhy))
+        return false;
+    width = MAX(width, maskSource.width);
+    height = MAX(height, maskSource.height);
+
+    // the picture is at the biggest of its sources' sizes, down to the cap: the sizes only scale the sampling below
+    while (MAX(width, height) > BTX_BLEND_MAX_SIZE)
+    {
+        width = MAX(width / 2, 1u);
+        height = MAX(height / 2, 1u);
+    }
+
+    std::vector<uint8> pixels(width * height * 4), next;
+    for (uint32 y = 0; y < height; y++)
+    {
+        const float v = ((float)y + 0.5f) / (float)height;
+        for (uint32 x = 0; x < width; x++)
+        {
+            const float u = ((float)x + 0.5f) / (float)width;
+            uint8 weight[4], texel[4];
+            uint32 sum = 0;
+
+            BtxSampleSource(maskSource, u, v, weight);
+            for (uint32 i = 0; i < 4; i++)
+                sum += weight[i];
+
+            uint8 *pTo = &pixels[(y * width + x) * 4];
+            if (sum <= BTX_BLEND_EMPTY_WEIGHT)
+            {
+                // the mask has no weight here: the first layer alone, as the shader does
+                BtxSampleSource(sources[0], u, v, pTo);
+            }
+            else
+            {
+                uint32 colour[3] = {0, 0, 0};
+                for (uint32 i = 0; i < 4; i++)
+                {
+                    // a layer the material doesn't have draws as the first one, so its weight changes nothing
+                    BtxSampleSource(bPresent[i] ? sources[i] : sources[0], u, v, texel);
+                    for (uint32 c = 0; c < 3; c++)
+                        colour[c] += weight[i] * texel[c];
+                }
+                for (uint32 c = 0; c < 3; c++)
+                    pTo[c] = (uint8)((colour[c] + sum / 2) / sum);
+            }
+            pTo[3] = 255;  // the ground is opaque
+        }
+    }
+
+    // the chunk the reader takes, as BtxDecode makes one: DXT1 for a big picture, 888 for a small or odd one, and every
+    // level down to 1 x 1 made by halving
+    uint32 numLevels = 1;
+    while (MAX(width, height) >> numLevels)
+        numLevels++;
+    const bool bDxt = width % 4 == 0 && height % 4 == 0 && width * height > BTX_MIN_DXT_PIXELS;
+
+    uint32 levelsSize = 0;
+    for (uint32 i = 0; i < numLevels; i++)
+    {
+        const uint32 w = MAX(width >> i, 1u), h = MAX(height >> i, 1u);
+        levelsSize += 4 + (bDxt ? (w + 3) / 4 * ((h + 3) / 4) * 8 : w * h * 4);
+    }
+    chunk.reserve(24 + NATIVE_HEADER_SIZE + levelsSize);
+    AddNativeHeader(chunk, width, height, numLevels, false, bDxt, levelsSize);
+
+    uint32 levelWidth = width, levelHeight = height;
+    for (uint32 level = 0; level < numLevels; level++)
+    {
+        BtxAddLevel(chunk, pixels, levelWidth, levelHeight, bDxt);
+        if (level + 1 < numLevels)
+        {
+            next.resize(MAX(levelWidth >> 1, 1u) * MAX(levelHeight >> 1, 1u) * 4);
+            HalveLevel(&pixels[0], levelWidth, levelHeight, &next[0]);
+            pixels.swap(next);
+            levelWidth = MAX(levelWidth >> 1, 1u);
+            levelHeight = MAX(levelHeight >> 1, 1u);
+        }
+    }
+
+    pWhy.clear();
+    return true;
+}
+
 bool BtxReadEdges(const uint8 *pFile, uint32 size, BtxEdges &edges)
 {
     std::string pWhy;

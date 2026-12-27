@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include <rpanisot.h>
+#include <rpmatfx.h>  // RpMatFXSetTerrainBlendCallBack
 
 #include "../Core/Directory.h"  // CBpcFolder
 #include "../Core/KeyGen.h"
@@ -26,6 +27,14 @@ int32 CTxdStore::ms_lastSlotFound;
 RwTexDictionary *CTxdStore::ms_pStoredTxd;
 CPool<TxdDef, TxdDef> *CTxdStore::ms_pTxdPool;
 static int32 gSpecialSlots[NUM_TXD_SPECIAL_SLOTS];
+
+namespace
+{
+// rpmatfx's question (rpmatfx.h): a terrain material's five textures as the one picture they make, which
+// FindTerrainBlendTexture further down answers
+RwTexture *TerrainBlendCallBack(const RwChar *pLayerA, const RwChar *pLayerB, const RwChar *pLayerG,
+                               const RwChar *pLayerR, const RwChar *pMask);
+}
 
 void *TxdParentConstructor(void *pTxd, RwInt32 offset, RwInt32 size)
 {
@@ -61,6 +70,11 @@ void CTxdStore::Initialise()
     // Not PC's: the BTX textures' archives, in the game's folder
     if (gTextureArchives.Open("textures", ".bpc", ".btx"))
         gTexturePreviews.Open("textures", ".bpc.tmb", ".btx");
+
+    // Not PC's: a terrain material's four landscape layers are blended by their mask here, into the one picture the
+    // game can draw (FindTerrainBlendTexture); without the archives the callback answers NULL and a material keeps the
+    // first layer, as a model with no such slots does
+    RpMatFXSetTerrainBlendCallBack(TerrainBlendCallBack);
 }
 
 bool CTxdStore::PluginAttach()
@@ -443,6 +457,10 @@ struct ArchiveTexture
     uint32 bytes;  // its picture's, 0 while it has none
     uint32 lastAsked;  // gAskedCount when a model last asked for it
     bool bWaiting;  // for its picture: it stays until the threads are done with it
+    // not PC's: a terrain material's picture is four layers blended by a mask (ReadBtxBlend), not one file - their
+    // names are A, B, G and R, then the mask, in the archives, any of the first four absent where the material has none
+    bool bBlend;
+    std::string blendNames[5];
 };
 
 // a picture, from the queue to the main thread
@@ -481,6 +499,56 @@ bool ReadBtx(const CBpcFolder &archives, int32 file, std::vector<uint8> &chunk)
     return false;
 }
 
+// What a texture says in the log: its file's name, or a blend's mask (a blend has no file of its own)
+const char *ArchiveTextureName(const ArchiveTexture *pArchiveTexture)
+{
+    if (pArchiveTexture->bBlend)
+        return pArchiveTexture->blendNames[4].c_str();
+    return gTextureArchives.GetFileName(pArchiveTexture->file);
+}
+
+// A terrain material's picture: its four layers blended by its mask. The chunk is the one BtxDecode makes (TxdLoad.h's
+// BtxBlend), so the main thread reads it as it reads any other texture's
+void ReadBtxBlend(const ArchiveTexture &texture, std::vector<uint8> &chunk)
+{
+    std::vector<uint8> data[5];
+    for (int32 i = 0; i < 5; i++)
+    {
+        const std::string &name = texture.blendNames[i];
+        const int32 file = name.empty() ? -1 : gTextureArchives.FindFile(name.c_str());
+        if (file == -1)
+            continue;  // a layer the material doesn't have, or the mask (refused below)
+        data[i].resize(gTextureArchives.GetFileSize(file));
+        if (!data[i].empty() && !gTextureArchives.ReadFile(file, &data[i][0]))
+            data[i].clear();
+    }
+
+    if (data[4].empty())
+    {
+        fprintf(stderr, "btx: can't blend the terrain's layers: its mask %s can't be read\n",
+                texture.blendNames[4].c_str());
+        chunk.clear();
+        return;
+    }
+
+    BtxLayer layers[4];
+    for (int32 i = 0; i < 4; i++)
+    {
+        layers[i].pFile = data[i].empty() ? NULL : &data[i][0];
+        layers[i].size = (uint32)data[i].size();
+    }
+    BtxLayer mask;
+    mask.pFile = &data[4][0];
+    mask.size = (uint32)data[4].size();
+
+    std::string why;
+    if (!BtxBlend(layers, mask, chunk, why))
+    {
+        fprintf(stderr, "btx: can't blend the terrain's layers by %s: %s\n", texture.blendNames[4].c_str(), why.c_str());
+        chunk.clear();
+    }
+}
+
 DWORD WINAPI ArchivePictureThread(LPVOID)
 {
     for (;;)
@@ -504,7 +572,10 @@ DWORD WINAPI ArchivePictureThread(LPVOID)
         gPictureQueue.pop_front();
         LeaveCriticalSection(&gPictureLock);
 
-        ReadBtx(gTextureArchives, pPicture->pFor->file, pPicture->chunk);
+        if (pPicture->pFor->bBlend)
+            ReadBtxBlend(*pPicture->pFor, pPicture->chunk);
+        else
+            ReadBtx(gTextureArchives, pPicture->pFor->file, pPicture->chunk);
 
         EnterCriticalSection(&gPictureLock);
         gPicturesDone.push_back(pPicture);
@@ -559,6 +630,14 @@ std::string LowerCaseName(const char *pName)
         if (name[i] >= 'A' && name[i] <= 'Z')
             name[i] += 'a' - 'A';
     return name;
+}
+
+// rpmatfx's question (rpmatfx.h's RpMatFXSetTerrainBlendCallBack): a terrain material's five textures, as the one
+// picture they make. Read as the material is read, so the archives answer, and NULL where they have no such textures
+RwTexture *TerrainBlendCallBack(const RwChar *pLayerA, const RwChar *pLayerB, const RwChar *pLayerG,
+                               const RwChar *pLayerR, const RwChar *pMask)
+{
+    return CTxdStore::FindTerrainBlendTexture(pLayerA, pLayerB, pLayerG, pLayerR, pMask);
 }
 }
 
@@ -645,8 +724,73 @@ RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
     pArchiveTexture->file = file;
     pArchiveTexture->pTexture = pTexture;
     pArchiveTexture->bytes = 0;
+    pArchiveTexture->bBlend = false;
     pArchiveTexture->lastAsked = ++gAskedCount;
     pArchiveTexture->bWaiting = true;
+    gArchiveTextures[name] = pArchiveTexture;
+
+    if (!gPictureThreadsStarted)
+        StartPictureThreads();
+    ArchivePicture *pPicture = new ArchivePicture;
+    pPicture->pFor = pArchiveTexture;
+    EnterCriticalSection(&gPictureLock);
+    gPictureQueue.push_back(pPicture);
+    LeaveCriticalSection(&gPictureLock);
+    ReleaseSemaphore(gPicturesToDo, 1, NULL);
+    return pTexture;
+}
+
+RwTexture *CTxdStore::FindTerrainBlendTexture(const char *pLayerA, const char *pLayerB, const char *pLayerG,
+                                              const char *pLayerR, const char *pMask)
+{
+    if (!gTextureArchives.IsOpen() || pLayerA == NULL || pMask == NULL || pLayerA[0] == '\0' || pMask[0] == '\0')
+        return NULL;
+
+    const char *pNames[5] = {pLayerA, pLayerB, pLayerG, pLayerR, pMask};
+    const std::string firstName = LowerCaseName(pLayerA), maskName = LowerCaseName(pMask);
+
+    // the picture is only worth making when the archives hold what it's made of: else the material keeps the first
+    // layer, which is a whole texture, rather than a stand-in that would stay one (a layer of the five missing is
+    // passed over by ReadBtxBlend, which draws the first in its place)
+    if (gTextureArchives.FindFile(firstName.c_str()) == -1 || gTextureArchives.FindFile(maskName.c_str()) == -1)
+        return NULL;
+
+    // a name of the picture's own: no archive file has a colon in its name, and every material with these five shares
+    // it, so the tiles of a street are blended once
+    std::string name = "lndblend:" + maskName + "|" + firstName;
+
+    std::map<std::string, ArchiveTexture *>::iterator it = gArchiveTextures.find(name);
+    if (it != gArchiveTextures.end())
+    {
+        it->second->lastAsked = ++gAskedCount;
+        return it->second->pTexture;
+    }
+
+    // the first layer's preview stands in until the picture comes (TxdLoad.h's BtxBlend is a thread's job), so the
+    // ground is its own colour at once rather than grey
+    std::vector<uint8> chunk;
+    const int32 preview = gTexturePreviews.FindFile(firstName.c_str());
+    if (preview == -1 || !ReadBtx(gTexturePreviews, preview, chunk))
+        BtxPlainColour(ARCHIVE_TEXTURE_PLAIN_GREY, chunk);
+    RwTexture *pTexture = TextureFromChunk(chunk);
+    if (pTexture == NULL)
+    {
+        static int32 numFailed;
+        if (numFailed++ < 25)
+            fprintf(stderr, "btx: the graphics card didn't take the stand-in of the terrain blend %s\n", name.c_str());
+        return NULL;
+    }
+    RwTextureSetName(pTexture, name.substr(0, rwTEXTUREBASENAMELENGTH - 1).c_str());
+
+    ArchiveTexture *pArchiveTexture = new ArchiveTexture;
+    pArchiveTexture->file = -1;
+    pArchiveTexture->pTexture = pTexture;
+    pArchiveTexture->bytes = 0;
+    pArchiveTexture->lastAsked = ++gAskedCount;
+    pArchiveTexture->bWaiting = true;
+    pArchiveTexture->bBlend = true;
+    for (int32 i = 0; i < 5; i++)
+        pArchiveTexture->blendNames[i] = pNames[i] ? LowerCaseName(pNames[i]) : std::string();
     gArchiveTextures[name] = pArchiveTexture;
 
     if (!gPictureThreadsStarted)
@@ -690,7 +834,7 @@ void CTxdStore::UpdateArchiveTextures()
             {
                 static int32 numSwapped;
                 if (++numSwapped == 1)
-                    fprintf(stderr, "btx: the texture %s unpacked first\n", gTextureArchives.GetFileName(pFor->file));
+                    fprintf(stderr, "btx: the texture %s unpacked first\n", ArchiveTextureName(pFor));
                 else if (numSwapped % 200 == 0)
                     fprintf(stderr, "btx: %d textures unpacked so far\n", numSwapped);
                 GiveTexturePicture(pFor->pTexture, pNew);
@@ -699,8 +843,7 @@ void CTxdStore::UpdateArchiveTextures()
                 bytes += pFor->bytes;
             }
             else
-                fprintf(stderr, "btx: the graphics card didn't take the texture %s\n",
-                        gTextureArchives.GetFileName(pFor->file));
+                fprintf(stderr, "btx: the graphics card didn't take the texture %s\n", ArchiveTextureName(pFor));
         }
         delete pPicture;
     }

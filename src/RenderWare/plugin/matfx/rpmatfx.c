@@ -772,14 +772,34 @@ static void MatFXPromoteTexture(RpMaterial *material, RwTexture *texture)
     }
 }
 
-/* A terrain's slots: landscapeMapA is the first of the four layers the ground is painted with, and landscapeMask their
-   weights (BR's packs name them so; the model and the ground's shader in the Android build use all five). The game has
-   one picture a material, so the first layer becomes the material's base and the rest are left out: their textures are
-   read past, not reported as slots the reader doesn't know. */
-static RwBool MatFXIsOtherTerrainSlot(const RwChar *name)
+/* The game's answer to a terrain material's five textures (rpmatfx.h): its archives blend the four layers by the mask
+   into one picture, which the material then draws as its own. Unset where there are no such archives */
+static rpMatFXTerrainBlendCallBack MatFXTerrainBlendCallBack = NULL;
+
+RwBool RpMatFXSetTerrainBlendCallBack(rpMatFXTerrainBlendCallBack callBack)
 {
-    return strcmp(name, "landscapeMapB") == 0 || strcmp(name, "landscapeMapG") == 0 ||
-           strcmp(name, "landscapeMapR") == 0 || strcmp(name, "landscapeMask") == 0;
+    MatFXTerrainBlendCallBack = callBack;
+    return TRUE;
+}
+
+/* The name of a slot's texture, or NULL for a slot the material doesn't have */
+static const RwChar *MatFXTextureName(RwTexture *texture)
+{
+    return MatFXIsMissingTexture(texture) ? NULL : RwTextureGetName(texture);
+}
+
+/* A terrain's picture: the four layers its mask weighs, blended into one texture by the game (its archives hold the
+   files). NULL when the game can't make it, and the material's first layer is drawn as before */
+static RwTexture *MatFXTerrainTexture(RwTexture *layerA, RwTexture *layerB, RwTexture *layerG, RwTexture *layerR,
+                                      RwTexture *mask)
+{
+    if (MatFXTerrainBlendCallBack == NULL || mask == NULL || MatFXIsMissingTexture(mask))
+    {
+        return NULL;
+    }
+
+    return MatFXTerrainBlendCallBack(MatFXTextureName(layerA), MatFXTextureName(layerB), MatFXTextureName(layerG),
+                                     MatFXTextureName(layerR), MatFXTextureName(mask));
 }
 
 /* A texture slot no reader here takes is said once by its name: a pack's own slot names (a terrain's, a normal map's)
@@ -847,7 +867,7 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
     RwChar name[rpGENERICMATERIALNAMELENGTH];
     RwTexture *diffuse = NULL, *albedo = NULL, *baseColor = NULL;
     RwTexture *diffuse2 = NULL, *albedo2 = NULL, *layer = NULL;
-    RwTexture *landscape = NULL;
+    RwTexture *landscape = NULL, *landscapeB = NULL, *landscapeG = NULL, *landscapeR = NULL, *mask = NULL;
     RwBool ok = TRUE;
     RwRGBA color;
     RwUInt32 list, count;
@@ -878,13 +898,21 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
                     slot = &baseColor;
                 else if (strcmp(name, "landscapeMapA") == 0)
                     slot = &landscape;
+                else if (strcmp(name, "landscapeMapB") == 0)
+                    slot = &landscapeB;
+                else if (strcmp(name, "landscapeMapG") == 0)
+                    slot = &landscapeG;
+                else if (strcmp(name, "landscapeMapR") == 0)
+                    slot = &landscapeR;
+                else if (strcmp(name, "landscapeMask") == 0)
+                    slot = &mask;
                 else if (list == 1 && strcmp(name, "diffuseTex") == 0)
                     slot = &diffuse2;
                 else if (list == 1 && strcmp(name, "albedoTex") == 0)
                     slot = &albedo2;
                 else if (strcmp(name, "layer0") == 0)
                     slot = &layer;
-                else if (!MatFXIsOtherTerrainSlot(name))
+                else
                     MatFXReportTextureSlot(name);
 
                 /* the chunk's own length places what follows: a texture that isn't found leaves the stream in it */
@@ -947,18 +975,29 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
 
     if (ok)
     {
-        RwTexture *candidates[] = {diffuse, albedo, baseColor, landscape, diffuse2, albedo2, layer};
+        RwTexture *candidates[] = {diffuse, albedo, baseColor, landscape, landscapeB, landscapeG, landscapeR,
+                                   diffuse2, albedo2, layer};
+        RwTexture *terrain;
         RwUInt32 i;
 
-        /* the material's base texture, by priority (a terrain's too: its diffuse is the ground's picture, and its
-           landscapeMapA the first of the four layers when there is no diffuse); the chunk's own texture stays when
-           none of these is found */
-        for (i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++)
-            if (!MatFXIsMissingTexture(candidates[i]))
-            {
-                RpMaterialSetTexture(material, candidates[i]);
-                break;
-            }
+        /* A terrain's picture first: the game blends its four layers by their mask into one texture (its archives
+           hold them), which is what the ground is painted with. Without one the first layer stands for it, as it does
+           for a model whose materials have no such slots at all; a diffuse, albedo or base colour still comes first
+           otherwise, and the chunk's own texture stays when none of these is found */
+        terrain = MatFXTerrainTexture(landscape, landscapeB, landscapeG, landscapeR, mask);
+        if (!MatFXIsMissingTexture(terrain))
+        {
+            RpMaterialSetTexture(material, terrain);
+        }
+        else
+        {
+            for (i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++)
+                if (!MatFXIsMissingTexture(candidates[i]))
+                {
+                    RpMaterialSetTexture(material, candidates[i]);
+                    break;
+                }
+        }
         RpMaterialSetColor(material, &color);
     }
 
@@ -976,6 +1015,14 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
         RwTextureDestroy(layer);
     if (landscape)
         RwTextureDestroy(landscape);
+    if (landscapeB)
+        RwTextureDestroy(landscapeB);
+    if (landscapeG)
+        RwTextureDestroy(landscapeG);
+    if (landscapeR)
+        RwTextureDestroy(landscapeR);
+    if (mask)
+        RwTextureDestroy(mask);
 
     return ok;
 }

@@ -61,6 +61,9 @@ What that summary says about reading these files, against what this port already
   the port's libraries, so neither the full `gates` build nor a run of the game was possible. Not tested on the user's
   Windows/BR data either.
 
+*(Added 09:24: the four-layer blend left out in **Decided** above is done, as one blended texture rather than a
+shader, in [btx8](2026-12-27-0924-btx8-terrain-four-layers-as-one-texture.md).)*
+
 **Next**
 
 - The user's rebuild, and their log: the new `matfx:` lines name the texture slots and the effect numbers their packs

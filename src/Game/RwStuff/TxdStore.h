@@ -73,6 +73,13 @@ public:
     // the archives' texture of that name, or NULL. A texture asked for the first time is made at once with its small
     // preview (or grey), and gets its picture when a thread has unpacked it (UpdateArchiveTextures)
     static RwTexture *FindArchiveTexture(const char *pTexname);
+    // A terrain material's picture: its four landscape layers as pLayerA..pLayerR (any of the three inner ones NULL
+    // where the material has none), blended by pMask the way the Android build's ground shader does - the mask's red,
+    // green, blue and alpha weigh the four. Made by the same threads that unpack the textures, so the material gets a
+    // grey (or the first layer's preview) at once and the picture when it's ready; shared by every material with these
+    // five textures, and let go by RemoveUnusedArchiveTextures like any other
+    static RwTexture *FindTerrainBlendTexture(const char *pLayerA, const char *pLayerB, const char *pLayerG,
+                                              const char *pLayerR, const char *pMask);
     static bool IsArchiveTexture(const char *pTexname);  // it's in the archives, whether it's loaded or not
     // the colours along its picture's edges (TxdLoad.h). False if the archives don't have it or it can't be read
     static bool GetArchiveTextureEdges(const char *pTexname, BtxEdges &edges);
