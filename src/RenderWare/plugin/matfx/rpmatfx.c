@@ -754,15 +754,32 @@ static RwBool ReadGenericName(RwStream *stream, RwChar *name)
     return length == kept || RwStreamSkip(stream, length - kept) != NULL;
 }
 
+/* a texture that isn't found resolves to the missing-assets checker in a stand-in TXD's chain, which is no
+   texture for picking a material's base */
+static RwBool MatFXIsMissingTexture(RwTexture *texture)
+{
+    return texture == NULL ||
+           (RwTextureGetName(texture) && strcmp(RwTextureGetName(texture), "missing_checker") == 0);
+}
+
+/* an effect's own texture becomes the material's base when it has none of its own (or only the checker) */
+static void MatFXPromoteTexture(RpMaterial *material, RwTexture *texture)
+{
+    if (!MatFXIsMissingTexture(texture) && MatFXIsMissingTexture(RpMaterialGetTexture(material)))
+    {
+        RpMaterialSetTexture(material, texture);
+        RwTextureAddRef(texture);
+    }
+}
+
 static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
 {
     /* the bytes of each list's values, after the texture lists: float, 2, 3 and 4 floats, a matrix, a string (its own
        length), an integer */
     static const RwUInt32 valueSizes[] = {4, 8, 12, 16, 64, 0, 4};
     RwChar name[rpGENERICMATERIALNAMELENGTH];
-    RwTexture *diffuse = NULL;
-    RwTexture *albedo = NULL;
-    RwBool terrain = FALSE;
+    RwTexture *diffuse = NULL, *albedo = NULL, *baseColor = NULL;
+    RwTexture *diffuse2 = NULL, *albedo2 = NULL, *layer = NULL;
     RwBool ok = TRUE;
     RwRGBA color;
     RwUInt32 list, count;
@@ -789,6 +806,14 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
                     slot = &diffuse;
                 else if (list == 0 && strcmp(name, "albedoTex") == 0)
                     slot = &albedo;
+                else if (list == 0 && (strcmp(name, "baseColorTex") == 0 || strcmp(name, "colorTex") == 0))
+                    slot = &baseColor;
+                else if (list == 1 && strcmp(name, "diffuseTex") == 0)
+                    slot = &diffuse2;
+                else if (list == 1 && strcmp(name, "albedoTex") == 0)
+                    slot = &albedo2;
+                else if (strcmp(name, "layer0") == 0)
+                    slot = &layer;
 
                 /* the chunk's own length places what follows: a texture that isn't found leaves the stream in it */
                 ok = RwStreamFindChunk(stream, rwID_TEXTURE, &size, NULL);
@@ -821,8 +846,6 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
                     RwChar value[rpGENERICMATERIALNAMELENGTH];
 
                     ok = ReadGenericName(stream, value);
-                    if (ok && strcmp(name, "materialName") == 0 && strstr(value, "pbrTerrain"))
-                        terrain = TRUE;
                 }
                 else if (size == 16 && strcmp(name, "albedoColor") == 0)
                 {
@@ -852,9 +875,17 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
 
     if (ok)
     {
-        /* a terrain material's textures are its layers', not one for the whole */
-        if (!terrain && (diffuse || albedo))
-            RpMaterialSetTexture(material, diffuse ? diffuse : albedo);
+        RwTexture *candidates[] = {diffuse, albedo, baseColor, diffuse2, albedo2, layer};
+        RwUInt32 i;
+
+        /* the material's base texture, by priority (a terrain's too: its diffuse is the ground's picture);
+           the chunk's own texture stays when none of these is found */
+        for (i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++)
+            if (!MatFXIsMissingTexture(candidates[i]))
+            {
+                RpMaterialSetTexture(material, candidates[i]);
+                break;
+            }
         RpMaterialSetColor(material, &color);
     }
 
@@ -862,6 +893,14 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
         RwTextureDestroy(diffuse);
     if (albedo)
         RwTextureDestroy(albedo);
+    if (baseColor)
+        RwTextureDestroy(baseColor);
+    if (diffuse2)
+        RwTextureDestroy(diffuse2);
+    if (albedo2)
+        RwTextureDestroy(albedo2);
+    if (layer)
+        RwTextureDestroy(layer);
 
     return ok;
 }
@@ -982,6 +1021,7 @@ static RwStream *MatFXMaterialStreamRead(RwStream *stream, RwInt32 binaryLength,
 
                 bumpMapData->texture = texture;
                 bumpMapData->bumpTexture = bumpTexture;
+                MatFXPromoteTexture(material, texture);
 
                 raster = RwTextureGetRaster(texture);
                 nWidth = RwRasterGetWidth(raster);
@@ -1026,6 +1066,7 @@ static RwStream *MatFXMaterialStreamRead(RwStream *stream, RwInt32 binaryLength,
             if (texture != NULL)
             {
                 RpMatFXMaterialSetEnvMapTexture(material, texture);
+                MatFXPromoteTexture(material, texture);
                 RwTextureDestroy(texture);
             }
 
@@ -1051,6 +1092,7 @@ static RwStream *MatFXMaterialStreamRead(RwStream *stream, RwInt32 binaryLength,
             if (texture != NULL)
             {
                 RpMatFXMaterialSetDualTexture(material, texture);
+                MatFXPromoteTexture(material, texture);
                 RwTextureDestroy(texture);
             }
 
