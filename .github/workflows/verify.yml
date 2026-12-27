@@ -16,19 +16,20 @@
 # pull request merged into main, as that's what would land. A pull request that only changes docs/ builds nothing,
 # and `gates` still reports, as a success, so that the required check is there for it too.
 #
-# Every push to main runs it too, as a check on what actually landed: two pull requests that each passed against an
-# older main can still break together (branch protection doesn't make a branch catch up with main first), and the
+# Every push builds too, on every branch, and not only on main: a branch with no pull request yet (a fix being worked
+# on, a branch pushed from an agent's session) is built as it's pushed, so a change that doesn't compile is known before
+# a pull request asks for it. On main it's a check on what actually landed: two pull requests that each passed against
+# an older main can still break together (branch protection doesn't make a branch catch up with main first), and the
 # upstream syncs (merges of gtasa-windows-matching, pushed over SSH) have no pull request at all. A push always builds
-# everything, docs-only or not, so that a run skipped for a later push can't hide code that was never built. On main a
-# run in progress isn't cancelled by a newer push: the newest push waits (GitHub keeps one pending run per group, so a
-# burst of merges builds the commit being built and then only the latest), or merges landing every few minutes would
-# cancel every run before it finished. macOS is left out on main, as GitHub's macOS runners are the scarce ones
-# (release.yml still builds it).
+# everything, docs-only or not, so that a run skipped for a later push can't hide code that was never built. A run in
+# progress isn't cancelled by a newer push: the newest push waits (GitHub keeps one pending run per group, so a burst of
+# pushes builds the commit being built and then only the latest), which is what main needs, where merges land every few
+# minutes. macOS is left out of the pushes, as GitHub's macOS runners are the scarce ones: a pull request and
+# release.yml still build it.
 name: verify
 
 on:
-  push:
-    branches: [main]
+  push:  # every branch, not only main: see the comment above
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
