@@ -29,6 +29,16 @@
   be built in the sandbox this was written in (no CMake, no SDL2, EGL, Vulkan, OpenAL or FFmpeg headers there), which
   is what the push's build is for.
 
+**Added 09:35, the first push's run**
+
+- The push built and the run came back: Windows x86 and x64 success, the three nix Linux builds and the i386 headless
+  one success, macOS skipped as planned, and the two **Ubuntu's packages** Linux builds failed in their `Build` step
+  (exit 2). Those two failed the same way on four earlier commits of another branch, which none of this work is in, so
+  the failure is theirs and not this change's.
+- Their logs can't be downloaded from here (the run's log archive is served from a host this sandbox can't reach), so
+  `linux-port.yml`'s `Build` step now prints the log's first twenty `error:`/`fatal error:` lines as `::error::`
+  annotations when it fails: annotations come through the workflow's API, so the next run names the cause.
+
 **Next**
 
 - The first push's run on the branch (and the code it carries: the BTX alpha flag and the terrain's four layers, from

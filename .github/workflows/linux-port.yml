@@ -175,8 +175,17 @@ jobs:
       - name: Build
         timeout-minutes: 60
         run: |
+          status=0
           $PORT_RUN 'cmake --build build/linux -j "$(nproc)" -- -k' 2>&1 | tee "$RUNNER_TEMP/build.log" \
-            | grep -vE '^\[ *[0-9]+%\] Building'
+            | grep -vE '^\[ *[0-9]+%\] Building' || status=$?
+          # a failing build's log is the run's download; the errors themselves are the annotations, where a glance
+          # at the run (and this workflow's API answers) can see them without it
+          if [ "$status" -ne 0 ]; then
+            grep -E 'error:|fatal error:' "$RUNNER_TEMP/build.log" | head -20 | while IFS= read -r line; do
+              echo "::error::$line"
+            done || true
+          fi
+          exit "$status"
 
       - name: The executable
         run: |
