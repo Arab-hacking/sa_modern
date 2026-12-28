@@ -91,3 +91,23 @@ now one line in the log, once per distinct one, and the three places a picture c
 - Also checked: the exporter writes a Texture chunk the SDK's reader reads as it is (STRUCT with `filterAddressing`, then
   two STRING chunks), and a name that isn't found comes back as NULL from `RwTextureRead`, not as a blank texture - so
   "no texture" is a name that missed, not a picture that failed to decode.
+
+**Added 13:52** — the user's model is there and grey, same `lnd_…` pack as before, so the parse got through and the names
+are what missed: either the block never took the exporter's path or nothing answered to the five names.
+
+- Found the one place the port could have that wrong on its own: it entered the exporter's path on the word in the
+  effects' place (`7` to `10`), where the reference never looks at that word at all (`(void)effectsType`) and goes by the
+  slots. The SDK's own effect values are `0` to `6` (`rpMATFXEFFECTDUALUVTRANSFORM` is `6`), the exporter's are `7` to
+  `10`, so the first slot's type decides: a file that wrote something else in the word now takes the path too, and a
+  `matfx: the effects word is N, which isn't the exporter's, but the first slot is M` line says so once.
+- Ruled out by reading, so nobody looks there again: the material's texture is read only when `textured` is set, in the
+  reference and here alike (no misalignment); the effect values are not a bitmask; the plugin list is an EXTENSION chunk
+  in both; a Texture chunk is STRUCT + two STRING chunks in both, and the strings are under the 128-byte buffers; the
+  archives store names without their `.btx`/`.bpc.tmb` extension, so `FindFile("t_beachsanda")` matches `t_beachsanda.btx`;
+  a name that misses comes back from `RwTextureRead` as NULL, not as a blank texture.
+- `matfx: the dictionary's slots: diffuseTex=t_a landscapeMapR=(missing) landscapeMask=t_m` — one line per distinct set,
+  the file's own names beside what each came out as (`ReadGenericMaterial`'s trace).
+- The reference's own `ЧТЕНИЕ_MOD/README.md` names the shape to expect from this pack: `MatFX type 9`, `R  t_nn_grass_a`,
+  `G  t_lnd_grassgreen_a_s`, `B  t_lnd_sandrocky_a_m`, `A  t_beachsanda`, `маска t_lnd_m_grl_1091`, base `t_beachsanda`.
+  So a `five layers …` line from the port should read those five names, and if it reads `- - - - -` the block never got
+  there, which the shape line above it answers.

@@ -867,6 +867,56 @@ static void MatFXReportExtraEffect(RwInt32 effect)
     fprintf(stderr, "matfx: a material's effect %d has no reader here, so its textures are left out\n", (int)effect);
 }
 
+/* The dictionary's texture slots as the file names them and as they came out: one line per distinct set, so a material
+   that ended with no picture says which of its slots missed, and the archives' own "no texture named" lines follow each of
+   them. `trace` is built as the lists are read, one `name=texture` or `name=(missing)` per slot. */
+#define rpGENERICMATERIALTRACELENGTH 512
+static void MatFXReportDictionary(const RwChar *trace)
+{
+    static RwChar reported[rpGENERICMATERIALREPORTEDSLOTS][rpGENERICMATERIALTRACELENGTH];
+    static RwUInt32 numReported;
+    RwUInt32 i;
+
+    if (trace[0] == '\0')
+    {
+        return;
+    }
+
+    for (i = 0; i < numReported; i++)
+    {
+        if (strcmp(reported[i], trace) == 0)
+        {
+            return;
+        }
+    }
+
+    if (numReported >= rpGENERICMATERIALREPORTEDSLOTS)
+    {
+        return;
+    }
+
+    strcpy(reported[numReported++], trace);
+    fprintf(stderr, "matfx: the dictionary's slots: %s\n", trace);
+}
+
+/* One slot's name and what it came out as, in the dictionary's trace */
+static void MatFXAppendTrace(RwChar *trace, RwUInt32 *used, const RwChar *name, const RwChar *value)
+{
+    int written = snprintf(trace + *used, (size_t)(rpGENERICMATERIALTRACELENGTH - *used), "%s%s=%s",
+                           (*used != 0) ? " " : "", name, value);
+
+    if (written <= 0)
+    {
+        return;
+    }
+
+    *used += (RwUInt32)written;
+    if (*used >= rpGENERICMATERIALTRACELENGTH)
+    {
+        *used = rpGENERICMATERIALTRACELENGTH - 1;
+    }
+}
+
 static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
 {
     /* the bytes of each list's values, after the texture lists: float, 2, 3 and 4 floats, a matrix, a string (its own
@@ -879,8 +929,11 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
     RwBool ok = TRUE;
     RwRGBA color;
     RwUInt32 list, count;
+    RwChar trace[rpGENERICMATERIALTRACELENGTH];
+    RwUInt32 used = 0;
 
     color.red = color.green = color.blue = color.alpha = 255;
+    trace[0] = '\0';
 
     for (list = 0; ok && list < rpGENERICMATERIALTEXTURELISTS + sizeof(valueSizes) / sizeof(valueSizes[0]); list++)
     {
@@ -943,6 +996,13 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
                 else if (ok)
                 {
                     ok = RwStreamSkip(stream, size) != NULL;
+                }
+
+                if (ok && slot != NULL)
+                {
+                    const RwChar *picture = MatFXIsMissingTexture(*slot) ? NULL : RwTextureGetName(*slot);
+
+                    MatFXAppendTrace(trace, &used, name, (picture != NULL) ? picture : "(missing)");
                 }
             }
             else
@@ -1008,6 +1068,8 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
         }
         RpMaterialSetColor(material, &color);
     }
+
+    MatFXReportDictionary(trace);
 
     if (diffuse)
         RwTextureDestroy(diffuse);
@@ -1210,6 +1272,36 @@ static RwBool TakeMatFXEffectTexture(RwStream *stream, RwInt32 priority, RwTextu
     return TRUE;
 }
 
+/* The word in the effects' place isn't the exporter's effect number (7 to 10) yet the first slot's type is: the block is
+   the exporter's all the same, and the reference reads it without looking at that word at all ((void)effectsType). Said
+   once per pair, so a pack whose files write something else there is named rather than guessed at. */
+#define rpMATFXREPORTEDEFFECTSWORDS 8
+static void MatFXReportEffectsWord(RwInt32 effects, RwInt32 firstSlot)
+{
+    static RwInt32 reported[rpMATFXREPORTEDEFFECTSWORDS][2];
+    static RwUInt32 numReported;
+    RwUInt32 i;
+
+    for (i = 0; i < numReported; i++)
+    {
+        if (reported[i][0] == effects && reported[i][1] == firstSlot)
+        {
+            return;
+        }
+    }
+
+    if (numReported >= rpMATFXREPORTEDEFFECTSWORDS)
+    {
+        return;
+    }
+
+    reported[numReported][0] = effects;
+    reported[numReported][1] = firstSlot;
+    numReported++;
+    fprintf(stderr, "matfx: the effects word is %d, which isn't the exporter's, but the first slot is %d - read as "
+                    "the exporter's\n", (int)effects, (int)firstSlot);
+}
+
 /* A .mod material's shape, once per distinct one: the word in the effects' place, the two slots' types and the picture it
    ended with, or that it ended with none. One line per shape, so an untextured material says which of the places the
    reader knows about it was expecting its picture in, and the file's own names follow it in the "no texture named" lines
@@ -1374,6 +1466,7 @@ static RwStream *MatFXMaterialStreamRead(RwStream *stream, RwInt32 binaryLength,
     RpMaterial *material;
     rpMatFXMaterialData *materialData;
     RpMatFXMaterialFlags flags;
+    RwBool extra;
     RwUInt8 pass;
 
     material = (RpMaterial *)object;
@@ -1389,8 +1482,32 @@ static RwStream *MatFXMaterialStreamRead(RwStream *stream, RwInt32 binaryLength,
         return NULL;
     }
 
-    /* not the SDK's: see ReadGenericMaterial. The material keeps no effect */
-    if ((RwUInt32)flags >= rpMATFXEFFECTEXTRAFIRST && (RwUInt32)flags <= rpMATFXEFFECTEXTRALAST)
+    /* not the SDK's: see ReadMatFXExtraEffects. The material keeps no effect.
+       The word in the effects' place is the exporter's effect number - 7 to 10 - but the reference never looks at it
+       ((void)effectsType): what says whose block this is, is the first slot's type, since the SDK's own effects are 0 to 6
+       (rpMATFXEFFECTDUALUVTRANSFORM is 6) and the exporter's are 7 to 10. So a file that wrote something else in that
+       word takes this path all the same, and says so once */
+    extra = (RwUInt32)flags >= rpMATFXEFFECTEXTRAFIRST && (RwUInt32)flags <= rpMATFXEFFECTEXTRALAST;
+
+    if (!extra && stream->type == rwSTREAMMEMORY && binaryLength > 2 * (RwInt32)sizeof(RwInt32))
+    {
+        RwUInt32 position = stream->Type.memory.position;
+        RwInt32 firstSlot = -1;
+
+        if (RwStreamReadInt32(stream, &firstSlot, sizeof(RwInt32)))
+        {
+            extra = (RwUInt32)firstSlot >= rpMATFXEFFECTEXTRAFIRST && (RwUInt32)firstSlot <= rpMATFXEFFECTEXTRALAST;
+
+            if (extra)
+            {
+                MatFXReportEffectsWord((RwInt32)flags, firstSlot);
+            }
+        }
+
+        stream->Type.memory.position = position;
+    }
+
+    if (extra)
     {
         RwUInt32 end;
 
