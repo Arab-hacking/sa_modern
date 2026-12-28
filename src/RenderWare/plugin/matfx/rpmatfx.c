@@ -459,6 +459,18 @@ static rpMatFXMaterialData *MatFXMaterialDataClean(rpMatFXMaterialData *material
         }
     }
 
+    /* Not the SDK's: the terrain's five layer pictures, which only the renderer's blend uses (ReadExtraLayers). The
+       checker in a missing slot is never one of them, so a plain destroy is right; the memset below would lose them */
+    {
+        RwUInt32 slot;
+
+        for (slot = 0; slot < rpMATFXLAYERCOUNT; slot++)
+        {
+            if (materialData->layer[slot])
+                RwTextureDestroy(materialData->layer[slot]);
+        }
+    }
+
     memset(materialData, 0, sizeof(rpMatFXMaterialData));
 
     /* Android's returns NULL */
@@ -513,6 +525,19 @@ static void *MatFXMaterialCopy(void *dstObject, const void *srcObject, RwInt32 o
         return NULL;
 
     ret = RpMatFXMaterialSetEffects(dstMaterial, srcMaterialData->flags);
+
+    /* Not the SDK's: a cloned terrain material keeps its layers (the loop below is the effects' own textures) */
+    {
+        RwUInt32 slot;
+
+        for (slot = 0; slot < rpMATFXLAYERCOUNT; slot++)
+        {
+            dstMaterialData->layer[slot] = srcMaterialData->layer[slot];
+
+            if (dstMaterialData->layer[slot])
+                RwTextureAddRef(dstMaterialData->layer[slot]);
+        }
+    }
 
     for (pass = rpSECONDPASS; pass < rpMAXPASS; pass++)
     {
@@ -1043,6 +1068,27 @@ static RwBool ReadExtraLayers(RwStream *stream, RpMaterial *material)
         order[3] = layers[2];
 
         MatFXPromoteBase(material, order, sizeof(order) / sizeof(order[0]));
+
+        /* Not the SDK's: the five kept on the material, in the file's order, for the renderer's blend
+           (RpMatFXMaterialGetLayerTexture): the mask's channels weigh the first four, whose fourth is the material's own
+           picture. A layer that wasn't found is the checker, which is no layer: the slot stays empty. The kept
+           references are the material's own, released by MatFXMaterialDataClean (MatFXMaterialCopy's are its clone's) */
+        {
+            rpMatFXMaterialData *materialData;
+            RwUInt32 slot;
+
+            materialData = MatFXMaterialGetData(material);
+
+            for (slot = 0; materialData != NULL && slot < rpMATFXLAYERCOUNT && slot < rpEXTRALAYERCOUNT; slot++)
+            {
+                if (!MatFXIsMissingTexture(layers[slot]))
+                {
+                    RwTextureAddRef(layers[slot]);
+
+                    materialData->layer[slot] = layers[slot];
+                }
+            }
+        }
     }
 
     for (i = 0; i < rpEXTRALAYERCOUNT; i++)
@@ -1937,6 +1983,23 @@ const RpMaterial *RpMatFXMaterialGetDualBlendModes(const RpMaterial *material, R
     *dstBlendMode = dualData->dstBlendMode;
 
     return material;
+}
+
+/* Not the SDK's: a terrain material's layer, by slot (rpmatfx.h's RpMatFXLayerSlot), as its effect 9 read it. NULL for
+   an empty slot, for a material that isn't a terrain's, and for a slot beyond the five */
+RwTexture *RpMatFXMaterialGetLayerTexture(const RpMaterial *material, RwUInt32 slot)
+{
+    const rpMatFXMaterialData *materialData;
+
+    if (slot >= rpMATFXLAYERCOUNT)
+        return NULL;
+
+    materialData = *MATFXMATERIALGETCONSTDATA(material);
+
+    if (materialData == NULL)
+        return NULL;
+
+    return materialData->layer[slot];
 }
 
 RpMaterial *RpMatFXMaterialSetUVTransformMatrices(RpMaterial *material, RwMatrix *baseTransform,

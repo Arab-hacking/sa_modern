@@ -359,6 +359,12 @@ RwRaster *ReadTextureDataRaster(RwUInt32 id, RwStream *stream, RwBool makeCubeMa
     if (!makeCubeMap)
     {
         rasExt->tex->SetMipMode(MM_LinearLinear);
+
+        // PC: a texture's anisotropy is the game's plugin value (rpanisot.c), which D3D9's driver reads when it builds
+        // the texture; RWMBR's sampler never got it, so every texture filtered by 1 whatever the settings said. The
+        // renderer's own mode is what a sampler has: mips take the high one (RQ's 8, D3D9's maximum, clamped by the
+        // device - GL does, Vulkan's is clamped in RQVKTexture.cpp's sampler)
+        rasExt->tex->SetAniso(AM_High);
     }
 
     free(info.allPixelData);
@@ -554,6 +560,10 @@ RwBool _rwOpenGLNativeTextureReadD3D9(void *streamIn, void *textureIn)
             } while (levels != 1);
 
             rasExt->tex->SetMipMode(levels == 1 ? MM_None : MM_LinearLinear);
+
+            // the anisotropy above (the native path's comment): DXT textures, which is most of the map's
+            if (levels > 1)
+                rasExt->tex->SetAniso(AM_High);
 
             free(curData);
         }

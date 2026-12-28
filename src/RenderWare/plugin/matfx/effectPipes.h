@@ -60,10 +60,16 @@ struct MatFXEffectData
     RpMatFXMaterialFlags flag;
 };
 
+/* Not the SDK's: a BR terrain material's five pictures, in the file's order - the mask's red, green and blue channels'
+   layers, the ground's own and the mask itself (rpmatfx.c's ReadExtraLayers). The renderer's blend binds them by slot
+   (RpMatFXMaterialGetLayerTexture); the material's own base texture is the fourth of them. */
+#define rpMATFXLAYERCOUNT 5
+
 struct rpMatFXMaterialData
 {
     MatFXEffectData data[rpMAXPASS];
     RpMatFXMaterialFlags flags;
+    RwTexture *layer[rpMATFXLAYERCOUNT];
 };
 
 #define MATFXMATERIALGETDATA(_material) ((rpMatFXMaterialData **)(((RwUInt8 *)(_material)) + MatFXMaterialDataOffset))

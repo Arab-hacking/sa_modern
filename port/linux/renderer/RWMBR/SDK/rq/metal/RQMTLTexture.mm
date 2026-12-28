@@ -154,8 +154,8 @@ id<MTLSamplerState> Sampler(const MTLRQTexture *tex)
                                                          : MTLSamplerMipFilterNearest;
     descriptor.sAddressMode = tex->wrapS == WM_Repeat ? MTLSamplerAddressModeRepeat : MTLSamplerAddressModeClampToEdge;
     descriptor.tAddressMode = tex->wrapT == WM_Repeat ? MTLSamplerAddressModeRepeat : MTLSamplerAddressModeClampToEdge;
-    // RQES2Texture.cpp's anisotropy: 2, or 4 for AM_High
-    descriptor.maxAnisotropy = tex->aniso == AM_High ? 4 : 2;
+    // RQES2Texture.cpp's anisotropy: 2, or 8 for AM_High (PC's, rpanisot.c; macOS allows up to 16)
+    descriptor.maxAnisotropy = tex->aniso == AM_High ? 8 : 2;
     sampler = [mtl::device newSamplerStateWithDescriptor:descriptor];
     return sampler;
 }

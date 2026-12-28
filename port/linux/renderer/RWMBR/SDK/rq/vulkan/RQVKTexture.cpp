@@ -107,11 +107,11 @@ VkSampler Sampler(const VKTexture *tex)
     info.addressModeV =
         tex->wrapT == WM_Repeat ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    // RQES2Texture.cpp's anisotropy: 2, or 4 for AM_High, where the device has it
+    // RQES2Texture.cpp's anisotropy: 2, or 8 for AM_High (PC's, rpanisot.c), where the device has it
     if (RQHasCap(RQC_Aniso))
     {
         info.anisotropyEnable = VK_TRUE;
-        info.maxAnisotropy = tex->aniso == AM_High ? 4.0f : 2.0f;
+        info.maxAnisotropy = tex->aniso == AM_High ? 8.0f : 2.0f;
         if (info.maxAnisotropy > vk::properties.limits.maxSamplerAnisotropy)
             info.maxAnisotropy = vk::properties.limits.maxSamplerAnisotropy;
     }

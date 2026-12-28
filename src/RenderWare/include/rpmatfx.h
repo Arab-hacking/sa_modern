@@ -33,6 +33,21 @@ enum RpMatFXD3D9Pipeline
 };
 typedef enum RpMatFXD3D9Pipeline RpMatFXD3D9Pipeline;
 
+/* Not the SDK's: the five landscape pictures a BR terrain material's effect 9 gives (rpmatfx.c's ReadExtraLayers), in
+   the file's order. The mask's red, green and blue channels weigh the first three, its alpha the fourth, which is the
+   material's own texture; the fifth is the mask itself, sampled over the whole terrain */
+enum RpMatFXLayerSlot
+{
+    rpMATFXLAYERRED = 0,
+    rpMATFXLAYERGREEN = 1,
+    rpMATFXLAYERBLUE = 2,
+    rpMATFXLAYERALPHA = 3,
+    rpMATFXLAYERMASK = 4,
+    rpMATFXLAYERSLOTS = 5,
+    rpMATFXLAYERFORCEENUMSIZEINT = RWFORCEENUMSIZEINT
+};
+typedef enum RpMatFXLayerSlot RpMatFXLayerSlot;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -52,6 +67,7 @@ RwReal RpMatFXMaterialGetEnvMapCoefficient(const RpMaterial *material);
 RwFrame *RpMatFXMaterialGetEnvMapFrame(const RpMaterial *material);
 RwBool RpMatFXMaterialGetEnvMapFrameBufferAlpha(const RpMaterial *material);
 RwTexture *RpMatFXMaterialGetEnvMapTexture(const RpMaterial *material);
+RwTexture *RpMatFXMaterialGetLayerTexture(const RpMaterial *material, RwUInt32 slot);
 const RpMaterial *RpMatFXMaterialGetUVTransformMatrices(const RpMaterial *material, RwMatrix **baseTransform, RwMatrix **dualTransform);
 RpMaterial *RpMatFXMaterialSetBumpMapCoefficient(RpMaterial *material, RwReal coef);
 RpMaterial *RpMatFXMaterialSetBumpMapFrame(RpMaterial *material, RwFrame *frame);

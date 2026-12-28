@@ -364,7 +364,8 @@ void RQ_Command_rqTextureAniso(char *&qData)
         glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 2.0f);
         break;
     case AM_High:
-        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 4.0f);
+        // PC's anisotropy (rpanisot.c: D3D9's maximum, 8 on the game's cards), which GL clamps to the device's own
+        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8.0f);
         break;
     }
 }
