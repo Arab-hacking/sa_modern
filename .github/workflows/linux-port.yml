@@ -175,8 +175,27 @@ jobs:
       - name: Build
         timeout-minutes: 60
         run: |
+          status=0
           $PORT_RUN 'cmake --build build/linux -j "$(nproc)" -- -k' 2>&1 | tee "$RUNNER_TEMP/build.log" \
-            | grep -vE '^\[ *[0-9]+%\] Building'
+            | grep -vE '^\[ *[0-9]+%\] Building' || status=$?
+          # a failing build's log is the run's download, which the API's log endpoint only redirects to a blob: the
+          # errors themselves are annotations too, so a glance at the run says what broke without fetching it
+          if [ "$status" -ne 0 ]; then
+            grep -E 'error:|fatal error:' "$RUNNER_TEMP/build.log" | head -40 | while IFS= read -r line; do
+              echo "::error::$line"
+            done || true
+          fi
+          exit "$status"
+
+      # the same log as an artifact, for the errors a line's annotation cuts off (a template's whole instantiation
+      # chain, the note lines under it)
+      - name: Upload the build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ matrix.packages }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/build.log
+          retention-days: 7
 
       - name: The executable
         run: |
