@@ -667,7 +667,20 @@ bool CTxdStore::GetArchiveTextureEdges(const char *pTexname, BtxEdges &edges)
 
 RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
 {
-    if (!gTextureArchives.IsOpen() || pTexname[0] == '\0')
+    if (!gTextureArchives.IsOpen())
+    {
+        // Ours: without them a model's picture can't be found and nothing says why - the first miss does
+        static bool bSaid;
+        if (!bSaid)
+        {
+            bSaid = true;
+            fprintf(stderr, "btx: the texture archives aren't open (textures\\*.bpc?), so %s and every other name "
+                            "a model asks for can't be found\n", pTexname);
+        }
+        return NULL;
+    }
+
+    if (pTexname[0] == '\0')
         return NULL;
 
     std::string name = LowerCaseName(pTexname);

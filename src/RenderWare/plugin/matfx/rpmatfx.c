@@ -1045,6 +1045,65 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
    base layer stands for the material. */
 #define rpMATFXLAYERSLOTS 5
 
+/* The names of the five slots, once per distinct set: a slot the file leaves empty keeps its place, and a material with no
+   mask has no blend to make, so which slot is empty is the whole answer to why a ground came out as one texture. Eight
+   distinct sets are enough to name a pack's. */
+#define rpMATFXREPORTEDLAYERSETS 8
+static void MatFXReportLayerSet(RwTexture *const *layer)
+{
+    static RwChar reported[rpMATFXREPORTEDLAYERSETS][5 * rpGENERICMATERIALNAMELENGTH];
+    static RwUInt32 numReported;
+    RwChar set[5 * rpGENERICMATERIALNAMELENGTH];
+    RwUInt32 slot;
+    RwUInt32 i;
+    size_t used = 0;
+
+    set[0] = '\0';
+    for (slot = 0; slot < rpMATFXLAYERSLOTS; slot++)
+    {
+        const RwChar *name = MatFXTextureName(layer[slot]);
+        size_t length = (name != NULL) ? strlen(name) : 0;
+
+        if (length > rpGENERICMATERIALNAMELENGTH - 1)
+        {
+            length = rpGENERICMATERIALNAMELENGTH - 1;
+        }
+
+        if (slot != 0)
+        {
+            set[used++] = ' ';
+        }
+
+        if (length == 0)
+        {
+            set[used++] = '-';
+        }
+        else
+        {
+            memcpy(set + used, name, length);
+            used += length;
+        }
+
+        set[used] = '\0';
+    }
+
+    for (i = 0; i < numReported; i++)
+    {
+        if (strcmp(reported[i], set) == 0)
+        {
+            return;
+        }
+    }
+
+    if (numReported >= rpMATFXREPORTEDLAYERSETS)
+    {
+        return;
+    }
+
+    strcpy(reported[numReported++], set);
+    fprintf(stderr, "matfx: five layers, R G B A(base) mask: %s\n", set);
+}
+
 static RwStream *ReadMatFXLayerMaterial(RwStream *stream, RpMaterial *material)
 {
     RwTexture *layer[rpMATFXLAYERSLOTS];
@@ -1067,6 +1126,8 @@ static RwStream *ReadMatFXLayerMaterial(RwStream *stream, RpMaterial *material)
             return NULL;
         }
     }
+
+    MatFXReportLayerSet(layer);
 
     {
         RwTexture *picture = MatFXTerrainTexture(layer[3], layer[2], layer[1], layer[0], layer[4]);
@@ -1149,16 +1210,51 @@ static RwBool TakeMatFXEffectTexture(RwStream *stream, RwInt32 priority, RwTextu
     return TRUE;
 }
 
+/* A .mod material's shape, once per distinct one: the word in the effects' place, the two slots' types and the picture it
+   ended with, or that it ended with none. One line per shape, so an untextured material says which of the places the
+   reader knows about it was expecting its picture in, and the file's own names follow it in the "no texture named" lines
+   the archives print. */
+#define rpMATFXREPORTEDMATERIALS 24
+static void MatFXReportMaterial(RwInt32 effects, RwInt32 slot0, RwInt32 slot1, const RpMaterial *material)
+{
+    static RwChar reported[rpMATFXREPORTEDMATERIALS][rpGENERICMATERIALNAMELENGTH + 32];
+    static RwUInt32 numReported;
+    RwTexture *texture = RpMaterialGetTexture((RpMaterial *)material);
+    const RwChar *name = MatFXTextureName(texture);
+    RwChar line[rpGENERICMATERIALNAMELENGTH + 32];
+    RwUInt32 i;
+
+    snprintf(line, sizeof(line), "effects %d, slots %d/%d, picture \"%s\"", (int)effects, (int)slot0, (int)slot1,
+             (name != NULL) ? name : "(none)");
+
+    for (i = 0; i < numReported; i++)
+    {
+        if (strcmp(reported[i], line) == 0)
+        {
+            return;
+        }
+    }
+
+    if (numReported >= rpMATFXREPORTEDMATERIALS)
+    {
+        return;
+    }
+
+    strcpy(reported[numReported++], line);
+    fprintf(stderr, "matfx: a .mod material: %s\n", line);
+}
+
 /* What the exporter's effects say about a material, one after the other: its bump, env and dual maps (the SDK's numbering,
    its own layout: every texture behind a present-or-not word), its emissive texture, its shader settings and its five
    landscape layers, or the generic dictionary that stands for the material altogether.
    The material's own picture is what the highest-ranked of these textures is wherever neither the dictionary nor the
    layers gave one, which is what a model whose material chunk says "no texture" has left. */
-static RwBool ReadMatFXExtraEffects(RwStream *stream, RwUInt32 end, RpMaterial *material)
+static RwBool ReadMatFXExtraEffects(RwStream *stream, RwUInt32 end, RpMaterial *material, RwInt32 effects)
 {
     RwTexture *best = NULL;
     RwInt32 bestPriority = 0;
     RwBool ok = TRUE;
+    RwInt32 types[2] = {-1, -1};
     RwUInt32 slot;
 
     for (slot = 0; ok && slot < 2; slot++)
@@ -1175,6 +1271,8 @@ static RwBool ReadMatFXExtraEffects(RwStream *stream, RwUInt32 end, RpMaterial *
             ok = FALSE;
             break;
         }
+
+        types[slot] = type;
 
         switch (type)
         {
@@ -1235,6 +1333,8 @@ static RwBool ReadMatFXExtraEffects(RwStream *stream, RwUInt32 end, RpMaterial *
     {
         RwTextureDestroy(best);
     }
+
+    MatFXReportMaterial(effects, types[0], types[1], material);
 
     return ok;
 }
@@ -1298,7 +1398,7 @@ static RwStream *MatFXMaterialStreamRead(RwStream *stream, RwInt32 binaryLength,
             return RwStreamSkip(stream, binaryLength - sizeof(RwInt32));
 
         end = stream->Type.memory.position + binaryLength - sizeof(RwInt32);
-        if (end > stream->Type.memory.nSize || !ReadMatFXExtraEffects(stream, end, material))
+        if (end > stream->Type.memory.nSize || !ReadMatFXExtraEffects(stream, end, material, (RwInt32)flags))
             return NULL;
 
         stream->Type.memory.position = end;

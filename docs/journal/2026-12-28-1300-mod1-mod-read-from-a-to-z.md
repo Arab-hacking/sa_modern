@@ -75,3 +75,19 @@ Asked for: "полностью повтори чтение .mod файлов и 
   slot.
 - Not done, and the reference has it: the dictionary's `opacityMode`/`isTwoSided`/`billboardMode` as render states, and
   `pbrEmissive`'s colour and strength. Both are renderer work, not reader work.
+
+**Added 14:05** — "текстурка не загрузилась": the reader had no way to say what it saw, so a material's whole shape is
+now one line in the log, once per distinct one, and the three places a picture can go missing say why.
+
+- `matfx: a .mod material: effects N, slots A/B, picture "name"` (or `(none)`) — `MatFXReportMaterial`, at the end of
+  `ReadMatFXExtraEffects`. A model whose `effects` word isn't 7 to 10 never reaches it, which is itself the answer for a
+  `.mod` material that came out grey.
+- `matfx: five layers, R G B A(base) mask: grass - rock sand.txt -` — `MatFXReportLayerSet`, one line per distinct set of
+  the five slot names, an empty slot as `-`. No blend without a mask, and this says whether the mask is there.
+- `btx: the texture archives aren't open (textures\*.bpc?), so NAME and every other name a model asks for can't be found`
+  — `FindArchiveTexture` used to return NULL silently when they weren't open, which is the one failure that named nothing.
+- Checked, and not the bug I first suspected: `RpMatFXMaterialFlags` is an enum 0 to 6 (`rpMATFXEFFECTDUALUVTRANSFORM` is
+  6, `rpMATFXEFFECTMAX` 7), not a bitmask, so an SDK material can't carry 7 to 10 and the branch can't take one.
+- Also checked: the exporter writes a Texture chunk the SDK's reader reads as it is (STRUCT with `filterAddressing`, then
+  two STRING chunks), and a name that isn't found comes back as NULL from `RwTextureRead`, not as a blank texture - so
+  "no texture" is a name that missed, not a picture that failed to decode.
