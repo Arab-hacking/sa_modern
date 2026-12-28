@@ -726,10 +726,17 @@ static RwStream *MatFXMaterialStreamWrite(RwStream *stream, RwInt32 binaryLength
 }
 
 /* Materials of another game's exporter (mesh/'s .mod models, Directory.h's CBpcFolder), not the SDK's: effects 7 to 10,
-   beyond rpMATFXEFFECTDUALUVTRANSFORM. 10 is a "generic" material: nine lists of named values, one after the other, whose
-   textures and colour stand in for the material's own (its struct says it has no texture, and gives a grey). The game
-   has no renderer for what else they say (normals, roughness, layers), so it's skipped. */
+   beyond rpMATFXEFFECTDUALUVTRANSFORM, each a word in the effects' own place and then the effect's data:
+    7  emissive: one texture, the last a material's base would come from;
+    8  its shader settings: four bytes, two floats and a byte, no texture at all - skipped;
+    9  five layers: R, G, B, A(base) and the mask of the terrain's blend (see ReadMatFXLayerMaterial);
+    10 a "generic" material: nine lists of named values, one after the other, whose textures and colour stand in for the
+       material's own (its struct says it has no texture, and gives a grey).
+   Anything else the game has no renderer for is skipped, its number said once. */
 #define rpMATFXEFFECTEXTRAFIRST 7
+#define rpMATFXEFFECTEXTRAEMISSIVE 7
+#define rpMATFXEFFECTEXTRASHADER 8
+#define rpMATFXEFFECTEXTRALAYERS 9
 #define rpMATFXEFFECTEXTRAGENERIC 10
 #define rpMATFXEFFECTEXTRALAST 10
 
@@ -1027,6 +1034,210 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
     return ok;
 }
 
+/* The exporter's five landscape layers (its effect 9): five slots, in the file's own order, and nothing else - the names
+   of their textures are in the TEXTURE chunks alone. The order is the blend's: slot 0 weighs red, 1 green, 2 blue, 3 is
+   the alpha channel's - the base the others go over - and 4 is the mask (MapViewerCpp's ЧТЕНИЕ_MOD/README.md, and the
+   models whose same five sit in the Generic dictionary under landscapeMapR/G/B/A + landscapeMask).
+   Each slot is a float (how much of the blend the layer takes, which no reader here uses) and a texture. An empty slot
+   keeps its place: the positions are what says which layer is which, not the order of the names that came out.
+   The picture is the game's blend of the four by their mask, as the Generic dictionary's five make it; without one, the
+   base layer stands for the material. */
+#define rpMATFXLAYERSLOTS 5
+
+static RwStream *ReadMatFXLayerMaterial(RwStream *stream, RpMaterial *material)
+{
+    RwTexture *layer[rpMATFXLAYERSLOTS];
+    RwUInt32 slot;
+
+    for (slot = 0; slot < rpMATFXLAYERSLOTS; slot++)
+    {
+        RwReal param;
+
+        layer[slot] = NULL;
+
+        if (!RwStreamReadReal(stream, &param, sizeof(RwReal)))
+        {
+            return NULL;
+        }
+        (void)param; /* how much of the blend the layer takes: the game's blend doesn't use it */
+
+        if (!_rpMatFXStreamReadTexture(stream, &layer[slot]))
+        {
+            return NULL;
+        }
+    }
+
+    {
+        RwTexture *picture = MatFXTerrainTexture(layer[3], layer[2], layer[1], layer[0], layer[4]);
+
+        if (!MatFXIsMissingTexture(picture))
+        {
+            RpMaterialSetTexture(material, picture);
+        }
+        else
+        {
+            /* its base: slot 3, or the first slot that has a texture */
+            for (slot = 3; slot < rpMATFXLAYERSLOTS; slot++)
+            {
+                if (!MatFXIsMissingTexture(layer[slot]))
+                {
+                    MatFXPromoteTexture(material, layer[slot]);
+                    break;
+                }
+            }
+
+            if (slot >= rpMATFXLAYERSLOTS)
+            {
+                for (slot = 0; slot < 3; slot++)
+                {
+                    if (!MatFXIsMissingTexture(layer[slot]))
+                    {
+                        MatFXPromoteTexture(material, layer[slot]);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    for (slot = 0; slot < rpMATFXLAYERSLOTS; slot++)
+    {
+        if (layer[slot] != NULL)
+        {
+            RwTextureDestroy(layer[slot]);
+        }
+    }
+
+    return stream;
+}
+
+/* One of the exporter's effect textures that could stand for a material's picture, and how much it deserves to against
+   the others: the smaller the number the better, as MapViewerCpp ranks them (its bump map's first texture is 30, a dual's
+   40, an env map's 70, an emissive's 80 and a bump map's normal map 90). Only the best is kept, and only its texture has
+   a reference to give back. */
+static RwBool TakeMatFXEffectTexture(RwStream *stream, RwInt32 priority, RwTexture **best, RwInt32 *bestPriority)
+{
+    RwTexture *texture = NULL;
+
+    if (!_rpMatFXStreamReadTexture(stream, &texture))
+    {
+        return FALSE;
+    }
+
+    if (!MatFXIsMissingTexture(texture))
+    {
+        if (*best == NULL || priority < *bestPriority)
+        {
+            if (*best != NULL)
+            {
+                RwTextureDestroy(*best);
+            }
+
+            *best = texture;
+            *bestPriority = priority;
+
+            return TRUE;
+        }
+    }
+
+    if (texture != NULL)
+    {
+        RwTextureDestroy(texture);
+    }
+
+    return TRUE;
+}
+
+/* What the exporter's effects say about a material, one after the other: its bump, env and dual maps (the SDK's numbering,
+   its own layout: every texture behind a present-or-not word), its emissive texture, its shader settings and its five
+   landscape layers, or the generic dictionary that stands for the material altogether.
+   The material's own picture is what the highest-ranked of these textures is wherever neither the dictionary nor the
+   layers gave one, which is what a model whose material chunk says "no texture" has left. */
+static RwBool ReadMatFXExtraEffects(RwStream *stream, RwUInt32 end, RpMaterial *material)
+{
+    RwTexture *best = NULL;
+    RwInt32 bestPriority = 0;
+    RwBool ok = TRUE;
+    RwUInt32 slot;
+
+    for (slot = 0; ok && slot < 2; slot++)
+    {
+        RwInt32 type;
+
+        if (stream->Type.memory.position >= end)
+        {
+            break;
+        }
+
+        if (!RwStreamReadInt32(stream, &type, sizeof(RwInt32)))
+        {
+            ok = FALSE;
+            break;
+        }
+
+        switch (type)
+        {
+        case 0: /* nothing */
+            break;
+        case 1: /* its bump map: a coefficient, the base texture, the normal map */
+        {
+            RwReal coefficient;
+
+            ok = RwStreamReadReal(stream, &coefficient, sizeof(RwReal)) != NULL &&
+                 TakeMatFXEffectTexture(stream, 30, &best, &bestPriority) &&
+                 TakeMatFXEffectTexture(stream, 90, &best, &bestPriority);
+        }
+        break;
+        case 2: /* its env map: a coefficient, frame-buffer alpha, the texture */
+        {
+            RwReal coefficient;
+            RwInt32 frameBufferAlpha;
+
+            ok = RwStreamReadReal(stream, &coefficient, sizeof(RwReal)) != NULL &&
+                 RwStreamReadInt32(stream, &frameBufferAlpha, sizeof(RwInt32)) != NULL &&
+                 TakeMatFXEffectTexture(stream, 70, &best, &bestPriority);
+        }
+        break;
+        case 4: /* its dual texture: two blend functions, then the texture */
+        {
+            RwInt32 blend[2];
+
+            ok = RwStreamReadInt32(stream, blend, sizeof(blend)) != NULL &&
+                 TakeMatFXEffectTexture(stream, 40, &best, &bestPriority);
+        }
+        break;
+        case rpMATFXEFFECTEXTRAEMISSIVE: /* its emissive texture: lights, the last thing a picture would come from */
+            ok = TakeMatFXEffectTexture(stream, 80, &best, &bestPriority);
+            break;
+        case rpMATFXEFFECTEXTRASHADER: /* four bytes, two floats and a byte, and no texture among them */
+            ok = RwStreamSkip(stream, 13) != NULL;
+            break;
+        case rpMATFXEFFECTEXTRALAYERS: /* the terrain's five: R, G, B, A(base), mask */
+            ok = ReadMatFXLayerMaterial(stream, material) != NULL;
+            break;
+        case rpMATFXEFFECTEXTRAGENERIC: /* the dictionary that stands for the material's own name and colour */
+            ok = ReadGenericMaterial(stream, material);
+            break;
+        default: /* a number whose data can't be measured, so neither can what follows it */
+            MatFXReportExtraEffect(type);
+            slot = 2;
+            break;
+        }
+    }
+
+    if (ok && best != NULL)
+    {
+        MatFXPromoteTexture(material, best);
+        RwTextureDestroy(best);
+    }
+    else if (best != NULL)
+    {
+        RwTextureDestroy(best);
+    }
+
+    return ok;
+}
+
 /* Accepted as the original's: classes U and T, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2316). libGTASA's rows
    can't tell `if (texture)` from `texture != NULL` (rwnull, below), and VC6 rejects Android's bare form; any 3 to 8
    explicit comparisons give the same bytes (idavc6, below), so which tests are spelled out is open.
@@ -1075,19 +1286,14 @@ static RwStream *MatFXMaterialStreamRead(RwStream *stream, RwInt32 binaryLength,
     /* not the SDK's: see ReadGenericMaterial. The material keeps no effect */
     if ((RwUInt32)flags >= rpMATFXEFFECTEXTRAFIRST && (RwUInt32)flags <= rpMATFXEFFECTEXTRALAST)
     {
-        RwInt32 effect;
         RwUInt32 end;
 
         if (stream->type != rwSTREAMMEMORY || binaryLength < 2 * (RwInt32)sizeof(RwInt32))
             return RwStreamSkip(stream, binaryLength - sizeof(RwInt32));
 
         end = stream->Type.memory.position + binaryLength - sizeof(RwInt32);
-        if (end > stream->Type.memory.nSize || !RwStreamReadInt32(stream, &effect, sizeof(RwInt32)))
+        if (end > stream->Type.memory.nSize || !ReadMatFXExtraEffects(stream, end, material))
             return NULL;
-        if (effect == rpMATFXEFFECTEXTRAGENERIC && !ReadGenericMaterial(stream, material))
-            return NULL;
-        else if (effect != rpMATFXEFFECTEXTRAGENERIC)
-            MatFXReportExtraEffect(effect); /* its textures are left out: said once by number, so the log names it */
 
         stream->Type.memory.position = end;
         return stream;

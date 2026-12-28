@@ -1,0 +1,77 @@
+# 2026-12-28: a .mod read from A to Z - the whole MatFX menu, and the container checked against the reference
+
+Asked for: "полностью повтори чтение .mod файлов и btx, от а до я, полностью", with the reference attached again - the
+1.8.8 sources plus a new `ЧТЕНИЕ_MOD/` (README, example output, and a `mod_read` utility over `formats.cpp`/`rwformat.cpp`).
+
+**Learned** (the reference's own reading of a `.mod`, `ЧТЕНИЕ_MOD/README.md` + `formats.cpp`/`rwformat.cpp`)
+
+- The container is a DFF behind TEA: 28-byte header (`0xAB921033`, the DFF's length, the number of `0x800`-byte blocks
+  at the front that are encrypted), 8 rounds of delta `0x9E3779B9` with four keys, little-endian v0/v1. The tail past a
+  declared length isn't data; a block count past the data's is clamped to the whole blocks there are.
+- Inside is the ordinary DFF: Clump, FrameList, GeometryList, Atomic. Geometry counts and `numTexCoordSets` are in the
+  struct's flags (bits 16-23, `TEXTURED2`/`TEXTURED` when zero), bit 24 is native geometry, whose triangles live in the
+  BinMesh plugin (0x50E) instead of the stream - the exporter writes some of both.
+- A material says `textured = 0` and keeps its texture in the plugin list: MatFX `0x120`, which is `[u32 effectsType]`
+  then two slots of `[u32 type][data]`. The exporter's types: 0 none, 1 bump (`f32`, `present+texture`, `present+texture`),
+  2 env (`f32`, `int32`, `present+texture`), 4 dual (`int32`, `int32`, `present+texture`), 7 emissive
+  (`present+texture`), 8 thirteen bytes of shader settings, 9 the five landscape layers (`f32` + `present+texture`, five
+  times), 10 the generic dictionary of nine lists.
+- The five layers are positional: slot 0 weighs red, 1 green, 2 blue, 3 is the base the rest go over, 4 the mask. An empty
+  slot keeps its place, and the `param` before each texture is written by the exporter but used by nobody. The reference
+  says the same five sit in the dictionary of other models as `landscapeMapR/G/B/A` + `landscapeMask`, which is the order
+  the port had already taken from the names.
+- Where the base picture comes from, in the reference's order: the material chunk, then the dictionary's
+  `diffuseTex`/`albedoTex`/`baseColorTex`/`colorTex`/first slot/`textures2`, then `landscapeMapA`, then the five layers,
+  then the best effect texture (bump 30, dual 40, layers 50+, env 70, emissive 80, normal map 90).
+- The reference also reads `opacityMode`, `isTwoSided`, `billboardMode`, `pbrEmissive` with `emissionColor`/`strength`
+  and `materialName`/`pbrTerrain` out of the dictionary, and it skips nine named slots outright (`normalsTex`,
+  `roughnessTex`, `metalnessTex`, `aoTex`, `reflectanceTex`, `heightsTex`, `translucencyTex`, `interiorsTex`,
+  `landMaskTex`).
+
+**Done**
+
+- `rpmatfx.c`: the exporter's plugin is now read whole - both slots, types 0/1/2/4/7/8/9/10 - instead of only the generic
+  dictionary, and the material's picture comes from the best-ranked texture the effects name when neither the dictionary
+  nor the layers gave one (`TakeMatFXEffectTexture`, `ReadMatFXExtraEffects`). Type 9 is `ReadMatFXLayerMaterial`: five
+  positional slots into `MatFXTerrainTexture(slot3, slot2, slot1, slot0, slot4)`, so a model whose layers are only there
+  now gets the same blended ground as one that keeps them in the dictionary, and its base layer when there's no mask.
+  Type 8 is skipped by its thirteen bytes, and a type with no known layout stops the slot walk and says its number once.
+- `port/linux/tests/mod_decrypt.cpp`: the container against the reference's own `decryptMod` (ported verbatim into the
+  test), on ten files - the packs' 10-block shape, no blocks, a block count past the data's, a declared length past the
+  file's and short of it, a length that isn't a block's multiple, a five-byte DFF, a DFF with no magic, a file shorter
+  than the header, and a header alone.
+- `port/linux/CMakeLists.txt`: `mod_decrypt_test`, with `streaming.cpp`'s decryption written out as a source of its own
+  (from `#define MOD_MAGIC` to the comment after it), as the BTX section already is.
+- `docs/mod-files.md`: the A-to-Z write-up - container and TEA with the code side by side, the DFF's chunks, geometry
+  flags and BinMesh, the material's struct and `textured = 0`, the MatFX menu table, the dictionary's nine lists and the
+  names the port uses, the five layers and their order, the base-picture priority chain, where names come from, what to
+  log when something isn't found, and a checklist.
+- `docs/btx-textures.md`: its material section now says both readings of the five layers are read (the dictionary's names
+  and effect 9's positions), instead of saying effect 9 is skipped.
+
+**Tested**
+
+- `mod_decrypt_test`: 10 checks, 0 failed - the port's `DecryptModel` and the reference's `decryptMod` agree byte for
+  byte on every file, including the clamps and the files that aren't encrypted at all.
+- `btx_blend` still 34 checks, 0 failed; `ctest -R "mod_decrypt|btx_blend"` 2 of 2 passed.
+- `gcc -std=gnu99 -fsyntax-only` on `rpmatfx.c` clean (the new readers are C89-shaped: declarations at block starts).
+
+**Decided**
+
+- Effect 9's reading is the reference's, positions and all; the `param` stays unused, as in both readers, and a slot the
+  material doesn't have keeps its place rather than shifting the rest.
+- The effect textures are candidates with the reference's ranking, not immediate replacements: the dictionary's base and
+  the layers' picture still win where they exist (`MatFXPromoteTexture` only fills a material that has no picture).
+- `opacityMode`, `isTwoSided`, `billboardMode` and `pbrEmissive` are read by the reference and not applied here: the
+  port's blending comes from the texture's alpha (entry `btx7`) and its culling from the material's render states, which
+  is a piece of the renderer rather than of the reading. Said in `docs/mod-files.md` where the keys are listed.
+- The container's reader is left as the port has it (decrypt in place, zero the tail): its output is the same DFF the
+  reference returns, and the test now says so instead of a comment.
+
+**Next**
+
+- The user's rebuild: a model whose ground was one flat texture because its layers sat in MatFX 9 should now blend like
+  the dictionary ones; if a material still comes out untextured, the log's `matfx:` lines name the effect number or the
+  slot.
+- Not done, and the reference has it: the dictionary's `opacityMode`/`isTwoSided`/`billboardMode` as render states, and
+  `pbrEmissive`'s colour and strength. Both are renderer work, not reader work.

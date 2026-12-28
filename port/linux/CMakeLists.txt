@@ -770,6 +770,28 @@ set_property(SOURCE tests/btx_blend.cpp PROPERTY COMPILE_OPTIONS "-std=gnu++11;-
 target_include_directories(btx_blend_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${GTASA_RW_INCLUDE})
 add_test(NAME btx_blend COMMAND btx_blend_test)
 
+# A .mod model's container: the TEA-encrypted DFF the mesh/ archives' models come in (streaming.cpp's DecryptModel), against
+# the same read as the reference program does it (MapViewerCpp 1.8.8's formats.cpp, decryptMod(), ported into the test as
+# the second reader). The section is written out of streaming.cpp the way the BTX one is, so the test drives the code the
+# game runs
+set(MOD_SECTION ${CMAKE_CURRENT_BINARY_DIR}/mod_section.cpp)
+file(READ ${ROOT}/src/Game/Renderer/streaming.cpp MOD_SOURCE)
+string(FIND "${MOD_SOURCE}" "#define MOD_MAGIC 0xAB921033" MOD_START)
+string(FIND "${MOD_SOURCE}" "// Not PC's: while a file from mesh/ is converted" MOD_END)
+if(MOD_START EQUAL -1 OR MOD_END EQUAL -1 OR MOD_END LESS MOD_START)
+  message(FATAL_ERROR "port/linux: streaming.cpp's .mod decryption isn't where mod_decrypt_test looks for it")
+endif()
+math(EXPR MOD_LENGTH "${MOD_END} - ${MOD_START}")
+string(SUBSTRING "${MOD_SOURCE}" ${MOD_START} ${MOD_LENGTH} MOD_SECTION_TEXT)
+file(WRITE ${MOD_SECTION} "${MOD_SECTION_TEXT}")
+unset(MOD_SOURCE)
+unset(MOD_SECTION_TEXT)
+add_executable(mod_decrypt_test tests/mod_decrypt.cpp ${MOD_SECTION})
+set_source_files_properties(${MOD_SECTION} PROPERTIES HEADER_FILE_ONLY TRUE)
+set_property(SOURCE tests/mod_decrypt.cpp PROPERTY COMPILE_OPTIONS "-std=gnu++11;-w")
+target_include_directories(mod_decrypt_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+add_test(NAME mod_decrypt COMMAND mod_decrypt_test)
+
 # The CD stream's reads of no sectors (files that no image has): however many in a row, a later read isn't lost.
 # cdstream_linux.cpp as it is, on an image the test makes
 add_executable(cdstream_test tests/cdstream.cpp platform/cdstream_linux.cpp platform/win32.cpp)
