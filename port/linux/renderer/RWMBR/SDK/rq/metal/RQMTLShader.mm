@@ -51,7 +51,10 @@ const char *const vectorNames[SCV_MAX] = {
     "WaterSpecs", "PCEnvU", "PCEnvV", "PCEnvW", "PCEnvCombine", "PCSpecDirection", "PCSpecColor", "PCSpecLight",
     "DirLight4DiffuseColor", "DirLight4Direction", "DirLight5DiffuseColor", "DirLight5Direction",
     "DirLight6DiffuseColor", "DirLight6Direction", "DirLight7DiffuseColor", "DirLight7Direction", "PCMaterialColor",
-    "AlphaTestRef"};
+    "AlphaTestRef",
+    // PC: a landscape material's blend (RQShader::BuildTerrainSource). This backend binds none of the three - its units
+    // stop at EnvMap's, and the emulator builds no landscape program on it - but every entry below has to be a name
+    "TerrainTile", "TerrainMaskAlpha", "TerrainBlendMode"};
 const char *const matrixNames[SCM_MAX] = {"ProjMatrix", "ViewMatrix", "ObjMatrix", "NormalMatrix"};
 
 // the functions by their Vulkan GLSL, the render queue's thread's and the background compile's (functionsMutex). Never
