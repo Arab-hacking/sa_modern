@@ -112,7 +112,7 @@ are what missed: either the block never took the exporter's path or nothing answ
   So a `five layers …` line from the port should read those five names, and if it reads `- - - - -` the block never got
   there, which the shape line above it answers.
 
-**Added 14:35** — the user sent sources again (`Game.txt` = a zip of the project's `Game/`, `MapViewerCpp-исходники-1.8.8.txt`
+**Added 13:37** — the user sent sources again (`Game.txt` = a zip of the project's `Game/`, `MapViewerCpp-исходники-1.8.8.txt`
 = the viewer one version on, `ТЕКСТУРЫ_РАЗБОР.md` = its own history of the texture fixes) and said: the code that reads
 `.mod` and BTX correctly is in them, copy it into ours.
 
