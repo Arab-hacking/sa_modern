@@ -55,3 +55,20 @@ and the mask, each behind a float that says how much of the layer the blend take
   (`mix(res, cX, wX)` with the mask's alpha channel only when the `.btx` has one), layers
   tiled per landscape cell and the mask taken once per cell. That is a renderer change
   (RWMBR shader plus the pipeline that binds five textures), so it's a step of its own.
+
+## The slot's flag: the exporter's effect 9 has none (added 15:20)
+
+`_rpMatFXStreamReadTexture` reads a `RwBool` "present" word before the texture's chunk. The SDK's own files do have it;
+the exporter's effect 9 does not: the reference's reader takes a float and then the chunk (`rwformat.cpp`, case 9), and
+the models' bytes show it — `06 00 00 00` (rwID_TEXTURE) where the flag would be. Read as a flag, that 6 says "present",
+the chunk search then starts at the length word, finds `type = 0x48`, and skips 0x1803FFFF bytes: past the end of the
+stream, `MatFXMaterialStreamRead` fails, `_rpMaterialListStreamRead` fails, and the whole model is lost — so the tiles
+vanished rather than merely losing their pictures. Effects 1, 2, 4 and 7 do carry the flag (the same reader's cases
+1/2/4/7), so only the layer slots needed the new shape.
+
+`ReadExtraTexture` tells the two apart by the first word: `rwID_TEXTURE` means the chunk's type has just been read and
+its header's rest follows (`_rwMark`'s length and library id, babinary.c), another non-zero word is the SDK's flag (the
+chunk is found whole), and 0 is an empty slot. Effect 9's five slots and effect 7's one texture both read through it.
+
+`MatFXPromoteTexture` also lost its `RwTextureAddRef`: `RpMaterialSetTexture` already takes a reference of its own
+(`world/bamateri.c`: `texture->refCount++`), so each promoted texture was keeping its rasters alive for good.

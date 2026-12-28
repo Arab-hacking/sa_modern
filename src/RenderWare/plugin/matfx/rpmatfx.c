@@ -767,13 +767,14 @@ static RwBool MatFXIsMissingTexture(RwTexture *texture)
            (RwTextureGetName(texture) && strcmp(RwTextureGetName(texture), "missing_checker") == 0);
 }
 
-/* an effect's own texture becomes the material's base when it has none of its own (or only the checker) */
+/* An effect's own texture becomes the material's base when it has none of its own (or only the checker). The material
+   takes its own reference inside RpMaterialSetTexture (world/bamateri.c: texture->refCount++), so the effect's is the
+   caller's to release: a second reference here would keep every promoted texture's rasters alive for good */
 static void MatFXPromoteTexture(RpMaterial *material, RwTexture *texture)
 {
     if (!MatFXIsMissingTexture(texture) && MatFXIsMissingTexture(RpMaterialGetTexture(material)))
     {
         RpMaterialSetTexture(material, texture);
-        RwTextureAddRef(texture);
     }
 }
 
@@ -944,6 +945,56 @@ static void MatFXPromoteBase(RpMaterial *material, RwTexture *const *order, RwUI
         }
 }
 
+/* A slot's texture, in either of the two shapes the files have. The SDK's paths give a flag first - 1 with the
+   texture's chunk after it, 0 for a slot without one - and the exporter's effects give the chunk at once, with its type
+   (rwID_TEXTURE, 6) where the flag would be: the reference's reader of effect 9 has no flag at all, a float and then the
+   chunk (rwformat.cpp, case 9), and the models' slots begin 06 00 00 00. The first word therefore says which shape it
+   is; once the chunk's type has been read, what is left of its header is the length and the library's id (_rwMark's two
+   words, babinary.c), and the texture is read from after them, as the SDK's own paths read it */
+static RwStream *ReadExtraTexture(RwStream *stream, RwTexture **texture)
+{
+    RwInt32 first;
+
+    *texture = NULL;
+
+    if (!RwStreamReadInt32(stream, &first, sizeof(RwInt32)))
+        return NULL;
+
+    if (first == (RwInt32)rwID_TEXTURE)
+    {
+        RwInt32 rest[2];
+
+        if (!RwStreamReadInt32(stream, rest, sizeof(rest)))
+            return NULL;
+    }
+    else if (first != 0)
+    {
+        if (!RwStreamFindChunk(stream, rwID_TEXTURE, NULL, NULL))
+            return NULL;
+    }
+    else
+    {
+        return stream;  /* a slot the export left empty */
+    }
+
+    *texture = RwTextureStreamRead(stream);
+
+    if (*texture == NULL)
+    {
+        RwError err;
+
+        RwErrorGet(&err);
+
+        if (err.errorCode != E_RW_NOERROR && err.errorCode != E_RW_READTEXMASK)
+        {
+            RwErrorSet(&err);
+            return NULL;
+        }
+    }
+
+    return stream;
+}
+
 /* effect 7: a present flag and a texture (BR's emissive material) */
 static RwBool ReadExtraEmissive(RwStream *stream, RpMaterial *material)
 {
@@ -952,7 +1003,7 @@ static RwBool ReadExtraEmissive(RwStream *stream, RpMaterial *material)
 
     texture = NULL;
 
-    ok = _rpMatFXStreamReadTexture(stream, &texture) != NULL;
+    ok = ReadExtraTexture(stream, &texture) != NULL;
 
     if (ok)
         MatFXPromoteBase(material, &texture, 1);
@@ -981,7 +1032,7 @@ static RwBool ReadExtraLayers(RwStream *stream, RpMaterial *material)
 
     for (i = 0; ok && i < rpEXTRALAYERCOUNT; i++)
     {
-        ok = RwStreamReadReal(stream, &param, sizeof(RwReal)) && _rpMatFXStreamReadTexture(stream, &layers[i]) != NULL;
+        ok = RwStreamReadReal(stream, &param, sizeof(RwReal)) && ReadExtraTexture(stream, &layers[i]) != NULL;
     }
 
     if (ok)
