@@ -912,6 +912,9 @@
     <ClCompile Include="..\..\src\Game\Pipes\CarFXRenderer.cpp">
       <Filter>src\Game\Pipes</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\Game\Pipes\TerrainLayers.cpp">
+      <Filter>src\Game\Pipes</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\Game\Pipes\CustomBuildingRenderer.cpp">
       <Filter>src\Game\Pipes</Filter>
     </ClCompile>
@@ -2072,6 +2075,9 @@
       <Filter>src\Game\Peds</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Pipes\CarFXRenderer.h">
+      <Filter>src\Game\Pipes</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\Game\Pipes\TerrainLayers.h">
       <Filter>src\Game\Pipes</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Pipes\CustomBuildingRenderer.h">

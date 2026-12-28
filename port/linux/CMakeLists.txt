@@ -724,6 +724,14 @@ target_link_libraries(timer_helpers_test PRIVATE gtasa_port_flags)
 target_include_directories(timer_helpers_test PRIVATE ${ROOT}/src/Game)
 add_test(NAME timer_helpers COMMAND timer_helpers_test)
 
+# A landscape material's four layers (src/Game/Pipes/TerrainLayers.cpp): the weights a mask texel gives, the four ways
+# of mixing by them and the shader's own text, against the numbers the viewer gets from the same data — a black mask is
+# the base layer, the red channel alone is the red slot's layer
+add_executable(terrain_layers_test tests/terrain_layers.cpp ${ROOT}/src/Game/Pipes/TerrainLayers.cpp)
+target_link_libraries(terrain_layers_test PRIVATE gtasa_port_flags)
+target_include_directories(terrain_layers_test PRIVATE ${ROOT}/src/Game)
+add_test(NAME terrain_layers COMMAND terrain_layers_test)
+
 # The skin pipeline's reinstance (#4848): skinmbr.cpp as it is, its calls stubbed in the test, which locks an instanced
 # 4-weight skinned geometry and checks the array drawn after the reinstance holds the same vertex bytes
 if(TARGET gtasa_renderer AND GL_BACKEND_FOUND)

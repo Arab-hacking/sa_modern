@@ -412,6 +412,7 @@
     <ClCompile Include="..\..\src\Game\Peds\PopCycle.cpp" />
     <ClCompile Include="..\..\src\Game\Peds\Population.cpp" />
     <ClCompile Include="..\..\src\Game\Pipes\CarFXRenderer.cpp" />
+    <ClCompile Include="..\..\src\Game\Pipes\TerrainLayers.cpp" />
     <ClCompile Include="..\..\src\Game\Pipes\CustomBuildingRenderer.cpp" />
     <ClCompile Include="..\..\src\Game\Pipes\MBR\CustomBuildingDNPipeline.cpp">
       <ForcedIncludeFiles>$(MSBuildProjectDirectory)\..\..\port\windows\renderer\render_set_names.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
@@ -829,6 +830,7 @@
     <ClInclude Include="..\..\src\Game\Peds\PopCycle.h" />
     <ClInclude Include="..\..\src\Game\Peds\population.h" />
     <ClInclude Include="..\..\src\Game\Pipes\CarFXRenderer.h" />
+    <ClInclude Include="..\..\src\Game\Pipes\TerrainLayers.h" />
     <ClInclude Include="..\..\src\Game\Pipes\CustomBuildingRenderer.h" />
     <ClInclude Include="..\..\src\Game\Pipes\MBR\CustomBuildingDNPipeline.h" />
     <ClInclude Include="..\..\src\Game\Pipes\MBR\CustomBuildingPipeline.h" />
