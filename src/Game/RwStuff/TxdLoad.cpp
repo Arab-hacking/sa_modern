@@ -370,12 +370,15 @@ bool CreateTxdImageForVideoCard()
 
 namespace
 {
-// the BTX flags
+// the BTX flags: 0x02 says the picture has an alpha channel, and 0x0C (either bit) picks the plain path below whatever
+// glType says - the flag word's own way of saying the same thing, as MapViewerCpp's reader takes it
 const uint32 BTX_HAS_ALPHA = 0x02;
+const uint32 BTX_PLAIN = 0x0C;
 
 const uint32 KTX_HEADER_SIZE = 64;
 const uint32 KTX_ENDIANNESS = 0x04030201;
-const uint32 KTX_MAX_TEXTURE_SIZE = 4096;
+const uint32 KTX_MAX_TEXTURE_SIZE = 8192;  // KTX_MAX_SIZE in MapViewerCpp's reader
+const uint32 KTX_MAX_LEVELS = 16;          // more than a 1 x 1-down chain of any texture the packs have
 
 // the OpenGL enums KTX names its formats with
 enum
@@ -387,6 +390,8 @@ enum
     KTX_UNSIGNED_SHORT_5_6_5_REV = 0x8364,
     KTX_RGB = 0x1907,
     KTX_RGBA = 0x1908,
+    KTX_RGB8 = 0x8051,
+    KTX_RGBA8 = 0x8058,
     KTX_ASTC_FIRST = 0x93B0,  // RGBA_ASTC_4x4, then the other 13 block sizes
     KTX_ASTC_SRGB_FIRST = 0x93D0
 };
@@ -1765,13 +1770,13 @@ bool ReadBtxHeader(const uint8 *pFile, uint32 size, BtxHeader &header, std::stri
 
     pWhy = "its size isn't one the game can use";
     if (header.width == 0 || header.height == 0 || header.width > KTX_MAX_TEXTURE_SIZE ||
-        header.height > KTX_MAX_TEXTURE_SIZE || numFaces > 1)
+        header.height > KTX_MAX_TEXTURE_SIZE || numFaces > 1 || header.numLevels > KTX_MAX_LEVELS)
         return false;
     pWhy = "its pixel format isn't one the game reads";
-    // a plain RGB8 can be named by its internal format instead of glFormat (BR does this)
-    if (format.type == KTX_UNSIGNED_BYTE && (internalFormat == 0x8051 || internalFormat == 0x1907))
-        format.format = KTX_RGB;
-    if (format.type == 0)
+    // The flags word's 0x0C bits and a non-zero glType both say the picture is plain pixels; a glType of 0 with those
+    // bits clear is a compressed one (MapViewerCpp's reader takes it the same way)
+    const bool bPlain = (BtxGet32(pFile) & BTX_PLAIN) != 0 || format.type != 0;
+    if (!bPlain)
     {
         uint32 blockSize = internalFormat - KTX_ASTC_FIRST;
         if (blockSize >= 14)
@@ -1809,6 +1814,7 @@ bool ReadBtxHeader(const uint8 *pFile, uint32 size, BtxHeader &header, std::stri
             // the other schemes BR packs come in, by their glInternalFormat (sRGB spellings beside the plain ones)
             switch (internalFormat)
             {
+            case 0x83F0:
             case 0x83F1:
             case 0x8C4C:
                 format.compressed = KTXC_BC1;
@@ -1874,16 +1880,25 @@ bool ReadBtxHeader(const uint8 *pFile, uint32 size, BtxHeader &header, std::stri
             }
         }
     }
-    else if (!(format.type == KTX_UNSIGNED_BYTE && (format.format == KTX_RGB || format.format == KTX_RGBA)) &&
-             format.type != KTX_UNSIGNED_SHORT_4_4_4_4 && format.type != KTX_UNSIGNED_SHORT_5_5_5_1 &&
-             format.type != KTX_UNSIGNED_SHORT_5_6_5 && format.type != KTX_UNSIGNED_SHORT_5_6_5_REV)
+    else
     {
-        char buffer[128];
-        snprintf(buffer, sizeof(buffer),
-                 "its pixel format isn't one the game reads (glType %u, glFormat %u, glInternalFormat 0x%X)",
-                 format.type, format.format, internalFormat);
-        pWhy = buffer;
-        return false;
+        // a plain picture named by its internal format instead of glFormat (BR does this): RGB8 and RGBA8
+        if (format.type == KTX_UNSIGNED_BYTE && format.format != KTX_RGBA && internalFormat == KTX_RGBA8)
+            format.format = KTX_RGBA;
+        else if (format.type == KTX_UNSIGNED_BYTE && format.format == 0 &&
+                 (internalFormat == KTX_RGB8 || internalFormat == KTX_RGB))
+            format.format = KTX_RGB;
+        if (!(format.type == KTX_UNSIGNED_BYTE && (format.format == KTX_RGB || format.format == KTX_RGBA)) &&
+            format.type != KTX_UNSIGNED_SHORT_4_4_4_4 && format.type != KTX_UNSIGNED_SHORT_5_5_5_1 &&
+            format.type != KTX_UNSIGNED_SHORT_5_6_5 && format.type != KTX_UNSIGNED_SHORT_5_6_5_REV)
+        {
+            char buffer[128];
+            snprintf(buffer, sizeof(buffer),
+                     "its pixel format isn't one the game reads (glType %u, glFormat %u, glInternalFormat 0x%X)",
+                     format.type, format.format, internalFormat);
+            pWhy = buffer;
+            return false;
+        }
     }
 
     pWhy = "it's cut short";
@@ -1990,24 +2005,25 @@ bool BtxDecode(const uint8 *pFile, uint32 size, std::vector<uint8> &chunk, std::
     {
         uint32 fileSize = format.LevelSize(levelWidth, levelHeight);
         const uint32 storedSize = pFileEnd - pLevel >= 4 ? BtxGet32(pLevel) : 0;
+        const uint32 available = pFileEnd - pLevel >= 4 ? (uint32)(pFileEnd - pLevel) - 4 : 0;
         header.format.rowPitch = 0;
-        bool bLevelFromFile = level < numFileLevels && pFileEnd - pLevel >= 4 &&
-                              (uint32)(pFileEnd - pLevel) - 4 >= fileSize;
-        if (bLevelFromFile && !format.blockWidth && !format.compressed)
+        bool bLevelFromFile = level < numFileLevels && pFileEnd - pLevel >= 4;
+        if (bLevelFromFile && !format.blockWidth && !format.compressed && storedSize < fileSize)
         {
-            // a plain level's rows may be unpadded where KTX's alignment would pad them (BR does this too)
+            // a plain level's rows may be unpadded where KTX's alignment would pad them (BR does this too): the level
+            // is then its pixels' own size, and its rows are read that close together
             const uint32 pixelSize = format.type != KTX_UNSIGNED_BYTE ? 2 : format.format == KTX_RGB ? 3 : 4;
             const uint32 unpadded = levelWidth * pixelSize * levelHeight;
-            if (storedSize < fileSize && storedSize >= unpadded)
+            if (storedSize >= unpadded && available >= unpadded)
             {
                 header.format.rowPitch = levelWidth * pixelSize;
                 fileSize = unpadded;
             }
-            else if (storedSize < fileSize)
+            else
                 bLevelFromFile = false;
         }
-        else if (bLevelFromFile)
-            bLevelFromFile = storedSize >= fileSize;
+        else if (bLevelFromFile && (storedSize < fileSize || available < fileSize))
+            bLevelFromFile = false;
         bFromFile = bFromFile && bLevelFromFile;
         if (level == 0 && !bFromFile)
             return false;
@@ -2109,10 +2125,6 @@ const uint32 BTX_BLEND_LAYER_REPEAT = 8;
 // the ground's texels come out 2 cm instead of 1. What it costs is the picture: 2048 x 2048 is 2.7 MB of DXT1 levels,
 // 300 ms to make on the thread that makes them (1024 would be 80 ms, and half the detail)
 const uint32 BTX_BLEND_MAX_SIZE = 2048;
-
-// a texel of the mask is one of these (0 to 255), and the four of them weigh one texel of the blend: below this sum the
-// mask has no weight left and the first layer stands alone (the shader's 0.02 of a whole, 4 * 255 * 0.02)
-const uint32 BTX_BLEND_EMPTY_WEIGHT = 20;
 
 // one source picture of the blend: its first level as 8-bit RGBA
 struct BtxBlendSource
@@ -2321,41 +2333,36 @@ bool BtxBlend(const BtxLayer layers[4], const BtxLayer &mask, std::vector<uint8>
         for (uint32 x = 0; x < width; x++)
         {
             const float u = ((float)x + 0.5f) / (float)width;
-            uint8 maskTexel[4], weight[4];
-            uint32 sum = 0;
+            uint8 maskTexel[4];
 
-            // a layer is weighed by the mask's channel of its own letter: landscapeMapR by red, G by green, B by blue
-            // and A by alpha. The packs' ground is grass in R and the sand and rock the seabed and the shore show in A,
-            // so the letters are the channels and not the order the layers are listed in
+            // A layer is weighed by the mask's channel of its own letter: landscapeMapR by red, G by green, B by blue.
+            // The packs' ground is grass in R and the sand and rock the seabed and the shore show in A, so the letters
+            // are the channels and not the order the layers are listed in.
+            //
+            // The picture is what MapViewerCpp's MODEL_FS draws in the mode it says the game uses ("база A, поверх B->G->R",
+            // its mode 2): layer A is the ground itself, and B, G and R are laid over it in that order, each by its own
+            // channel's weight. Nothing is divided by the weights' sum: the mask's dark side is what lets the base
+            // through, and a mask that is 5 of 255 red (the packs' ground is mostly that dark) leaves it showing, where
+            // the sum-normalised average (the shader's mode 0, what this blend did before) blew such a mask's noise up
+            // to a whole layer and drew the ground with ragged spots. The alpha channel weighs nothing in this mode -
+            // A is the base the other three go over - so a mask without one needs no special case either
             BtxSampleSource(maskSource, u, v, maskFootU, maskFootV, maskTexel);
-            weight[0] = maskTexel[3];  // layer A
-            weight[1] = maskTexel[2];  // layer B
-            weight[2] = maskTexel[1];  // layer G
-            weight[3] = maskTexel[0];  // layer R
-            for (uint32 i = 0; i < 4; i++)
-                sum += weight[i];
 
             uint8 *pTo = &pixels[(y * width + x) * 4];
             const size_t tileAt = tileRow + tileColumn;
-            if (sum <= BTX_BLEND_EMPTY_WEIGHT)
+            const uint8 *pBase = &tiles[0][tileAt];
+            for (uint32 c = 0; c < 3; c++)
+                pTo[c] = pBase[c];
+            // B, G, then R: a layer the material doesn't have is in its tile as the first one, so its weight changes
+            // nothing, and a weight of 0 is left out rather than mixed
+            for (uint32 i = 1; i < 4; i++)
             {
-                // the mask has no weight here: the first layer alone, as the shader does
-                const uint8 *texel = &tiles[0][tileAt];
+                const uint32 weight = maskTexel[3 - i];  // layer B's is blue, G's green, R's red
+                if (weight == 0)
+                    continue;
+                const uint8 *texel = &tiles[i][tileAt];
                 for (uint32 c = 0; c < 3; c++)
-                    pTo[c] = texel[c];
-            }
-            else
-            {
-                uint32 colour[3] = {0, 0, 0};
-                for (uint32 i = 0; i < 4; i++)
-                {
-                    // a layer the material doesn't have is in its tile as the first one, so its weight changes nothing
-                    const uint8 *texel = &tiles[i][tileAt];
-                    for (uint32 c = 0; c < 3; c++)
-                        colour[c] += weight[i] * texel[c];
-                }
-                for (uint32 c = 0; c < 3; c++)
-                    pTo[c] = (uint8)((colour[c] + sum / 2) / sum);
+                    pTo[c] = (uint8)((pTo[c] * (255 - weight) + texel[c] * weight + 127) / 255);
             }
             pTo[3] = 255;  // the ground is opaque
 

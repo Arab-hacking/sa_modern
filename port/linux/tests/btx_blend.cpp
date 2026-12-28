@@ -44,6 +44,8 @@ struct BtxLayer
 
 static int failures;
 
+static void CheckBool(const char *what, bool ok, const char *detail);
+
 // ---- BTX files to blend: KTX 1.1, one plain RGBA8 level, behind the flags word a BTX file starts with ----
 
 static void Put32(std::vector<uint8> &to, uint32 v)
@@ -83,6 +85,33 @@ static std::vector<uint8> BtxFile(uint32 width, uint32 height, uint32 flags, voi
             pixel(x, y, texel);
             file.insert(file.end(), texel, texel + 4);
         }
+    return file;
+}
+
+// a BTX file of one level of any format: the flags word and the header's own fields as given, then the level's size word
+// and its bytes. A check names the format it builds, so a level of blocks needs no pixels' worth of data
+static std::vector<uint8> KtxFile(uint32 flags, uint32 glType, uint32 glFormat, uint32 glInternal, uint32 width,
+                                  uint32 height, uint32 numLevels, const std::vector<uint8> &level0)
+{
+    std::vector<uint8> file;
+    Put32(file, flags);
+    static const uint8 ktxIdentifier[12] = {0xAB, 'K', 'T', 'X', ' ', '1', '1', 0xBB, '\r', '\n', 0x1A, '\n'};
+    file.insert(file.end(), ktxIdentifier, ktxIdentifier + 12);
+    Put32(file, 0x04030201);  // endianness
+    Put32(file, glType);
+    Put32(file, 1);  // glTypeSize
+    Put32(file, glFormat);
+    Put32(file, glInternal);
+    Put32(file, glFormat);  // glBaseInternalFormat
+    Put32(file, width);
+    Put32(file, height);
+    Put32(file, 0);       // pixelDepth
+    Put32(file, 0);       // numberOfArrayElements
+    Put32(file, 1);       // numberOfFaces
+    Put32(file, numLevels);
+    Put32(file, 0);       // bytesOfKeyValueData
+    Put32(file, (uint32)level0.size());
+    file.insert(file.end(), level0.begin(), level0.end());
     return file;
 }
 
@@ -203,6 +232,294 @@ static bool Near(const uint8 *texel, uint8 r, uint8 g, uint8 b)
            texel[1] <= g + tolerance && texel[2] >= b - tolerance && texel[2] <= b + tolerance;
 }
 
+// ---- the reference reader, for a second opinion ----
+//
+// ЧТЕНИЕ_BTX/btx_read.cpp (MapViewerCpp 1.8.8) is the program this port's reading of a BTX file was checked against: its
+// load() asks the same questions a file's header answers - is it a BTX file at all, is the picture plain or compressed,
+// how big is a level, how many levels are there - and its answers are reproduced here as they are in that file, so a check
+// can compare two readers instead of trusting a comment. It doesn't decode anything: the geometry is the whole answer.
+struct RefLoad
+{
+    bool ok;
+    const char *error;
+    uint32 width, height, numLevels;
+    bool uncompressed;
+    int blockW, blockH, blockBytes;
+    std::vector<uint32> levelWidth, levelHeight, levelBytes;
+
+    RefLoad()
+        : ok(false), error(""), width(0), height(0), numLevels(0), uncompressed(false), blockW(0), blockH(0),
+          blockBytes(0)
+    {
+    }
+};
+
+static const uint8 kKtxIdent[12] = {0xAB, 'K', 'T', 'X', ' ', '1', '1', 0xBB, '\r', '\n', 0x1A, '\n'};
+
+// btx_read.cpp's blockFormat(), its numbers as they stand there
+static bool RefBlockFormat(uint32 internal, int &bw, int &bh, int &bytes)
+{
+    bw = bh = 4;
+    bytes = 0;
+    switch (internal)
+    {
+    case 0x83F0:
+    case 0x83F1:
+    case 0x8C4C:
+    case 0x8D64:
+    case 0x9274:
+    case 0x9275:
+    case 0x9276:
+    case 0x9277:
+    case 0x9278:
+    case 0x9279:
+    case 0x927A:
+    case 0x927B:
+    case 0x8C00:
+    case 0x8C01:
+    case 0x8C02:
+    case 0x8C03:
+        bytes = 8;
+        return true;
+    case 0x83F2:
+    case 0x83F3:
+    case 0x8C4D:
+    case 0x8C4E:
+        bytes = 16;
+        return true;
+    default:
+        break;
+    }
+    if ((internal >= 0x93B0 && internal <= 0x93BD) || (internal >= 0x93D0 && internal <= 0x93DD))
+    {
+        static const int dims[28] = {4, 4, 5, 4, 5, 5, 6, 5, 6, 6, 8, 5, 8, 6, 8, 8, 10, 5, 10, 6, 10, 8, 10, 10, 12, 10,
+                                     12, 12};
+        const uint32 base = internal >= 0x93D0 ? 0x93D0 : 0x93B0;
+        const int idx = (int)(internal - base);
+        if (idx >= 0 && idx < 14)
+        {
+            bw = dims[idx * 2];
+            bh = dims[idx * 2 + 1];
+            bytes = 16;
+            return true;
+        }
+    }
+    return false;
+}
+
+static RefLoad ReferenceLoad(const std::vector<uint8> &file)
+{
+    RefLoad t;
+    const size_t size = file.size();
+    if (size < 4 + 64)
+    {
+        t.error = "too short";
+        return t;
+    }
+    const uint8 *p = &file[0];
+    if (memcmp(p + 4, kKtxIdent, 12) != 0)
+    {
+        t.error = "not KTX";
+        return t;
+    }
+    if (BtxGet32(p + 4 + 12) != 0x04030201)
+    {
+        t.error = "byte-swapped";
+        return t;
+    }
+    const uint32 glType = BtxGet32(p + 4 + 16), glFormat = BtxGet32(p + 4 + 24), glInternal = BtxGet32(p + 4 + 28);
+    const int32 fWidth = (int32)BtxGet32(p + 4 + 36), fHeight = (int32)BtxGet32(p + 4 + 40);
+    const uint32 numFaces = BtxGet32(p + 4 + 52);
+    uint32 numLevels = BtxGet32(p + 4 + 56);
+    const uint32 kvBytes = BtxGet32(p + 4 + 60);
+    if (numLevels == 0)
+        numLevels = 1;
+    if (fWidth <= 0 || fHeight <= 0 || fWidth > 8192 || fHeight > 8192)
+    {
+        t.error = "size";
+        return t;
+    }
+    if (numFaces != 1)
+    {
+        t.error = "faces";
+        return t;
+    }
+    if (numLevels > 16)
+    {
+        t.error = "levels";
+        return t;
+    }
+    const size_t levelsOff = 4 + 64 + (size_t)kvBytes;
+    if (levelsOff >= size)
+    {
+        t.error = "header";
+        return t;
+    }
+
+    t.width = (uint32)fWidth;
+    t.height = (uint32)fHeight;
+    t.numLevels = numLevels;
+    t.uncompressed = (BtxGet32(p) & 0x0Cu) != 0 || glType != 0;
+
+    int px = 0;
+    if (!t.uncompressed)
+    {
+        if (!RefBlockFormat(glInternal, t.blockW, t.blockH, t.blockBytes))
+        {
+            t.error = "format";
+            return t;
+        }
+    }
+    else
+    {
+        const bool is5551 = glType == 0x8034;
+        const bool is565 = glType == 0x8363 || glType == 0x8364;
+        if (is5551 || is565)
+            px = 2;
+        else if (glType == 0x1401 && (glFormat == 0x1908 || glInternal == 0x8058))
+            px = 4;
+        else if (glType == 0x1401 && glFormat == 0x1907)
+            px = 3;
+        else if (glType == 0x8033)
+            px = 2;
+        if (px == 0)
+        {
+            t.error = "plain format";
+            return t;
+        }
+    }
+
+    size_t pos = levelsOff;
+    uint32 w = t.width, h = t.height;
+    for (uint32 i = 0; i < numLevels; i++)
+    {
+        if (pos + 4 > size)
+            break;
+        const uint32 stored = BtxGet32(p + pos);
+        pos += 4;
+        size_t need;
+        if (!t.uncompressed)
+            need = (size_t)((w + t.blockW - 1) / t.blockW) * (size_t)((h + t.blockH - 1) / t.blockH) *
+                   (size_t)t.blockBytes;
+        else
+            need = (size_t)((((size_t)w * px) + 3) & ~(size_t)3) * (size_t)h;
+        const size_t take = stored < size - pos ? stored : size - pos;
+        if (take < need)
+        {
+            if (i == 0)
+            {
+                t.error = "level 0 short";
+                return t;
+            }
+            break;
+        }
+        t.levelWidth.push_back(w);
+        t.levelHeight.push_back(h);
+        t.levelBytes.push_back((uint32)need);
+        pos += ((size_t)stored + 3) & ~(size_t)3;
+        w = MAX(w / 2, 1u);
+        h = MAX(h / 2, 1u);
+    }
+    if (t.levelBytes.empty())
+    {
+        t.error = "no levels";
+        return t;
+    }
+    t.ok = true;
+    return t;
+}
+
+// the two readers on the same file: same verdict, and what the reference made of its levels, in the log
+static void CompareWithReference(const char *what, const std::vector<uint8> &file, bool expectSame)
+{
+    const RefLoad ref = ReferenceLoad(file);
+    std::vector<uint8> chunk;
+    std::string why;
+    const bool ours = BtxDecode(&file[0], (uint32)file.size(), chunk, why);
+
+    char detail[512];
+    snprintf(detail, sizeof(detail), ": ours %s%s, the reference %s (%s), level 0 %u x %u of %u bytes",
+             ours ? "reads it" : "refuses, ", ours ? "" : why.c_str(), ref.ok ? "reads it" : "refuses", ref.error,
+             ref.levelWidth.empty() ? 0 : ref.levelWidth[0], ref.levelHeight.empty() ? 0 : ref.levelHeight[0],
+             ref.levelBytes.empty() ? 0 : ref.levelBytes[0]);
+    const bool ok = expectSame ? (ref.ok == ours) : (ref.ok != ours);
+    printf("%s %s%s\n", ok ? "ok  " : "FAIL", what, detail);
+    if (!ok)
+        failures++;
+}
+
+// ---- what the reader itself takes, header by header ----
+//
+// Each file here is one the packs write or one they don't, and what the port's answer has to be. The rule each check
+// stands for is MapViewerCpp's: see docs/btx.md and ЧТЕНИЕ_BTX/btx_read.cpp's load()
+static std::vector<uint8> Zeros(uint32 count)
+{
+    return std::vector<uint8>(count, 0);
+}
+
+static void ReaderChecks()
+{
+    // the whole chain, a plain level behind a header that names its format in glType and glFormat
+    CompareWithReference("reader: plain RGBA8 4 x 4", KtxFile(0, 0x1401, 0x1908, 0x8058, 4, 4, 1, Zeros(64)), true);
+    // glFormat 0 and the internal format alone, as BR writes it
+    CompareWithReference("reader: plain RGBA8 named only by its internal format",
+                         KtxFile(0, 0x1401, 0, 0x8058, 4, 4, 1, Zeros(64)), true);
+    // a 16-bit plain picture: 2 bytes a texel, rows padded to 4
+    CompareWithReference("reader: plain RGBA5551 4 x 4", KtxFile(0, 0x8034, 0x1908, 0x8034, 4, 4, 1, Zeros(32)), true);
+    // blocks: 8 x 8 is four of 4 x 4, DXT1's eight bytes each, DXT5's sixteen
+    CompareWithReference("reader: DXT1 8 x 8 (0x83F1)", KtxFile(0, 0, 0, 0x83F1, 8, 8, 1, Zeros(32)), true);
+    CompareWithReference("reader: DXT1 8 x 8 (0x83F0)",
+                         KtxFile(0, 0, 0, 0x83F0, 8, 8, 1, Zeros(32)), true);
+    CompareWithReference("reader: DXT5 8 x 8", KtxFile(0, 0, 0, 0x83F3, 8, 8, 1, Zeros(64)), true);
+    CompareWithReference("reader: ETC1 8 x 8", KtxFile(0, 0, 0, 0x8D64, 8, 8, 1, Zeros(32)), true);
+    // 5 x 3 is two blocks, not none: a level size that rounds down would refuse this file
+    CompareWithReference("reader: DXT1 5 x 3 is two blocks", KtxFile(0, 0, 0, 0x83F1, 5, 3, 1, Zeros(16)), true);
+    // the flags' 0x0C picks the plain path whatever glInternalFormat claims, and a plain picture with no glType has no
+    // size a reader can work out: both readers refuse it
+    CompareWithReference("reader: flags 0x0C with a compressed format and no glType",
+                         KtxFile(0x0C, 0, 0, 0x83F1, 8, 8, 1, Zeros(32)), true);
+    // the header's own limits
+    {
+        std::vector<uint8> bad = KtxFile(0, 0, 0, 0x83F1, 8, 8, 1, Zeros(32));
+        bad[4] = 'X';
+        CompareWithReference("reader: not a KTX file", bad, true);
+    }
+    CompareWithReference("reader: 17 mip levels", KtxFile(0, 0, 0, 0x83F1, 8, 8, 17, Zeros(32)), true);
+    CompareWithReference("reader: width 8192 is a size the reader takes (and a file with no level is short)",
+                         KtxFile(0, 0, 0, 0x83F1, 8192, 8, 1, Zeros(0)), true);
+    CompareWithReference("reader: width 8193 is past the limit", KtxFile(0, 0, 0, 0x83F1, 8193, 8, 1, Zeros(0)), true);
+
+    // The ASTC label the packs lie about: BR writes 0x93B4 (6 x 6) over 4 x 4 blocks, and the reference, which trusts
+    // the label, reads a 6 x 6 geometry out of 4 x 4 blocks' bytes. Both take the file; the port takes the block size
+    // the bytes name (docs/btx.md)
+    {
+        const std::vector<uint8> mislabelled = KtxFile(0, 0, 0, 0x93B4, 512, 512, 1, Zeros(262144));
+        const RefLoad ref = ReferenceLoad(mislabelled);
+        std::vector<uint8> chunk;
+        std::string why;
+        const bool ours = BtxDecode(&mislabelled[0], (uint32)mislabelled.size(), chunk, why);
+        char detail[256];
+        snprintf(detail, sizeof(detail), "the reference takes %u bytes a level, the port reads the 4 x 4 blocks (%u)",
+                 ref.levelBytes.empty() ? 0 : ref.levelBytes[0], 262144u);
+        CheckBool("reader: ASTC labelled 6 x 6 over 4 x 4 blocks", ours && ref.ok, detail);
+        // and a texture that really is 6 x 6 (the map viewer's own data) is read as the label says
+        const std::vector<uint8> honest = KtxFile(0, 0, 0, 0x93B4, 512, 512, 1, Zeros(118336));
+        const RefLoad honestRef = ReferenceLoad(honest);
+        const bool honestOurs = BtxDecode(&honest[0], (uint32)honest.size(), chunk, why);
+        snprintf(detail, sizeof(detail), "the reference takes %u bytes a level", honestRef.levelBytes.empty() ? 0 : honestRef.levelBytes[0]);
+        CheckBool("reader: ASTC 6 x 6 that is 6 x 6", honestOurs && honestRef.ok && honestRef.levelBytes[0] == 118336,
+                  detail);
+    }
+
+    // the two places the port takes a file the reference refuses, each because the reference's read of it would be
+    // wrong rather than strict (docs/btx.md's table): a plain picture named by glInternalFormat alone as RGB8, and a
+    // plain level whose rows BR left unpadded
+    CompareWithReference("reader: RGB8 named only by its internal format (the port's extra)",
+                         KtxFile(0, 0x1401, 0, 0x8051, 4, 4, 1, Zeros(48)), false);
+    CompareWithReference("reader: an unpadded plain RGB8 level (the port's extra)",
+                         KtxFile(0, 0x1401, 0x1907, 0x8051, 5, 3, 1, Zeros(45)), false);
+}
+
 // ---- the blend itself ----
 
 static bool Blend(const std::vector<uint8> &a, const std::vector<uint8> &b, const std::vector<uint8> &g,
@@ -271,7 +588,9 @@ static void WeightChecks()
         {"mask green only: layer G", Mask(4, 0, 255, 0, 0, 0, 255, 0, 0), 0, 0, 200},
         {"mask blue only: layer B", Mask(4, 0, 0, 255, 0, 0, 0, 255, 0), 0, 200, 0},
         {"mask alpha only: layer A", Mask(4, 0, 0, 0, 255, 0, 0, 0, 255), 200, 0, 0},
-        {"mask all four: all four averaged", Mask(4, 255, 255, 255, 255, 255, 255, 255, 255), 100, 100, 50},
+        // the shader's mode 2 lays B, G and R over the base in that order, so a mask that weighs all four puts the last
+        // of them on top: R
+        {"mask all four: B, G then R over the base", Mask(4, 255, 255, 255, 255, 255, 255, 255, 255), 200, 200, 0},
         {"empty mask: layer A alone", Mask(4, 0, 0, 0, 0, 0, 0, 0, 0), 200, 0, 0},
     };
 
@@ -406,6 +725,7 @@ static void NoFirstLayerCheck()
 
 int main()
 {
+    ReaderChecks();
     WeightChecks();
     RepeatChecks();
     NoFirstLayerCheck();
