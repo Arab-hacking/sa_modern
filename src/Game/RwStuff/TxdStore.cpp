@@ -438,6 +438,7 @@ namespace
 {
 struct ArchiveTexture
 {
+    std::string name;
     int32 file;
     RwTexture *pTexture;
     uint32 bytes;  // its picture's, 0 while it has none
@@ -468,7 +469,8 @@ HANDLE gPictureThreads[ARCHIVE_TEXTURE_THREADS];
 bool gPictureThreadsStarted;
 volatile bool gPictureThreadsStop;
 
-bool ReadBtx(const CBpcFolder &archives, int32 file, std::vector<uint8> &chunk)
+// one file of a texture, turned into the chunk a TXD's texture has
+bool ReadBtxFile(const CBpcFolder &archives, int32 file, std::vector<uint8> &chunk)
 {
     std::string pWhy;
     std::vector<uint8> data(archives.GetFileSize(file));
@@ -478,6 +480,29 @@ bool ReadBtx(const CBpcFolder &archives, int32 file, std::vector<uint8> &chunk)
         return true;
     fprintf(stderr, "btx: can't use the texture %s: %s\n", archives.GetFileName(file), pWhy.c_str());
     chunk.clear();
+    return false;
+}
+
+// A texture kept as several kinds (a .astc, a .dxt, plain pixels: an archive of each) is read from whichever of them
+// the game can use, as the map viewer's loader walks its own copies of a name until its graphics card takes one. The
+// first archive holding a name gives the file, and the rest (Directory.h's GetNumOtherFiles) are tried in their order
+bool ReadBtx(const CBpcFolder &archives, int32 file, const std::string &name, std::vector<uint8> &chunk)
+{
+    if (ReadBtxFile(archives, file, chunk))
+        return true;
+
+    for (int32 i = 0; i < archives.GetNumOtherFiles(name.c_str()); i++)
+    {
+        std::string pWhy;
+        std::vector<uint8> data(archives.GetOtherFileSize(name.c_str(), i));
+        if (data.empty() || !archives.ReadOtherFile(name.c_str(), i, &data[0]))
+            continue;
+        if (BtxDecode(&data[0], (uint32)data.size(), chunk, pWhy))
+            return true;
+        fprintf(stderr, "btx: can't use the texture %s: %s\n", archives.GetOtherFileName(name.c_str(), i), pWhy.c_str());
+        chunk.clear();
+    }
+
     return false;
 }
 
@@ -504,7 +529,7 @@ DWORD WINAPI ArchivePictureThread(LPVOID)
         gPictureQueue.pop_front();
         LeaveCriticalSection(&gPictureLock);
 
-        ReadBtx(gTextureArchives, pPicture->pFor->file, pPicture->chunk);
+        ReadBtx(gTextureArchives, pPicture->pFor->file, pPicture->pFor->name, pPicture->chunk);
 
         EnterCriticalSection(&gPictureLock);
         gPicturesDone.push_back(pPicture);
@@ -579,11 +604,30 @@ bool CTxdStore::IsArchiveTexture(const char *pTexname)
 
 bool CTxdStore::GetArchiveTextureEdges(const char *pTexname, BtxEdges &edges)
 {
-    const int32 file = gTextureArchives.IsOpen() ? gTextureArchives.FindFile(pTexname) : -1;
-    if (file == -1 || gTextureArchives.GetFileSize(file) == 0)
+    if (!gTextureArchives.IsOpen())
         return false;
-    std::vector<uint8> data(gTextureArchives.GetFileSize(file));
-    return gTextureArchives.ReadFile(file, &data[0]) && BtxReadEdges(&data[0], (uint32)data.size(), edges);
+
+    const std::string name = LowerCaseName(pTexname);
+    const int32 file = gTextureArchives.FindFile(name.c_str());
+    if (file != -1 && gTextureArchives.GetFileSize(file) != 0)
+    {
+        std::vector<uint8> data(gTextureArchives.GetFileSize(file));
+        if (gTextureArchives.ReadFile(file, &data[0]) && BtxReadEdges(&data[0], (uint32)data.size(), edges))
+            return true;
+    }
+
+    // a texture the first archive's kind of doesn't parse is read from its other kinds, as FindArchiveTexture does
+    for (int32 i = 0; i < gTextureArchives.GetNumOtherFiles(name.c_str()); i++)
+    {
+        const uint32 size = gTextureArchives.GetOtherFileSize(name.c_str(), i);
+        if (size == 0)
+            continue;
+        std::vector<uint8> data(size);
+        if (gTextureArchives.ReadOtherFile(name.c_str(), i, &data[0]) && BtxReadEdges(&data[0], size, edges))
+            return true;
+    }
+
+    return false;
 }
 
 RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
@@ -624,7 +668,7 @@ RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
 
     std::vector<uint8> chunk;
     const int32 preview = gTexturePreviews.FindFile(name.c_str());
-    if (preview == -1 || !ReadBtx(gTexturePreviews, preview, chunk))
+    if (preview == -1 || !ReadBtx(gTexturePreviews, preview, name, chunk))
     {
         static int32 numNoPreview;
         if (preview == -1 && numNoPreview++ < 10)
@@ -641,7 +685,15 @@ RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
     }
     RwTextureSetName(pTexture, name.substr(0, rwTEXTUREBASENAMELENGTH - 1).c_str());
 
+    // The first textures the archives give, named with the file they came from: a model that shows none says here
+    // whether its materials' names reached the archives at all, and which of the name's kinds was taken
+    static int32 numReported;
+    if (numReported++ < 12)
+        fprintf(stderr, "btx: %s from %s (of %d kind(s))\n", name.c_str(), gTextureArchives.GetFileName(file),
+                gTextureArchives.GetNumOtherFiles(name.c_str()) + 1);
+
     ArchiveTexture *pArchiveTexture = new ArchiveTexture;
+    pArchiveTexture->name = name;
     pArchiveTexture->file = file;
     pArchiveTexture->pTexture = pTexture;
     pArchiveTexture->bytes = 0;

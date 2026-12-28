@@ -66,6 +66,13 @@ public:
     uint32 GetFileNumSectors(int32 file) const;
     // Unpacks a file into GetFileSize bytes. False if it can't be read or is damaged (said once a file on stderr)
     bool ReadFile(int32 file, void *pBuffer) const;
+    // The archives' other files of a name, after the first FindFile gives: a texture kept as several kinds (.astc, a
+    // .dxt, plain pixels) in archives of its own has a file per kind, and the reader takes the first it can use
+    // (CTxdStore::FindArchiveTexture). *pName is what FindFile is given; 0 if there's no other
+    int32 GetNumOtherFiles(const char *pName) const;
+    const char *GetOtherFileName(const char *pName, int32 other) const;
+    uint32 GetOtherFileSize(const char *pName, int32 other) const;
+    bool ReadOtherFile(const char *pName, int32 other, void *pBuffer) const;
     // The image's sectors. False only for a read error: a damaged file reads as zeros, which its loader then refuses,
     // so one bad file doesn't end the game as an unreadable image does
     bool ReadSectors(void *pBuffer, uint32 sector, uint32 numSectors) const;
@@ -74,6 +81,8 @@ private:
     struct ArchiveList;
     bool SetContents(Contents *pContents, bool bFound);
     Contents *m_pContents;  // NULL for a static one before Open
+    // a name's other files' places in Contents' list of them, or -1 (the accessors above)
+    int32 FindOtherFileIndex(const char *pName, int32 other) const;
     ArchiveList *m_pList;  // ListArchive's, NULL without
 };
 

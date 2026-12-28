@@ -385,6 +385,9 @@ struct CBpcFolder::Contents
     std::vector<BpcArchive> archives;
     std::vector<BpcFile> files;  // by sector
     std::map<std::string, int32> names;
+    // the files of a name from the archives after the first that has it (a texture's other kinds), and by name
+    std::vector<BpcFile> otherFiles;
+    std::map<std::string, std::vector<int32> > otherByName;
     uint32 numSectors;
     bool bPaths;  // the files are known by their whole paths, not by their names (OpenArchive)
     CRITICAL_SECTION lock;  // the archives' file positions
@@ -527,9 +530,16 @@ bool CBpcFolder::Contents::AddArchive(const std::string &name, const std::string
             skipped++;
             continue;
         }
-        // the first archive that has a name keeps it
+        // The first archive that has a name is the one the streaming's images and the models are made of. The other
+        // kinds of a name are kept aside: a texture's archives hold the same name as a .astc, a .dxt and plain pixels,
+        // and the reader takes the first of them it can use (CTxdStore::FindArchiveTexture), as the map viewer's own
+        // loader walks its own copies of a name until its graphics card takes one
         if (!names.insert(std::make_pair(file.name, (int32)files.size())).second)
+        {
+            otherByName[file.name].push_back((int32)otherFiles.size());
+            otherFiles.push_back(file);
             continue;
+        }
         numSectors += (file.size + CDSTREAM_SECTOR_SIZE - 1) / CDSTREAM_SECTOR_SIZE;
         files.push_back(file);
     }
@@ -701,6 +711,48 @@ uint32 CBpcFolder::GetFileNumSectors(int32 file) const
 bool CBpcFolder::ReadFile(int32 file, void *pBuffer) const
 {
     return m_pContents->Read(m_pContents->files[file], pBuffer) == Contents::READ_OK;
+}
+
+// the other file's place in the folder's list of them, or -1: no folder, no name, or no other archive has it
+int32 CBpcFolder::FindOtherFileIndex(const char *pName, int32 other) const
+{
+    if (m_pContents == NULL || pName == NULL || other < 0)
+        return -1;
+
+    std::map<std::string, std::vector<int32> >::const_iterator it =
+        m_pContents->otherByName.find(m_pContents->bPaths ? PathInArchive(pName) : LowerCase(pName));
+    if (it == m_pContents->otherByName.end() || other >= (int32)it->second.size())
+        return -1;
+
+    return it->second[other];
+}
+
+int32 CBpcFolder::GetNumOtherFiles(const char *pName) const
+{
+    if (m_pContents == NULL || pName == NULL)
+        return 0;
+
+    std::map<std::string, std::vector<int32> >::const_iterator it =
+        m_pContents->otherByName.find(m_pContents->bPaths ? PathInArchive(pName) : LowerCase(pName));
+    return it != m_pContents->otherByName.end() ? (int32)it->second.size() : 0;
+}
+
+const char *CBpcFolder::GetOtherFileName(const char *pName, int32 other) const
+{
+    const int32 index = FindOtherFileIndex(pName, other);
+    return index == -1 ? "" : m_pContents->otherFiles[index].name.c_str();
+}
+
+uint32 CBpcFolder::GetOtherFileSize(const char *pName, int32 other) const
+{
+    const int32 index = FindOtherFileIndex(pName, other);
+    return index == -1 ? 0 : m_pContents->otherFiles[index].size;
+}
+
+bool CBpcFolder::ReadOtherFile(const char *pName, int32 other, void *pBuffer) const
+{
+    const int32 index = FindOtherFileIndex(pName, other);
+    return index != -1 && m_pContents->Read(m_pContents->otherFiles[index], pBuffer) == Contents::READ_OK;
 }
 
 // The streaming asks for whole files, one or several in a row, so each is unpacked straight into the buffer; a part of
