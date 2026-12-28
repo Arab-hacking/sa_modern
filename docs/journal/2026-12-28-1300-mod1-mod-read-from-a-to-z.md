@@ -76,7 +76,7 @@ Asked for: "полностью повтори чтение .mod файлов и 
 - Not done, and the reference has it: the dictionary's `opacityMode`/`isTwoSided`/`billboardMode` as render states, and
   `pbrEmissive`'s colour and strength. Both are renderer work, not reader work.
 
-**Added 14:05** — "текстурка не загрузилась": the reader had no way to say what it saw, so a material's whole shape is
+**Added 13:17** — "текстурка не загрузилась": the reader had no way to say what it saw, so a material's whole shape is
 now one line in the log, once per distinct one, and the three places a picture can go missing say why.
 
 - `matfx: a .mod material: effects N, slots A/B, picture "name"` (or `(none)`) — `MatFXReportMaterial`, at the end of
