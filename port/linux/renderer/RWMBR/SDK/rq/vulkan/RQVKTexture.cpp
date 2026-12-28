@@ -107,11 +107,11 @@ VkSampler Sampler(const VKTexture *tex)
     info.addressModeV =
         tex->wrapT == WM_Repeat ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    // RQES2Texture.cpp's anisotropy: 2, or 8 for AM_High (PC's, rpanisot.c), where the device has it
+    // RQES2Texture.cpp's anisotropy: 2, 4, 8 (PC's, rpanisot.c) or 16, where the device has it
     if (RQHasCap(RQC_Aniso))
     {
         info.anisotropyEnable = VK_TRUE;
-        info.maxAnisotropy = tex->aniso == AM_High ? 8.0f : 2.0f;
+        info.maxAnisotropy = tex->aniso == AM_16 ? 16.0f : tex->aniso == AM_High ? 8.0f : tex->aniso == AM_4 ? 4.0f : 2.0f;
         if (info.maxAnisotropy > vk::properties.limits.maxSamplerAnisotropy)
             info.maxAnisotropy = vk::properties.limits.maxSamplerAnisotropy;
     }
@@ -432,7 +432,7 @@ RQTexture *RQTexture::RQ_BACKEND_MEMBER(Create)(RQTextureFormat f, unsigned int 
 
 void RQTexture::RQ_BACKEND_MEMBER(Delete)(RQTexture *toDelete)
 {
-    for (unsigned int i = 0; i < 4; i++)
+    for (unsigned int i = 0; i < 5; i++)
     {
         if (selected[i] == toDelete)
             selected[i] = NULL;

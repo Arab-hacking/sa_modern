@@ -139,7 +139,8 @@ class ES2Texture : public RQTexture
 public:
     static GLuint curActiveTexture;
     static GLuint boundTextures[8];
-    static GLuint activeTextures[3];
+    // PC: five, not Android's three: a landscape material draws with its base, its three other layers and the mask
+    static GLuint activeTextures[5];
     GLuint texID;
 
     ES2Texture(RQTextureFormat f, unsigned int w, unsigned int h, bool mips)
@@ -160,7 +161,7 @@ public:
             if (boundTextures[i] == texID && boundTextures[i])
                 BindTexture(0, i, true);
         }
-        for (unsigned int i = 0; i < 3; i++)
+        for (unsigned int i = 0; i < 5; i++)
         {
             if (activeTextures[i] == texID)
                 activeTextures[i] = 0;
@@ -257,7 +258,7 @@ public:
     static void SetActiveTexture(GLuint id, GLuint slotID) { activeTextures[slotID] = id; }
     static void BindActiveTextures()
     {
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 5; i++)
         {
             if (activeTextures[i])
                 BindTexture(activeTextures[i], i, false);
@@ -268,7 +269,7 @@ public:
 GLuint ES2Texture::curActiveTexture = 0xff;
 GLuint ES2Texture::boundTextures[8] = {(GLuint)-1, (GLuint)-1, (GLuint)-1, (GLuint)-1,
                                        (GLuint)-1, (GLuint)-1, (GLuint)-1, (GLuint)-1};
-GLuint ES2Texture::activeTextures[3];
+GLuint ES2Texture::activeTextures[5];
 
 void ES2BindActiveTextures()
 {
@@ -289,7 +290,7 @@ RQTexture *RQTexture::RQ_BACKEND_MEMBER(Create)(RQTextureFormat f, unsigned int 
 
 void RQTexture::RQ_BACKEND_MEMBER(Delete)(RQTexture *toDelete)
 {
-    for (unsigned int i = 0; i < 4; i++)
+    for (unsigned int i = 0; i < 5; i++)
     {
         if (selected[i] == toDelete)
             selected[i] = NULL;
@@ -308,7 +309,7 @@ void RQ_Command_rqInitTexture(char *&qData)
     tex->texID = es2TexPool.GetResource(RQTexture::GetTextureSize(tex->GetWidth(), tex->GetHeight(), tex->GetFormat()));
     if (!tex->texID)
         glGenTextures(1, &tex->texID);
-    // Unit 5 is a scratch unit for uploads and parameter changes, away from the 3 units draws use
+    // Unit 5 is a scratch unit for uploads and parameter changes, away from the 5 units draws use
     ES2Texture::BindTexture(tex->texID, 5, true);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -358,13 +359,21 @@ void RQ_Command_rqTextureAniso(char *&qData)
     ES2Texture *tex = RQ_PopFromQueue<ES2Texture *>(qData);
     RQAnisoMode anisoMode = (RQAnisoMode)RQ_PopFromQueue<unsigned int>(qData);
     ES2Texture::BindTexture(tex->texID, 5, true);
+    // PC's anisotropy (rpanisot.c's maximum, D3D9's): GL clamps a value above the device's own to it, as the
+    // extension's spec says
     switch (anisoMode)
     {
     case AM_Normal:
         glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 2.0f);
         break;
+    case AM_4:
+        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 4.0f);
+        break;
+    case AM_16:
+        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 16.0f);
+        break;
     case AM_High:
-        // PC's anisotropy (rpanisot.c: D3D9's maximum, 8 on the game's cards), which GL clamps to the device's own
+    default:
         glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8.0f);
         break;
     }

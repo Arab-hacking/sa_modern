@@ -245,6 +245,20 @@ void ES2Shader::InitializeAfterCompile()
     slot = glGetUniformLocation(fullProgram, "EnvMap");
     if (slot != -1)
         glUniform1i(slot, 1);
+    // PC: a landscape material's four other pictures (RQShader::BuildTerrainSource): units 1 to 4, the base being
+    // Diffuse's 0. A program of the builder's own has none of these, and glGetUniformLocation answers -1 for each
+    {
+        static const char *const terrainSamplers[] = {"TerrainLayerB", "TerrainLayerG", "TerrainLayerR", "TerrainMask"};
+        unsigned int i;
+
+        for (i = 0; i < sizeof(terrainSamplers) / sizeof(terrainSamplers[0]); i++)
+        {
+            slot = glGetUniformLocation(fullProgram, terrainSamplers[i]);
+
+            if (slot != -1)
+                glUniform1i(slot, 1 + (GLint)i);
+        }
+    }
 
     mBindings[SCM_ProjectionMatrix].Setup(fullProgram, "ProjMatrix");
     mBindings[SCM_ViewMatrix].Setup(fullProgram, "ViewMatrix");
@@ -292,6 +306,10 @@ void ES2Shader::InitializeAfterCompile()
     vBindings[SCV_DirLight7Direction].Setup(fullProgram, "DirLight7Direction");
     vBindings[SCV_PCMaterialColor].Setup(fullProgram, "PCMaterialColor");
     vBindings[SCV_AlphaTestRef].Setup(fullProgram, "AlphaTestRef");
+    // PC: a landscape material's blend (RQShader::BuildTerrainSource)
+    vBindings[SCV_TerrainTile].Setup(fullProgram, "TerrainTile");
+    vBindings[SCV_TerrainMaskAlpha].Setup(fullProgram, "TerrainMaskAlpha");
+    vBindings[SCV_TerrainBlendMode].Setup(fullProgram, "TerrainBlendMode");
     bonesLocation = glGetUniformLocation(fullProgram, "Bones");
 }
 

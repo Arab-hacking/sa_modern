@@ -99,6 +99,11 @@ enum RQShaderVectorConstantID
     SCV_DirLight7Direction,
     SCV_PCMaterialColor,
     SCV_AlphaTestRef,
+    // PC: a landscape material's blend (RQShader::BuildTerrainSource): the layers' tiling over a cell, whether the mask
+    // has an alpha channel (a .btx without BTX_HAS_ALPHA has none), and TerrainLayerBlendMode's number
+    SCV_TerrainTile,
+    SCV_TerrainMaskAlpha,
+    SCV_TerrainBlendMode,
     SCV_MAX,
 };
 
@@ -136,4 +141,8 @@ public:
     virtual void SetColorAttribute(const float *) = 0;
     virtual void Select() = 0;
     static bool BuildSource(unsigned int flags, const char **pixelSource, const char **vertexSource);
+    // PC: a landscape material's program (plugin/matfx/mbr/effectPipesMBR.cpp): the same vertex stage as BuildSource's,
+    // and a pixel stage that samples the material's five layers and weighs them by the mask, which the game's own module
+    // writes (src/Game/Pipes/TerrainLayers.cpp)
+    static bool BuildTerrainSource(unsigned int flags, const char **pixelSource, const char **vertexSource);
 };

@@ -134,6 +134,25 @@ void EmuShader::AssignShader(bool hasNormals)
     shader->Select(true);
 }
 
+/* PC: the flags a draw with these normals would be given, AssignShader's own evaluation without selecting anything.
+   plugin/matfx/mbr/effectPipesMBR.cpp's landscape pass builds its program from them (RQShader::BuildTerrainSource), so
+   the vertex stage lights and fogs the mesh exactly as the builder's programs do */
+unsigned int EmuShader::EvaluateFlags(bool hasNormals)
+{
+    if (!ShaderClosetInitialized)
+        InitializeShaderCloset();
+
+    if ((curEmulatorStateFlags & EMUFLAG_LIGHTSCHANGED) || !hasNormals)
+        ReevaluateLightingFlags(hasNormals);
+
+    unsigned int origRenderFlags = curShaderStateFlags;
+    EvaluateRenderFlags();
+    unsigned int newRenderFlags = curShaderStateFlags;
+    curShaderStateFlags = origRenderFlags;
+
+    return newRenderFlags;
+}
+
 void EmuShader::RecompileShaders()
 {
     for (int i = 0; i < 256; i++)

@@ -43,11 +43,28 @@ enum RQMipMode
     MM_LinearLinear,
 };
 
+// PC: D3D9's D3DSAMP_MAXANISOTROPY as the game sets it (rpanisot.c), 2 to 16. AM_High is PC's 8, the maximum of the
+// cards the game shipped for and what a texture with mips takes when the game's setting asks for nothing
 enum RQAnisoMode
 {
-    AM_Normal,
-    AM_High,
+    AM_Normal,  // 2
+    AM_High,    // 8
+    AM_4,       // 4
+    AM_16,      // 16
 };
+
+// the mode for a maximum anisotropy (RpAnisotTextureGetMaxAnisotropy's 1, 2, 4, 8, 16): 2 or less is AM_Normal, and
+// every backend clamps what its device can't do
+inline RQAnisoMode RQAnisoModeFromMax(unsigned int maxAniso)
+{
+    if (maxAniso >= 16)
+        return AM_16;
+    if (maxAniso >= 8)
+        return AM_High;
+    if (maxAniso > 2)
+        return AM_4;
+    return AM_Normal;
+}
 
 class RQTexture
 {
@@ -61,7 +78,9 @@ protected:
     RQMipMode mipMode;
     RQAnisoMode anisoMode;
     RQRenderTarget *target;
-    static RQTexture *selected[4];
+    // PC: five, not Android's four (RQES2Texture.cpp's activeTextures): a landscape material selects its base, its three
+    // other layers and the mask
+    static RQTexture *selected[5];
     RQTexture(RQTextureFormat f, unsigned int w, unsigned int h, bool mips)
         : width(w),
           height(h),

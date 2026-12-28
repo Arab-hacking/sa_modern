@@ -21,6 +21,9 @@ protected:
 public:
     static void SetCustomShader(EmuShader *with) { curCustomShader = with; }
     static void AssignShader(bool hasNormals);
+    // PC: the shader flags a draw with these normals would be given (AssignShader's own evaluation, without selecting a
+    // program): the landscape layers' program is built with them, so its vertex stage lights the mesh as the others'
+    static unsigned int EvaluateFlags(bool hasNormals);
     static void RecompileShaders();
     EmuShader(const char *, const char *);
     void Select(bool isNewSelection);

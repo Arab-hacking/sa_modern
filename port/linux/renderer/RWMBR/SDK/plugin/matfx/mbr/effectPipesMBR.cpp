@@ -54,6 +54,10 @@ static void openglMatFXDualRenderMP(RxOpenGLMeshInstanceData *instanceData, RwTe
                                     const RwUInt32 flags, const void *dualDataVoid);
 static void openglUVAnimRender(RxOpenGLMeshInstanceData *instanceData, RwTexture *baseTexture, const RwUInt32 flags,
                                const void *uvanimDataVoid);
+static void openglMatFXLayersRenderMP(RxOpenGLMeshInstanceData *instanceData, RwTexture *baseTexture,
+                                      const RwUInt32 flags);
+static RwBool openglMatFXTextureHasAlpha(RwTexture *texture);
+static RQTexture *openglMatFXTextureRQ(RwTexture *texture);
 
 RwBool _rpMatFXPipelinesCreate()
 {
@@ -272,6 +276,13 @@ void _rpMatFXOpenGLAllInOneRenderCB(RwResEntry *repEntry, void *object, const Rw
             break;
         }
 
+        // PC: a landscape material (rpmatfx.c's ReadExtraLayers): effect 9's red, green and blue layers weighed by its
+        // mask over its alpha layer, which the reader made the material's own texture. The blend is the game's
+        // arithmetic (src/Game/Pipes/TerrainLayers.cpp), so the pass is the default one with the program its shader is
+        case rpMATFXEFFECTEXTRALAYERS:
+            openglMatFXLayersRenderMP(instanceData, instanceData->material->texture, flags);
+            break;
+
         case rpMATFXEFFECTUVTRANSFORM:
         {
             const MatFXUVAnimData *uvanimData =
@@ -394,6 +405,44 @@ void _rpMatFXOpenGLDefaultRender(RxOpenGLMeshInstanceData *instanceData, RwTextu
     instanceData->DrawStored();
 }
 
+/* PC: a landscape material's draw (rpMATFXEFFECTEXTRALAYERS, rpmatfx.c's ReadExtraLayers). Effect 9's four other
+   pictures are the material's own (layer[]), its alpha layer being the material's base texture, which the default render
+   selects into unit 0. The mask's red, green and blue channels weigh the red, green and blue layers over that base, and
+   the game's own module writes that arithmetic (RQShader::BuildTerrainSource appends src/Game/Pipes/TerrainLayers.cpp's
+   fragment source to the builder's prologue, and plugin/matfx/effectPipes.h's rpMatFXLAYERCOUNT says how many layers
+   there are). The emulator's program is selected for this draw only: emu_ResetTerrainLayers puts the builder's back for
+   the next one. A material with a hole in it (a layer that didn't load) is drawn as any other, its base everywhere -
+   the blend has no term for a missing picture */
+static void openglMatFXLayersRenderMP(RxOpenGLMeshInstanceData *instanceData, RwTexture *baseTexture, const RwUInt32 flags)
+{
+    const RpMaterial *material = instanceData->material;
+    RwTexture *layerR = RpMatFXMaterialGetLayerTexture(material, rpMATFXLAYERRED);
+    RwTexture *layerG = RpMatFXMaterialGetLayerTexture(material, rpMATFXLAYERGREEN);
+    RwTexture *layerB = RpMatFXMaterialGetLayerTexture(material, rpMATFXLAYERBLUE);
+    RwTexture *mask = RpMatFXMaterialGetLayerTexture(material, rpMATFXLAYERMASK);
+    RQTexture *textureR = openglMatFXTextureRQ(layerR);
+    RQTexture *textureG = openglMatFXTextureRQ(layerG);
+    RQTexture *textureB = openglMatFXTextureRQ(layerB);
+    RQTexture *textureMask = openglMatFXTextureRQ(mask);
+
+    if (textureR == NULL || textureG == NULL || textureB == NULL || textureMask == NULL)
+    {
+        _rpMatFXOpenGLDefaultRender(instanceData, baseTexture, flags);
+        return;
+    }
+
+    /* the layers tile over a cell of the landscape (the viewer's TerrainTile), the mask at the cell's own coordinates
+       (the mesh's texture coordinates); a .btx mask with an alpha channel weighs with it too - one without (the
+       landscape's, BTX_HAS_ALPHA clear) has none, and TerrainMaskAlpha says so. The blend is the base's
+       (src/Game/Pipes/TerrainLayers.h's TERRAIN_LAYER_BLEND_BASE), which no material of this game asks otherwise */
+    emu_SetTerrainLayers(textureB, textureG, textureR, textureMask, 8.0f,
+                         openglMatFXTextureHasAlpha(mask) ? 1.0f : 0.0f, 2, (flags & rpGEOMETRYNORMALS) != 0);
+
+    _rpMatFXOpenGLDefaultRender(instanceData, baseTexture, flags);
+
+    emu_ResetTerrainLayers();
+}
+
 static RxPipeline *openglMatFXWorldSectorPipelineCreate()
 {
     RxPipeline *pipe;
@@ -439,6 +488,14 @@ static RwBool openglMatFXTextureHasAlpha(RwTexture *texture)
     RwRaster *raster = texture ? RwTextureGetRaster(texture) : NULL;
 
     return raster && RASTEREXTFROMRASTER(raster)->alpha;
+}
+
+// PC: the texture's picture on this driver (a raster's RQTexture), NULL where there is none
+static RQTexture *openglMatFXTextureRQ(RwTexture *texture)
+{
+    RwRaster *raster = texture ? RwTextureGetRaster(texture) : NULL;
+
+    return raster ? RASTEREXTFROMRASTER(raster)->tex : NULL;
 }
 
 // PC D3D9: effectPipesD3D9.c's ApplyEnvMapTextureMatrix and its stage-1 pass (_rpMatFXD3D9AtomicMatFXEnvRender): the

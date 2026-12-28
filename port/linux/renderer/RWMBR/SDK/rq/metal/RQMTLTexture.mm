@@ -154,8 +154,8 @@ id<MTLSamplerState> Sampler(const MTLRQTexture *tex)
                                                          : MTLSamplerMipFilterNearest;
     descriptor.sAddressMode = tex->wrapS == WM_Repeat ? MTLSamplerAddressModeRepeat : MTLSamplerAddressModeClampToEdge;
     descriptor.tAddressMode = tex->wrapT == WM_Repeat ? MTLSamplerAddressModeRepeat : MTLSamplerAddressModeClampToEdge;
-    // RQES2Texture.cpp's anisotropy: 2, or 8 for AM_High (PC's, rpanisot.c; macOS allows up to 16)
-    descriptor.maxAnisotropy = tex->aniso == AM_High ? 8 : 2;
+    // RQES2Texture.cpp's anisotropy: 2, 4, 8 (PC's, rpanisot.c) or 16 (macOS allows 16)
+    descriptor.maxAnisotropy = tex->aniso == AM_16 ? 16 : tex->aniso == AM_High ? 8 : tex->aniso == AM_4 ? 4 : 2;
     sampler = [mtl::device newSamplerStateWithDescriptor:descriptor];
     return sampler;
 }
@@ -529,7 +529,7 @@ RQTexture *RQTexture::RQ_BACKEND_MEMBER(Create)(RQTextureFormat f, unsigned int 
 
 void RQTexture::RQ_BACKEND_MEMBER(Delete)(RQTexture *toDelete)
 {
-    for (unsigned int i = 0; i < 4; i++)
+    for (unsigned int i = 0; i < 5; i++)
     {
         if (selected[i] == toDelete)
             selected[i] = NULL;

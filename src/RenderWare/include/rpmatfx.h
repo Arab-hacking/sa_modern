@@ -68,6 +68,7 @@ RwFrame *RpMatFXMaterialGetEnvMapFrame(const RpMaterial *material);
 RwBool RpMatFXMaterialGetEnvMapFrameBufferAlpha(const RpMaterial *material);
 RwTexture *RpMatFXMaterialGetEnvMapTexture(const RpMaterial *material);
 RwTexture *RpMatFXMaterialGetLayerTexture(const RpMaterial *material, RwUInt32 slot);
+RwReal RpMatFXMaterialGetLayerParam(const RpMaterial *material, RwUInt32 slot);
 const RpMaterial *RpMatFXMaterialGetUVTransformMatrices(const RpMaterial *material, RwMatrix **baseTransform, RwMatrix **dualTransform);
 RpMaterial *RpMatFXMaterialSetBumpMapCoefficient(RpMaterial *material, RwReal coef);
 RpMaterial *RpMatFXMaterialSetBumpMapFrame(RpMaterial *material, RwFrame *frame);

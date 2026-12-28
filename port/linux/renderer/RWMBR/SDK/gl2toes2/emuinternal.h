@@ -53,6 +53,14 @@ void emu_ArraysDrawCurrent(GLenum mode);  // ImplArrays.cpp
 void emu_SetSecondVertexColor(GLboolean enabled, GLfloat interpAmt);  // EmuCustomShader.cpp
 void emu_SetEnvMap(void *texture, float coefficient, int mode);  // ImplEnvMap.cpp
 void emu_ResetEnvMap();  // ImplEnvMap.cpp
+// PC: a landscape material's draw (plugin/matfx/mbr/effectPipesMBR.cpp): its four other pictures, each selected into its
+// unit (TerrainLayerB, G, R and TerrainMask are 1 to 4, the base layer being Diffuse's 0), and its blend's constants -
+// the layers' tiling over a cell, whether the mask has an alpha channel, and TerrainLayerBlendMode's number. The program
+// is the builder's landscape variant (RQShader::BuildTerrainSource) for the flags this draw would be given; hasNormals
+// says whether the mesh's vertices carry them. emu_ResetTerrainLayers puts the builder's own program back
+void emu_SetTerrainLayers(void *textureB, void *textureG, void *textureR, void *textureMask, float tile, float maskAlpha,
+                          int blendMode, bool hasNormals);  // EmuCustomShader.cpp
+void emu_ResetTerrainLayers();  // EmuCustomShader.cpp
 // PC: PC's custom pipelines' texture stage 1 and specular light (ImplPCPipes.cpp, #4451)
 void emu_PCSetEnvMap(void *texture, GLboolean fromTexCoord1, const float *u, const float *v, const float *w,
                      float coefficient, float diffuseWeight, float blend);

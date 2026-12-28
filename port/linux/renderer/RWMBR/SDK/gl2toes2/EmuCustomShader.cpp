@@ -1,8 +1,11 @@
+#include <string.h>
 #include "stubbedgl.h"
 #include "emuinternal.h"
 #include "emushader.h"
 #include "../rq/RQMatrix.h"
 #include "../rq/RQShader.h"
+#include "../rq/RQBackend.h"
+#include "../rq/RQTexture.h"
 #include "../rq/RQVector.h"
 
 EmuShader *EmuShader::curCustomShader = NULL;
@@ -87,4 +90,90 @@ void emu_SetTextureMatrixEnabled(float *values, GLboolean with)
     }
     else
         curShaderStateFlags &= ~SHADERFLAG_TEXMATRIX;
+}
+
+// PC: the landscape materials' programs, one per set of flags a draw of theirs was given (the light count differs
+// between cells), built on first use and kept for the session as the closet's own are
+struct EmuTerrainProgram
+{
+    unsigned int flags;
+    EmuShader *shader;
+    EmuTerrainProgram *next;
+};
+
+static EmuTerrainProgram *terrainPrograms = NULL;
+
+static EmuShader *GetTerrainProgram(unsigned int flags)
+{
+    EmuTerrainProgram *program;
+
+    for (program = terrainPrograms; program != NULL; program = program->next)
+    {
+        if (program->flags == flags)
+            return program->shader;
+    }
+
+    const char *pixelSource = NULL;
+    const char *vertexSource = NULL;
+
+    RQShader::BuildTerrainSource(flags, &pixelSource, &vertexSource);
+
+    program = new EmuTerrainProgram;
+    program->flags = flags;
+    program->shader = new EmuShader(pixelSource, vertexSource);
+    program->next = terrainPrograms;
+    terrainPrograms = program;
+
+    return program->shader;
+}
+
+void emu_SetTerrainLayers(void *textureB, void *textureG, void *textureR, void *textureMask, float tile, float maskAlpha,
+                          int blendMode, bool hasNormals)
+{
+    void *textures[4];
+    unsigned int flags;
+    EmuShader *shader;
+    float mode = (float)blendMode;
+    unsigned int i;
+
+    // PC: only the GL ES 2 backend has the units and the sampler uniforms the landscape program's blend needs (rq/es2's
+    // shader: rq/vulkan and rq/metal have EnvMap's unit alone), so on the others a landscape material is drawn as any
+    // other - the default render, its base layer everywhere
+    {
+        const char *backend = RQSelectedBackend();
+
+        if (backend == NULL || strncmp(backend, "gles2", 5) != 0)
+            return;
+    }
+
+    textures[0] = textureB;
+    textures[1] = textureG;
+    textures[2] = textureR;
+    textures[3] = textureMask;
+
+    // PC: units 1 to 4, TerrainLayerB, G, R and TerrainMask (RQES2Shader.cpp binds the names); unit 0 is the draw's
+    // own texture, the base layer
+    for (i = 0; i < 4; i++)
+    {
+        if (textures[i] != NULL)
+            ((RQTexture *)textures[i])->Select(1 + i);
+    }
+
+    flags = EmuShader::EvaluateFlags(hasNormals);
+    shader = GetTerrainProgram(flags);
+
+    emu_CustomShaderSet(shader);
+    // PC: a selection, as the closet's programs get when they're assigned: the matrices go with it
+    shader->Select(true);
+
+    emu_CustomShaderUniform(shader, SCV_TerrainTile, 1, &tile);
+    emu_CustomShaderUniform(shader, SCV_TerrainMaskAlpha, 1, &maskAlpha);
+    emu_CustomShaderUniform(shader, SCV_TerrainBlendMode, 1, &mode);
+}
+
+void emu_ResetTerrainLayers()
+{
+    // PC: the builder's own program for the next draw (AssignShader picks it again, curAssignedShader being NULL); the
+    // four textures stay selected in their units, and a draw that doesn't sample them doesn't care
+    emu_CustomShaderSet(NULL);
 }

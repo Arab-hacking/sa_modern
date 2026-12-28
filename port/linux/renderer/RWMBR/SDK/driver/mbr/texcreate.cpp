@@ -19,6 +19,16 @@
 #include "../../src/plcore/bastream.h"
 #include "../../src/plcore/batype.h"
 
+// PC: a texture's anisotropy is the game's plugin value (rpanisot.c), which D3D9's driver reads when it builds the
+// texture. RWMBR had no such step, so every texture filtered at 1x, and the plugin's value can't be read here either: the
+// game sets it on the RwTexture it makes around the raster after this, not before (TxdLoad.cpp). So a texture with mips
+// takes PC's own high value, 8 - D3D9's maximum on the cards the game shipped for, and what its High setting gives -
+// and RQ's own mode is what a sampler has (the backends clamp it to the device: RQES2Texture.cpp, RQVKTexture.cpp)
+static RQAnisoMode TextureAnisoMode()
+{
+    return RQAnisoModeFromMax(8);
+}
+
 // D3D9 surface formats a PC D3D9 texture can come in
 #define D3DFMT_A8R8G8B8 21
 #define D3DFMT_X8R8G8B8 22
@@ -360,11 +370,8 @@ RwRaster *ReadTextureDataRaster(RwUInt32 id, RwStream *stream, RwBool makeCubeMa
     {
         rasExt->tex->SetMipMode(MM_LinearLinear);
 
-        // PC: a texture's anisotropy is the game's plugin value (rpanisot.c), which D3D9's driver reads when it builds
-        // the texture; RWMBR's sampler never got it, so every texture filtered by 1 whatever the settings said. The
-        // renderer's own mode is what a sampler has: mips take the high one (RQ's 8, D3D9's maximum, clamped by the
-        // device - GL does, Vulkan's is clamped in RQVKTexture.cpp's sampler)
-        rasExt->tex->SetAniso(AM_High);
+        // TextureAnisoMode's: PC's 8 for a texture that has mips
+        rasExt->tex->SetAniso(TextureAnisoMode());
     }
 
     free(info.allPixelData);
@@ -561,9 +568,9 @@ RwBool _rwOpenGLNativeTextureReadD3D9(void *streamIn, void *textureIn)
 
             rasExt->tex->SetMipMode(levels == 1 ? MM_None : MM_LinearLinear);
 
-            // the anisotropy above (the native path's comment): DXT textures, which is most of the map's
+            // TextureAnisoMode's: DXT textures, which is most of the map's
             if (levels > 1)
-                rasExt->tex->SetAniso(AM_High);
+                rasExt->tex->SetAniso(TextureAnisoMode());
 
             free(curData);
         }

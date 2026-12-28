@@ -9,7 +9,7 @@
 void *ConvertDXTToRaw8888(const void *src, RQTextureFormat format, unsigned int w, unsigned int h);
 void *ConvertDXTToRaw16(const void *src, RQTextureFormat format, unsigned int w, unsigned int h);
 
-RQTexture *RQTexture::selected[4];
+RQTexture *RQTexture::selected[5];
 RQRenderTarget *RQRenderTarget::selected;
 
 void RQTexture::SetAniso(RQAnisoMode withAniso)

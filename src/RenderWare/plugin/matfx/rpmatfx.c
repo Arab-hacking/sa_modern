@@ -751,17 +751,10 @@ static RwStream *MatFXMaterialStreamWrite(RwStream *stream, RwInt32 binaryLength
 }
 
 /* Materials of another game's exporter (mesh/'s .mod models, Directory.h's CBpcFolder), not the SDK's: effects 7 to 10,
-   beyond rpMATFXEFFECTDUALUVTRANSFORM. 10 is a "generic" material: nine lists of named values, one after the other, whose
-   textures and colour stand in for the material's own (its struct says it has no texture, and gives a grey). 7 is an
-   emissive texture, 8 a shader description (13 bytes the game doesn't read) and 9 the terrain's: five slots, a float and
-   a texture each, red, green, blue, alpha and the mask, which are the only textures such a model has (its own chunk has
-   none). Every one of them is read for the material's base picture; nothing blends the layers by the mask yet. */
-#define rpMATFXEFFECTEXTRAFIRST 7
-#define rpMATFXEFFECTEXTRAEMISSIVE 7
-#define rpMATFXEFFECTEXTRASHADER 8
-#define rpMATFXEFFECTEXTRALAYERS 9
-#define rpMATFXEFFECTEXTRAGENERIC 10
-#define rpMATFXEFFECTEXTRALAST 10
+   beyond rpMATFXEFFECTDUALUVTRANSFORM (their constants are effectPipes.h's, so the renderers' own units see them too). 9
+   is the terrain's: five slots, a float and a texture each, red, green, blue, alpha and the mask, which are the only
+   textures such a model has (its own chunk has none). Its layers are kept on the material and its flag is
+   rpMATFXEFFECTEXTRALAYERS, for the renderer's blend (ReadExtraLayers). */
 
 /* The generic material's lists, by the values each entry has after its name */
 #define rpGENERICMATERIALTEXTURELISTS 2
@@ -1047,17 +1040,22 @@ static RwBool ReadExtraLayers(RwStream *stream, RpMaterial *material)
 {
     RwTexture *layers[rpEXTRALAYERCOUNT];
     RwTexture *order[4];
+    RwReal params[rpEXTRALAYERCOUNT];
     RwReal param;
     RwUInt32 i;
     RwBool ok;
 
     memset(layers, 0, sizeof(layers));
+    memset(params, 0, sizeof(params));
 
+    param = 0.0f;
     ok = TRUE;
 
     for (i = 0; ok && i < rpEXTRALAYERCOUNT; i++)
     {
         ok = RwStreamReadReal(stream, &param, sizeof(RwReal)) && ReadExtraTexture(stream, &layers[i]) != NULL;
+
+        params[i] = param;
     }
 
     if (ok)
@@ -1086,8 +1084,14 @@ static RwBool ReadExtraLayers(RwStream *stream, RpMaterial *material)
                     RwTextureAddRef(layers[slot]);
 
                     materialData->layer[slot] = layers[slot];
+                    materialData->layerParam[slot] = params[slot];
                 }
             }
+
+            /* the flag the renderer branches on: a landscape material, which no effect of the SDK's is (the mask's own
+               channels weigh the layers, not one of the SDK's blend modes) */
+            if (materialData != NULL)
+                materialData->flags = rpMATFXEFFECTEXTRALAYERS;
         }
     }
 
@@ -2000,6 +2004,23 @@ RwTexture *RpMatFXMaterialGetLayerTexture(const RpMaterial *material, RwUInt32 s
         return NULL;
 
     return materialData->layer[slot];
+}
+
+/* Not the SDK's: the float a landscape material's slot carried, which the game's exporter leaves at what the layer's
+   place in the blend needs (1.5 for a grass on grass, 0 for a mask); 0 for a slot that has no layer */
+RwReal RpMatFXMaterialGetLayerParam(const RpMaterial *material, RwUInt32 slot)
+{
+    const rpMatFXMaterialData *materialData;
+
+    if (slot >= rpMATFXLAYERCOUNT)
+        return 0.0f;
+
+    materialData = *MATFXMATERIALGETCONSTDATA(material);
+
+    if (materialData == NULL || materialData->layer[slot] == NULL)
+        return 0.0f;
+
+    return materialData->layerParam[slot];
 }
 
 RpMaterial *RpMatFXMaterialSetUVTransformMatrices(RpMaterial *material, RwMatrix *baseTransform,

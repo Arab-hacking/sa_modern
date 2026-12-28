@@ -15,6 +15,13 @@ struct ShaderCreator
 static ShaderCreator pixelSrc;
 static ShaderCreator vertexSrc;
 
+// PC: a landscape material's pixel stage, written by the game's own module (src/Game/Pipes/TerrainLayers.cpp), whose
+// arithmetic its test pins; RQShader::BuildTerrainSource puts it after BuildPixelSource's prologue
+extern const char *TerrainLayerFragmentSource(void);
+
+// set while BuildPixelSource writes the landscape variant: its own body instead of the built one
+static bool pixelTerrainLayers;
+
 #define PXL(...) \
     { \
         char buffer[512]; \
@@ -84,6 +91,18 @@ void BuildPixelSource(unsigned int flags)
 
     // Unused (the DWARF has it, a constant 0 from here on)
     float doAlphaDisacrd = 0.0f;
+
+    if (pixelTerrainLayers)
+    {
+        // PC: a landscape material's draw (RQShader::BuildTerrainSource): its base picture is Diffuse, which is effect
+        // 9's alpha layer, and the three other layers and the mask are the units after it (RQES2Shader.cpp binds them).
+        // The prologue has already declared the varyings the body reads, and the body declares its own uniforms and
+        // samplers; it's longer than PXL's buffer, so it's appended whole
+        if (flags & SHADERFLAG_FOG)
+            PXL("#define TERRAIN_LAYERS_FOG 1");
+        pixelSrc.AppendLine(TerrainLayerFragmentSource());
+        return;
+    }
 
     PXL("void main()");
     PXL("{");
@@ -510,6 +529,25 @@ bool RQShader::BuildSource(unsigned int flags, const char **pixelSource, const c
     vertexSrc.Reset();
     BuildPixelSource(flags);
     BuildVertexSource(flags);
+    *pixelSource = pixelSrc.shaderSrc;
+    *vertexSource = vertexSrc.shaderSrc;
+    return true;
+}
+
+/* PC: a landscape material's program. The flags are the draw's own (EmuShader::EvaluateFlags), with the texture and the
+   vertex colour its body needs: Diffuse and Out_Tex0, and Out_Color for the baked light */
+bool RQShader::BuildTerrainSource(unsigned int flags, const char **pixelSource, const char **vertexSource)
+{
+    flags |= SHADERFLAG_TEXTURE | SHADERFLAG_VERTEXCOLOR;
+
+    pixelSrc.Reset();
+    vertexSrc.Reset();
+
+    pixelTerrainLayers = true;
+    BuildPixelSource(flags);
+    pixelTerrainLayers = false;
+    BuildVertexSource(flags);
+
     *pixelSource = pixelSrc.shaderSrc;
     *vertexSource = vertexSrc.shaderSrc;
     return true;
