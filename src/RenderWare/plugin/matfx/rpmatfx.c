@@ -839,9 +839,10 @@ static void MatFXReportTextureSlot(const RwChar *name)
     fprintf(stderr, "matfx: a material's texture slot \"%s\" isn't one this reader takes\n", reported[numReported - 1]);
 }
 
-/* The exporter's other effects (7 to 9, see ReadGenericMaterial): no reader here, so their textures are left out and a
-   material whose picture is only in one of them draws untextured. Each number is said once, which names the one a pack
-   puts its terrain in. */
+/* A number among the exporter's own effects that this reader has no layout for (7 to 10 are read: see
+   ReadMatFXExtraEffects). What follows it can't be measured, so the slot walk stops here and the rest of the block is
+   stepped over by the caller; a material whose picture was only in that effect draws untextured. Each number is said once,
+   which names the one a pack puts something this reader drops in. */
 static void MatFXReportExtraEffect(RwInt32 effect)
 {
     static RwInt32 reported[rpMATFXEFFECTEXTRAGENERIC - rpMATFXEFFECTEXTRAFIRST];
@@ -1238,12 +1239,17 @@ static RwBool ReadMatFXExtraEffects(RwStream *stream, RwUInt32 end, RpMaterial *
     return ok;
 }
 
-/* Accepted as the original's: classes U and T, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2316). libGTASA's rows
+/* Not the original's, and must not be read as such: the branch on the first word (7 to 10, the exporter's own effects, see
+   ReadMatFXExtraEffects and docs/mod-files.md) was added for mesh/'s .mod models, and its nodes take this function's
+   inliner size past the window below, so the bytes it compiles to are no longer the original's. What follows it - the SDK's
+   effects, read exactly as before - is still the text the rest of this comment measures; the verdicts below are about that
+   arm alone. A pack that wants the original's bytes back deletes the branch and nothing else.
+   The SDK arm: accepted as the original's, classes U and T, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2316). libGTASA's rows
    can't tell `if (texture)` from `texture != NULL` (rwnull, below), and VC6 rejects Android's bare form; any 3 to 8
    explicit comparisons give the same bytes (idavc6, below), so which tests are spelled out is open.
    The five texture tests are written `!= NULL` (Android: `if (texture)`) for VC6's inline budget.
    rpmatfx.lib's rpmatfx.obj (the same VC6, the original's code) inlines both MatFXGetData calls of the env map arm and
-   calls RpMatFXMaterialSetDualBlendModes, which needs this function's inliner size to be 515 to 527 (sim.py over the
+   calls RpMatFXMaterialSetDualBlendModes, which needs the SDK arm's inliner size to be 515 to 527 (sim.py over the
    logged inliner): Android's form is 488, with braces round every single-statement `if` body (here and in
    MatFXGetData/MatFXGetConstData) 510, and with the comparisons 520. The PC revision takes bumpMapData at the top of
    the bump map case (the SDK object computes it before reading the coefficient), which made the rest match.
