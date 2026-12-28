@@ -65,6 +65,26 @@ no `RwTexture` at all. So "the game's own value wins when it requests one" is no
 driver; it can only be honoured later, on a texture's first bind, or by re-setting the texture's anisotropy when the
 plugin changes. Recorded here rather than papered over.
 
+## What the build said
+
+The branch's Ubuntu-packages builds (clang 18) had been failing since the work began, and the run's annotations said
+only "exit code 2": the Build step's log went into a file and no `error:` line was ever emitted as an annotation (the
+API's log endpoint only redirects to a blob store). Both are fixed here — the step emits the errors again and uploads
+the log as an artifact — and they named two things:
+
+- `src/Game/RwStuff/TxdLoad.cpp`'s ETC2 block decode took two **lambdas**, and the port's game units are `-std=gnu++98`:
+  clang 18 makes the C++11 extension an error where nix's clang warns. They're file-scope functions now (`EtcModifier`,
+  `EtcPutModified`).
+- `tools/vkspirv.py` builds `port/windows/tools/spirv-sources.cpp` with the shader builder, which now names
+  `TerrainLayerFragmentSource`: nothing linked it there, so the generator didn't link. It answers an empty source now —
+  no flag set it writes makes a landscape program.
+
+The landscape variant's `#define TERRAIN_LAYERS_FOG` also needs a trailing newline: the builder's lines carry none and a
+preprocessor line ends at it, so the samples after it were inside the define.
+
+`gates` is green on all of it: `windows (x86, x64)`, `spirv`, `scm`, `linux / build` (i386, x86-64, aarch64, i386
+headless, and both Ubuntu-packages sets), `macos` skipped as it is for pushes.
+
 ## Not done
 
 - The D3D9 counterpart the assignment asks for (`src/RenderWare/plugin/matfx/d3d9/effectPipesD3D9.c`, PS 2.0, sixteen
