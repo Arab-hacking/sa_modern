@@ -78,3 +78,8 @@ match the reference exactly.
   lines name what was blended).
 - If a model's ground still comes out as one flat texture, its material keeps the layers in MatFX effect 9: the log line
   above says so, and that would be the next reader to write.
+
+**Added 12:51, the push's run**
+
+- Run `52297838923` on `f9f1d21` is green: `changes`, `spirv`, Windows x86 and x64, `scm`, all six Linux builds (i386,
+  x86-64, aarch64, both Ubuntu's packages, i386 headless), `gates` success; macOS skipped on a push.
