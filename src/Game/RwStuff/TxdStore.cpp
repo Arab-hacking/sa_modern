@@ -452,7 +452,8 @@ namespace
 {
 struct ArchiveTexture
 {
-    int32 file;
+    int32 file;  // in gTextureArchives, -1 for a blend
+    std::string name;  // the texture's own: its file's, in the archives or loose next to them
     RwTexture *pTexture;
     uint32 bytes;  // its picture's, 0 while it has none
     uint32 lastAsked;  // gAskedCount when a model last asked for it
@@ -486,6 +487,70 @@ HANDLE gPictureThreads[ARCHIVE_TEXTURE_THREADS];
 bool gPictureThreadsStarted;
 volatile bool gPictureThreadsStop;
 
+// A texture's bytes: from the archives, or a loose .btx file of the same name in textures/ (the packs ship the pictures
+// as both, and a set that has only the files could be read by nothing before). A name neither has is the caller's to say
+bool ReadTextureFile(const std::string &name, std::vector<uint8> &data)
+{
+    data.clear();
+
+    if (gTextureArchives.IsOpen())
+    {
+        const int32 file = gTextureArchives.FindFile(name.c_str());
+        if (file != -1)
+        {
+            data.resize(gTextureArchives.GetFileSize(file));
+            if (!data.empty() && gTextureArchives.ReadFile(file, &data[0]))
+                return true;
+            data.clear();
+        }
+    }
+
+    const std::string path = std::string("textures\\") + name + ".btx";
+    FILE *pFile = fopen(path.c_str(), "rb");
+    if (pFile == NULL)
+        return false;
+    fseek(pFile, 0, SEEK_END);
+    const long size = ftell(pFile);
+    fseek(pFile, 0, SEEK_SET);
+    bool bRead = size > 0;
+    if (bRead)
+    {
+        data.resize((size_t)size);
+        bRead = fread(&data[0], 1, (size_t)size, pFile) == (size_t)size;
+    }
+    fclose(pFile);
+    if (!bRead)
+        data.clear();
+    return bRead;
+}
+
+// whether a texture's bytes are there at all, without reading them
+bool TextureFileExists(const std::string &name)
+{
+    if (gTextureArchives.IsOpen() && gTextureArchives.FindFile(name.c_str()) != -1)
+        return true;
+    const std::string path = std::string("textures\\") + name + ".btx";
+    return GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+// a picture's bytes decoded into the chunk a TXD would have, from wherever they are
+bool ReadPictureChunk(const std::string &name, std::vector<uint8> &chunk)
+{
+    std::string pWhy;
+    std::vector<uint8> data;
+
+    if (!ReadTextureFile(name, data))
+    {
+        chunk.clear();
+        return false;
+    }
+    if (BtxDecode(&data[0], (uint32)data.size(), chunk, pWhy))
+        return true;
+    fprintf(stderr, "btx: can't use the texture %s: %s\n", name.c_str(), pWhy.c_str());
+    chunk.clear();
+    return false;
+}
+
 bool ReadBtx(const CBpcFolder &archives, int32 file, std::vector<uint8> &chunk)
 {
     std::string pWhy;
@@ -504,6 +569,8 @@ const char *ArchiveTextureName(const ArchiveTexture *pArchiveTexture)
 {
     if (pArchiveTexture->bBlend)
         return pArchiveTexture->blendNames[4].c_str();
+    if (pArchiveTexture->file == -1)
+        return pArchiveTexture->name.c_str();  /* a loose .btx file */
     return gTextureArchives.GetFileName(pArchiveTexture->file);
 }
 
@@ -515,12 +582,8 @@ void ReadBtxBlend(const ArchiveTexture &texture, std::vector<uint8> &chunk)
     for (int32 i = 0; i < 5; i++)
     {
         const std::string &name = texture.blendNames[i];
-        const int32 file = name.empty() ? -1 : gTextureArchives.FindFile(name.c_str());
-        if (file == -1)
-            continue;  // a layer the material doesn't have, or the mask (refused below)
-        data[i].resize(gTextureArchives.GetFileSize(file));
-        if (!data[i].empty() && !gTextureArchives.ReadFile(file, &data[i][0]))
-            data[i].clear();
+        if (name.empty() || !ReadTextureFile(name, data[i]))
+            data[i].clear();  // a layer the material doesn't have, or the mask (refused below)
     }
 
     if (data[4].empty())
@@ -575,7 +638,7 @@ DWORD WINAPI ArchivePictureThread(LPVOID)
         if (pPicture->pFor->bBlend)
             ReadBtxBlend(*pPicture->pFor, pPicture->chunk);
         else
-            ReadBtx(gTextureArchives, pPicture->pFor->file, pPicture->chunk);
+            ReadPictureChunk(pPicture->pFor->name, pPicture->chunk);
 
         EnterCriticalSection(&gPictureLock);
         gPicturesDone.push_back(pPicture);
@@ -667,44 +730,29 @@ bool CTxdStore::GetArchiveTextureEdges(const char *pTexname, BtxEdges &edges)
 
 RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
 {
-    if (!gTextureArchives.IsOpen())
-    {
-        // Ours: without them a model's picture can't be found and nothing says why - the first miss does
-        static bool bSaid;
-        if (!bSaid)
-        {
-            bSaid = true;
-            fprintf(stderr, "btx: the texture archives aren't open (textures\\*.bpc?), so %s and every other name "
-                            "a model asks for can't be found\n", pTexname);
-        }
-        return NULL;
-    }
-
     if (pTexname[0] == '\0')
         return NULL;
 
     std::string name = LowerCaseName(pTexname);
-    int32 file = gTextureArchives.FindFile(name.c_str());
+    int32 file = gTextureArchives.IsOpen() ? gTextureArchives.FindFile(name.c_str()) : -1;
     if (file == -1)
     {
         // a model may name a picture's file: "wall.tga"
         const size_t dot = name.find('.');
-        if (dot == std::string::npos || dot == 0)
+        if (dot != std::string::npos && dot != 0)
         {
-            static int32 numMissed;
-            if (numMissed++ < 25)
-                fprintf(stderr, "btx: no texture named %s in the archives\n", pTexname);
-            return NULL;
+            name.erase(dot);
+            file = gTextureArchives.IsOpen() ? gTextureArchives.FindFile(name.c_str()) : -1;
         }
-        name.erase(dot);
-        file = gTextureArchives.FindFile(name.c_str());
-        if (file == -1)
-        {
-            static int32 numMissed;
-            if (numMissed++ < 25)
-                fprintf(stderr, "btx: no texture named %s in the archives\n", pTexname);
-            return NULL;
-        }
+    }
+
+    // not in an archive: a loose .btx file of that name is the same texture (the packs ship both)
+    if (file == -1 && !TextureFileExists(name))
+    {
+        static int32 numMissed;
+        if (numMissed++ < 25)
+            fprintf(stderr, "btx: no texture named %s in the archives or in textures\\*.btx\n", pTexname);
+        return NULL;
     }
 
     std::map<std::string, ArchiveTexture *>::iterator it = gArchiveTextures.find(name);
@@ -735,6 +783,7 @@ RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
 
     ArchiveTexture *pArchiveTexture = new ArchiveTexture;
     pArchiveTexture->file = file;
+    pArchiveTexture->name = name;
     pArchiveTexture->pTexture = pTexture;
     pArchiveTexture->bytes = 0;
     pArchiveTexture->bBlend = false;
@@ -756,7 +805,7 @@ RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
 RwTexture *CTxdStore::FindTerrainBlendTexture(const char *pLayerA, const char *pLayerB, const char *pLayerG,
                                               const char *pLayerR, const char *pMask)
 {
-    if (!gTextureArchives.IsOpen() || pLayerA == NULL || pMask == NULL || pLayerA[0] == '\0' || pMask[0] == '\0')
+    if (pLayerA == NULL || pMask == NULL || pLayerA[0] == '\0' || pMask[0] == '\0')
         return NULL;
 
     const char *pNames[5] = {pLayerA, pLayerB, pLayerG, pLayerR, pMask};
@@ -765,7 +814,7 @@ RwTexture *CTxdStore::FindTerrainBlendTexture(const char *pLayerA, const char *p
     // the picture is only worth making when the archives hold what it's made of: else the material keeps the first
     // layer, which is a whole texture, rather than a stand-in that would stay one (a layer of the five missing is
     // passed over by ReadBtxBlend, which draws the first in its place)
-    if (gTextureArchives.FindFile(firstName.c_str()) == -1 || gTextureArchives.FindFile(maskName.c_str()) == -1)
+    if (!TextureFileExists(firstName) || !TextureFileExists(maskName))
         return NULL;
 
     // a name of the picture's own: no archive file has a colon in its name, and every material with these five shares
@@ -805,6 +854,7 @@ RwTexture *CTxdStore::FindTerrainBlendTexture(const char *pLayerA, const char *p
 
     ArchiveTexture *pArchiveTexture = new ArchiveTexture;
     pArchiveTexture->file = -1;
+    pArchiveTexture->name = name;
     pArchiveTexture->pTexture = pTexture;
     pArchiveTexture->bytes = 0;
     pArchiveTexture->lastAsked = ++gAskedCount;

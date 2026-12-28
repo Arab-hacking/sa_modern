@@ -111,3 +111,24 @@ are what missed: either the block never took the exporter's path or nothing answ
   `G  t_lnd_grassgreen_a_s`, `B  t_lnd_sandrocky_a_m`, `A  t_beachsanda`, `маска t_lnd_m_grl_1091`, base `t_beachsanda`.
   So a `five layers …` line from the port should read those five names, and if it reads `- - - - -` the block never got
   there, which the shape line above it answers.
+
+**Added 14:35** — the user sent sources again (`Game.txt` = a zip of the project's `Game/`, `MapViewerCpp-исходники-1.8.8.txt`
+= the viewer one version on, `ТЕКСТУРЫ_РАЗБОР.md` = its own history of the texture fixes) and said: the code that reads
+`.mod` and BTX correctly is in them, copy it into ours.
+
+- Read all three. The viewer's `.mod` reading is the code this branch already carries: 1.8.8's `rwformat.cpp`/`formats.cpp`
+  differ from the 1.8.8-predecessor by **one** thing, a removed unused `layerParams` copy. So there is nothing left of the
+  `.mod` reader to port, and the shapes match what `MatFXMaterialStreamRead`/`ReadGenericMaterial` now do.
+- `Game/` isn't the reader: it's the plain upstream game's source, whose BTX path is `BrCache::`/`BrMobile::` from
+  `port/windows/brcache/` — and that folder is **not in the zip** (846 entries, all under `Game/`). So the piece the user
+  means by "reads btx correctly" wasn't uploaded; asked for `port/windows/brcache/` (Cache.h, Cache.cpp, and what else
+  `BrCache::` needs).
+- What *was* copyable, and was a real hole: the reference reads the pictures from **files** — `textures/*.btx` — first
+  (`ТЕКСТУРЫ_РАЗБОР.md`'s table, `Dataset::open(root + "/textures", ".btx", ...)`, and `BpcFolder::findTexture` appending
+  `.btx` to a name). The port read only the `textures/*.bpc` archives, so a set that ships the loose files had no
+  texture at all, and said nothing. Now (`TxdStore.cpp`): `ReadTextureFile` asks the archives, then the loose
+  `textures\<name>.btx`; `ReadPictureChunk` decodes either into the chunk a TXD has, and the picture thread takes it by
+  name; `ReadBtxBlend` reads each of the five the same way; `TextureFileExists` (archives or a loose file) is what the
+  terrain blend tests before it makes one; `ArchiveTexture` carries its own name, so a texture that is a loose file logs
+  and unloads like any other.
+- Also fixed while there: `ArchiveTextureName` would have indexed the archives with -1 for a loose texture.
