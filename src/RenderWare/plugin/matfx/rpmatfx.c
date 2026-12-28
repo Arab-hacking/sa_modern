@@ -727,9 +727,14 @@ static RwStream *MatFXMaterialStreamWrite(RwStream *stream, RwInt32 binaryLength
 
 /* Materials of another game's exporter (mesh/'s .mod models, Directory.h's CBpcFolder), not the SDK's: effects 7 to 10,
    beyond rpMATFXEFFECTDUALUVTRANSFORM. 10 is a "generic" material: nine lists of named values, one after the other, whose
-   textures and colour stand in for the material's own (its struct says it has no texture, and gives a grey). The game
-   has no renderer for what else they say (normals, roughness, layers), so it's skipped. */
+   textures and colour stand in for the material's own (its struct says it has no texture, and gives a grey). 7 is an
+   emissive texture, 8 a shader description (13 bytes the game doesn't read) and 9 the terrain's: five slots, a float and
+   a texture each, red, green, blue, alpha and the mask, which are the only textures such a model has (its own chunk has
+   none). Every one of them is read for the material's base picture; nothing blends the layers by the mask yet. */
 #define rpMATFXEFFECTEXTRAFIRST 7
+#define rpMATFXEFFECTEXTRAEMISSIVE 7
+#define rpMATFXEFFECTEXTRASHADER 8
+#define rpMATFXEFFECTEXTRALAYERS 9
 #define rpMATFXEFFECTEXTRAGENERIC 10
 #define rpMATFXEFFECTEXTRALAST 10
 
@@ -905,6 +910,119 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
     return ok;
 }
 
+/* effect 8's bytes after its type: a colour, two floats and a flag */
+#define rpEXTRASHADERSIZE 13
+
+/* the layer effect's slots, in file order, and where the ground's own picture and the mask sit */
+#define rpEXTRALAYERCOUNT 5
+#define rpEXTRALAYERBASE 3
+#define rpEXTRALAYERMASK 4
+
+/* A texture an effect read and released: one of the dictionary's, which the material now holds a reference of its own
+   to, or the missing-assets checker, which is neither's to destroy */
+static void MatFXReleaseTexture(RwTexture *texture)
+{
+    if (!MatFXIsMissingTexture(texture))
+        RwTextureDestroy(texture);
+}
+
+/* The material's base, from an effect's slots in the order given, when the material's own chunk has no texture (a
+   terrain's: its alpha slot's picture is the ground's, else the first slot that isn't empty). The material keeps a
+   reference of its own; the caller releases the effect's */
+static void MatFXPromoteBase(RpMaterial *material, RwTexture *const *order, RwUInt32 count)
+{
+    RwUInt32 i;
+
+    if (!MatFXIsMissingTexture(RpMaterialGetTexture(material)))
+        return;
+
+    for (i = 0; i < count; i++)
+        if (!MatFXIsMissingTexture(order[i]))
+        {
+            RpMaterialSetTexture(material, order[i]);
+            return;
+        }
+}
+
+/* effect 7: a present flag and a texture (BR's emissive material) */
+static RwBool ReadExtraEmissive(RwStream *stream, RpMaterial *material)
+{
+    RwTexture *texture;
+    RwBool ok;
+
+    texture = NULL;
+
+    ok = _rpMatFXStreamReadTexture(stream, &texture) != NULL;
+
+    if (ok)
+        MatFXPromoteBase(material, &texture, 1);
+
+    MatFXReleaseTexture(texture);
+
+    return ok;
+}
+
+/* effect 9, a terrain material's: five slots, a float and a texture each, in the order red, green, blue, alpha and the
+   mask. An empty slot doesn't move the ones after it, so they're counted, not taken in turn. The float before each is
+   read and dropped: the viewer keeps it as Material::layerParam (1.5 on the red slot, 1.0 on the others, on the
+   landscape models read) and prints it, and weighs nothing by it. The layers' blending is Pipes/TerrainLayers.cpp's;
+   until the renderer runs it, only the base is kept */
+static RwBool ReadExtraLayers(RwStream *stream, RpMaterial *material)
+{
+    RwTexture *layers[rpEXTRALAYERCOUNT];
+    RwTexture *order[4];
+    RwReal param;
+    RwUInt32 i;
+    RwBool ok;
+
+    memset(layers, 0, sizeof(layers));
+
+    ok = TRUE;
+
+    for (i = 0; ok && i < rpEXTRALAYERCOUNT; i++)
+    {
+        ok = RwStreamReadReal(stream, &param, sizeof(RwReal)) && _rpMatFXStreamReadTexture(stream, &layers[i]) != NULL;
+    }
+
+    if (ok)
+    {
+        order[0] = layers[rpEXTRALAYERBASE];
+        order[1] = layers[0];
+        order[2] = layers[1];
+        order[3] = layers[2];
+
+        MatFXPromoteBase(material, order, sizeof(order) / sizeof(order[0]));
+    }
+
+    for (i = 0; i < rpEXTRALAYERCOUNT; i++)
+        MatFXReleaseTexture(layers[i]);
+
+    return ok;
+}
+
+/* An effect beyond the SDK's, by its type. An unknown one has nothing known after it: the chunk's length is what ends
+   it, so the caller's own skip covers it */
+static RwBool ReadExtraEffect(RwStream *stream, RpMaterial *material, RwUInt32 effect)
+{
+    switch (effect)
+    {
+    case rpMATFXEFFECTNULL:
+        return TRUE;
+    case rpMATFXEFFECTEXTRAEMISSIVE:
+        return ReadExtraEmissive(stream, material);
+    case rpMATFXEFFECTEXTRASHADER:
+        return RwStreamSkip(stream, rpEXTRASHADERSIZE) != NULL;
+    case rpMATFXEFFECTEXTRALAYERS:
+        return ReadExtraLayers(stream, material);
+    case rpMATFXEFFECTEXTRAGENERIC:
+        return ReadGenericMaterial(stream, material);
+    default:
+        break;
+    }
+
+    return TRUE;
+}
+
 /* Accepted as the original's: classes U and T, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2316). libGTASA's rows
    can't tell `if (texture)` from `texture != NULL` (rwnull, below), and VC6 rejects Android's bare form; any 3 to 8
    explicit comparisons give the same bytes (idavc6, below), so which tests are spelled out is open.
@@ -950,20 +1068,29 @@ static RwStream *MatFXMaterialStreamRead(RwStream *stream, RwInt32 binaryLength,
         return NULL;
     }
 
-    /* not the SDK's: see ReadGenericMaterial. The material keeps no effect */
+    /* not the SDK's: see ReadExtraEffect. The material keeps no effect */
     if ((RwUInt32)flags >= rpMATFXEFFECTEXTRAFIRST && (RwUInt32)flags <= rpMATFXEFFECTEXTRALAST)
     {
         RwInt32 effect;
         RwUInt32 end;
+        RwUInt32 slot;
 
         if (stream->type != rwSTREAMMEMORY || binaryLength < 2 * (RwInt32)sizeof(RwInt32))
             return RwStreamSkip(stream, binaryLength - sizeof(RwInt32));
 
         end = stream->Type.memory.position + binaryLength - sizeof(RwInt32);
-        if (end > stream->Type.memory.nSize || !RwStreamReadInt32(stream, &effect, sizeof(RwInt32)))
+        if (end > stream->Type.memory.nSize)
             return NULL;
-        if (effect == rpMATFXEFFECTEXTRAGENERIC && !ReadGenericMaterial(stream, material))
-            return NULL;
+
+        /* the word above only says which effects are on: each of the two passes names its own type after it */
+        for (slot = 0; slot < 2 && stream->Type.memory.position < end; slot++)
+        {
+            if (!RwStreamReadInt32(stream, &effect, sizeof(RwInt32)))
+                return NULL;
+
+            if (!ReadExtraEffect(stream, material, (RwUInt32)effect))
+                return NULL;
+        }
 
         stream->Type.memory.position = end;
         return stream;
@@ -1099,6 +1226,17 @@ static RwStream *MatFXMaterialStreamRead(RwStream *stream, RwInt32 binaryLength,
             RpMatFXMaterialSetDualBlendModes(material, blendFuncs[0], blendFuncs[1]);
         }
         break;
+        case rpMATFXEFFECTEXTRAEMISSIVE:
+        case rpMATFXEFFECTEXTRASHADER:
+        case rpMATFXEFFECTEXTRALAYERS:
+        case rpMATFXEFFECTEXTRAGENERIC:
+            /* not the SDK's: an effect of the exporter's, in a material whose mask word is the SDK's own. Read for the
+               base picture, as the branch above does, so the pass after it starts where this one ends */
+            if (!ReadExtraEffect(stream, material, (RwUInt32)effect))
+            {
+                return NULL;
+            }
+            break;
         default:
             break;
         }

@@ -372,6 +372,7 @@ namespace
 {
 // the BTX flags
 const uint32 BTX_HAS_ALPHA = 0x02;
+const uint32 BTX_UNCOMPRESSED = 0x0C;  // either bit: the levels are plain pixels, whatever glType says
 
 const uint32 KTX_HEADER_SIZE = 64;
 const uint32 KTX_ENDIANNESS = 0x04030201;
@@ -1740,6 +1741,10 @@ bool ReadBtxHeader(const uint8 *pFile, uint32 size, BtxHeader &header, std::stri
     // a plain RGB8 can be named by its internal format instead of glFormat (BR does this)
     if (format.type == KTX_UNSIGNED_BYTE && (internalFormat == 0x8051 || internalFormat == 0x1907))
         format.format = KTX_RGB;
+    // BR's uncompressed bits say the levels are plain pixels: a glType of 0 under them means byte ones, not a
+    // compressed format KTX names that way (a DXT/ASTC file has them clear)
+    if (format.type == 0 && (BtxGet32(pFile) & BTX_UNCOMPRESSED) != 0)
+        format.type = KTX_UNSIGNED_BYTE;
     if (format.type == 0)
     {
         uint32 blockSize = internalFormat - KTX_ASTC_FIRST;
