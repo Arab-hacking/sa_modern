@@ -474,7 +474,7 @@ bool ReadBtxFile(const CBpcFolder &archives, int32 file, std::vector<uint8> &chu
 {
     std::string pWhy;
     std::vector<uint8> data(archives.GetFileSize(file));
-    if (!archives.ReadFile(file, &data[0]))
+    if (data.empty() || !archives.ReadFile(file, &data[0]))
         return false;  // it has said why
     if (BtxDecode(&data[0], (uint32)data.size(), chunk, pWhy))
         return true;
@@ -483,12 +483,50 @@ bool ReadBtxFile(const CBpcFolder &archives, int32 file, std::vector<uint8> &chu
     return false;
 }
 
+// A picture kept as a loose file beside the archives, "textures\<name>.btx": the map viewer looks a name up in its
+// folder with .btx appended as well (BpcFolder::findTexture), and a set that ships the files rather than the archives
+// had no chance of a picture here. Windows takes either separator, and the game's own paths are written with '\\'
+bool ReadLooseBytes(const std::string &name, std::vector<uint8> &data)
+{
+    static const char *separators[] = { "/", "\\" };
+    for (int32 i = 0; i < 2; i++)
+    {
+        const std::string path = "textures" + std::string(separators[i]) + name + ".btx";
+        FILE *pFile = fopen(path.c_str(), "rb");
+        if (pFile == NULL)
+            continue;
+        fseek(pFile, 0, SEEK_END);
+        const long size = ftell(pFile);
+        fseek(pFile, 0, SEEK_SET);
+        bool bRead = size > 0;
+        if (bRead)
+        {
+            data.resize((size_t)size);
+            bRead = fread(&data[0], 1, (size_t)size, pFile) == (size_t)size;
+        }
+        fclose(pFile);
+        if (!bRead)
+        {
+            data.clear();
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+bool LooseBtxExists(const std::string &name)
+{
+    std::vector<uint8> data;
+    return ReadLooseBytes(name, data);
+}
+
 // A texture kept as several kinds (a .astc, a .dxt, plain pixels: an archive of each) is read from whichever of them
 // the game can use, as the map viewer's loader walks its own copies of a name until its graphics card takes one. The
 // first archive holding a name gives the file, and the rest (Directory.h's GetNumOtherFiles) are tried in their order
 bool ReadBtx(const CBpcFolder &archives, int32 file, const std::string &name, std::vector<uint8> &chunk)
 {
-    if (ReadBtxFile(archives, file, chunk))
+    if (file != -1 && ReadBtxFile(archives, file, chunk))
         return true;
 
     for (int32 i = 0; i < archives.GetNumOtherFiles(name.c_str()); i++)
@@ -503,6 +541,15 @@ bool ReadBtx(const CBpcFolder &archives, int32 file, const std::string &name, st
         chunk.clear();
     }
 
+    // neither the archives' kinds nor a loose file of the name could be used
+    std::vector<uint8> data;
+    if (!ReadLooseBytes(name, data))
+        return false;
+    std::string pWhy;
+    if (BtxDecode(&data[0], (uint32)data.size(), chunk, pWhy))
+        return true;
+    fprintf(stderr, "btx: can't use the loose texture %s: %s\n", name.c_str(), pWhy.c_str());
+    chunk.clear();
     return false;
 }
 
@@ -599,16 +646,15 @@ uint32 CTxdStore::GetArchiveTextureMemory()
 
 bool CTxdStore::IsArchiveTexture(const char *pTexname)
 {
-    return gTextureArchives.IsOpen() && gTextureArchives.FindFile(pTexname) != -1;
+    if (gTextureArchives.IsOpen() && gTextureArchives.FindFile(pTexname) != -1)
+        return true;
+    return LooseBtxExists(LowerCaseName(pTexname));  // a loose textures/*.btx file beside the archives
 }
 
 bool CTxdStore::GetArchiveTextureEdges(const char *pTexname, BtxEdges &edges)
 {
-    if (!gTextureArchives.IsOpen())
-        return false;
-
     const std::string name = LowerCaseName(pTexname);
-    const int32 file = gTextureArchives.FindFile(name.c_str());
+    const int32 file = gTextureArchives.IsOpen() ? gTextureArchives.FindFile(name.c_str()) : -1;
     if (file != -1 && gTextureArchives.GetFileSize(file) != 0)
     {
         std::vector<uint8> data(gTextureArchives.GetFileSize(file));
@@ -627,36 +673,35 @@ bool CTxdStore::GetArchiveTextureEdges(const char *pTexname, BtxEdges &edges)
             return true;
     }
 
-    return false;
+    std::vector<uint8> loose;
+    return ReadLooseBytes(name, loose) && BtxReadEdges(&loose[0], (uint32)loose.size(), edges);
 }
 
 RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
 {
-    if (!gTextureArchives.IsOpen() || pTexname[0] == '\0')
+    if (pTexname[0] == '\0')
         return NULL;
 
     std::string name = LowerCaseName(pTexname);
-    int32 file = gTextureArchives.FindFile(name.c_str());
+    int32 file = gTextureArchives.IsOpen() ? gTextureArchives.FindFile(name.c_str()) : -1;
     if (file == -1)
     {
         // a model may name a picture's file: "wall.tga"
         const size_t dot = name.find('.');
-        if (dot == std::string::npos || dot == 0)
+        if (dot != std::string::npos && dot != 0)
         {
-            static int32 numMissed;
-            if (numMissed++ < 25)
-                fprintf(stderr, "btx: no texture named %s in the archives\n", pTexname);
-            return NULL;
+            name.erase(dot);
+            file = gTextureArchives.IsOpen() ? gTextureArchives.FindFile(name.c_str()) : -1;
         }
-        name.erase(dot);
-        file = gTextureArchives.FindFile(name.c_str());
-        if (file == -1)
-        {
-            static int32 numMissed;
-            if (numMissed++ < 25)
-                fprintf(stderr, "btx: no texture named %s in the archives\n", pTexname);
-            return NULL;
-        }
+    }
+
+    // not in an archive: a loose ".btx" file of that name in textures\ is the same texture
+    if (file == -1 && !LooseBtxExists(name))
+    {
+        static int32 numMissed;
+        if (numMissed++ < 25)
+            fprintf(stderr, "btx: no texture named %s in the archives or in textures\\*.btx\n", pTexname);
+        return NULL;
     }
 
     std::map<std::string, ArchiveTexture *>::iterator it = gArchiveTextures.find(name);
@@ -689,7 +734,8 @@ RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
     // whether its materials' names reached the archives at all, and which of the name's kinds was taken
     static int32 numReported;
     if (numReported++ < 12)
-        fprintf(stderr, "btx: %s from %s (of %d kind(s))\n", name.c_str(), gTextureArchives.GetFileName(file),
+        fprintf(stderr, "btx: %s from %s (of %d kind(s))\n", name.c_str(),
+                file != -1 ? gTextureArchives.GetFileName(file) : "a loose textures file",
                 gTextureArchives.GetNumOtherFiles(name.c_str()) + 1);
 
     ArchiveTexture *pArchiveTexture = new ArchiveTexture;
