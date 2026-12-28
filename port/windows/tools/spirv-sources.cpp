@@ -26,6 +26,14 @@ int RQMaxBones = 128;
 
 extern const char *contrastVShader, *contrastPShader, *gradingPShader, *blurPShader, *shadowResolvePShader;
 
+// RQShader::BuildTerrainSource's pixel stage is the game's own module (src/Game/Pipes/TerrainLayers.cpp), which this
+// program doesn't link - and no flag set here is one the builder makes a landscape variant for (only the emulator builds
+// one, on a device), so it's never asked for
+const char *TerrainLayerFragmentSource(void)
+{
+    return "";
+}
+
 namespace {
 
 std::string folder;

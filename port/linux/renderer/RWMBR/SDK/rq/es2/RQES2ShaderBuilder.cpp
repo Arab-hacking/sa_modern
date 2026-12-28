@@ -98,8 +98,9 @@ void BuildPixelSource(unsigned int flags)
         // 9's alpha layer, and the three other layers and the mask are the units after it (RQES2Shader.cpp binds them).
         // The prologue has already declared the varyings the body reads, and the body declares its own uniforms and
         // samplers; it's longer than PXL's buffer, so it's appended whole
+        // a preprocessor line ends at a newline, and the builder's lines don't carry one
         if (flags & SHADERFLAG_FOG)
-            PXL("#define TERRAIN_LAYERS_FOG 1");
+            PXL("#define TERRAIN_LAYERS_FOG 1\n");
         pixelSrc.AppendLine(TerrainLayerFragmentSource());
         return;
     }
