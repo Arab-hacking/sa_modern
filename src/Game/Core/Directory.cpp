@@ -486,6 +486,8 @@ bool CBpcFolder::Contents::AddArchive(const std::string &name, const std::string
     }
 
     // the entry count is 16 bits: an archive with more has the rest of its entries too, so the directory's size ends it
+    const size_t filesBefore = files.size();
+    std::string firstPassedOver;
     uint32 posn = 0, listed = 0, skipped = 0;
     while (directory.size() - posn >= ZIP_DIRECTORY_ENTRY_SIZE && Get32(&directory[posn]) == ZIP_DIRECTORY_ENTRY)
     {
@@ -507,11 +509,19 @@ bool CBpcFolder::Contents::AddArchive(const std::string &name, const std::string
                 path.erase(0, slash + 1);
         }
         const bool bOther = pOtherExt && path.size() > strlen(pOtherExt) && EndsWith(path, pOtherExt);
-        if (bPaths ? EndsWith(path, "/") : !bOther && (path.size() <= fileExt.size() || !EndsWith(path, fileExt)))
+        // Not PC's (ours): a name may come with its kind's extension or with none at all - an archive whose entries are
+        // plain names ("t_lnd_x") had every one of them passed over, and the folder came out with no textures to find
+        const bool bNoExtension = path.find('.') == std::string::npos;
+        if (bPaths ? EndsWith(path, "/")
+                   : !bOther && !bNoExtension && (path.size() <= fileExt.size() || !EndsWith(path, fileExt)))
+        {
+            if (firstPassedOver.empty())
+                firstPassedOver = path;
             continue;  // a folder, or another kind of file
+        }
 
         BpcFile file;
-        file.name = bOther ? path : path.substr(0, path.size() - fileExt.size());
+        file.name = bOther || bNoExtension ? path : path.substr(0, path.size() - fileExt.size());
         file.archive = (int32)archives.size();
         file.method = Get16(pEntry + 10);
         file.crc = Get32(pEntry + 16);
@@ -539,6 +549,9 @@ bool CBpcFolder::Contents::AddArchive(const std::string &name, const std::string
     if ((listed & 0xffff) != numEntries)
         fprintf(stderr, "bpc: %s\\%s's directory is damaged: %u entries read of %u\n", folder.c_str(), name.c_str(),
                 listed, numEntries);
+    if (files.size() == filesBefore)
+        fprintf(stderr, "bpc: %s\\%s gave no textures of kind %s (its entries look like \"%s\")\n", folder.c_str(),
+                name.c_str(), fileExt.c_str(), firstPassedOver.empty() ? "?" : firstPassedOver.c_str());
     archives.push_back(archive);
     return true;
 }
@@ -605,7 +618,10 @@ bool CBpcFolder::Open(const char *pFolder, const char *pArchiveExt, const char *
     WIN32_FIND_DATAA found;
     HANDLE hFind = FindFirstFileA((std::string(pFolder) + "\\*.*").c_str(), &found);
     if (hFind == INVALID_HANDLE_VALUE)
+    {
+        fprintf(stderr, "bpc: the folder %s isn't there, so it has no %s archives\n", pFolder, pArchiveExt);
         return false;
+    }
     do
     {
         const std::string name = LowerCase(found.cFileName);
@@ -630,6 +646,12 @@ bool CBpcFolder::Open(const char *pFolder, const char *pArchiveExt, const char *
     }
     else
         std::sort(names.begin(), names.end(), ArchiveBefore());
+
+    if (names.empty())
+    {
+        fprintf(stderr, "bpc: %s has no %s archives\n", pFolder, pArchiveExt);
+        return false;
+    }
 
     Contents *pContents = new Contents;
     pContents->folder = pFolder;

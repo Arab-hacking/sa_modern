@@ -132,3 +132,17 @@ are what missed: either the block never took the exporter's path or nothing answ
   terrain blend tests before it makes one; `ArchiveTexture` carries its own name, so a texture that is a loose file logs
   and unloads like any other.
 - Also fixed while there: `ArchiveTextureName` would have indexed the archives with -1 for a loose texture.
+
+**Added 13:55** — the user says `textures/` holds **only `.bpc`** archives and that `port/windows/brcache` isn't needed. So
+the reading of the archives themselves is what has to answer, and two things in it could pass a whole set over in silence:
+
+- `CBpcFolder` only kept entries that **end with the kind's extension** (`.btx`). An archive whose entries are plain names
+  (`t_lnd_x`) had every one of them passed over, `files` came out empty, `Contents::Open` returned false, and every lookup
+  after that failed with nothing said. An entry with no extension at all is now taken as the archive's own kind, and its
+  name is the name (an entry that has the extension loses it, as before).
+- the folder's own failures said nothing: `Open` returns false both when the folder isn't there and when it holds no
+  `*.bpc`; `AddArchive` gave up on an archive without saying which entries it had understood. All three say now, once each:
+  `bpc: the folder textures isn't there, so it has no .bpc archives`, `bpc: textures has no .bpc archives`, and
+  `bpc: textures\br_common.bpc gave no textures of kind .btx (its entries look like "?")`, the first name it passed over.
+- Asked for `sa_modern.log`: it already holds, at start, `bpc: N .btx files in M archives of textures` (or the line above),
+  and the log now also holds every name a `.mod` material asked for, so the file answers all the open questions at once.
