@@ -683,55 +683,11 @@ void CPostEffects::Render()
     if (m_bDarknessFilter && !m_bNightVision && !m_bInfraredVision)
     {
         DarknessFilter(m_DarknessFilterAlpha);
-        Radiosity(m_DarknessFilterRadiosityIntensityLimit, 0, 2, 255);
+        /* Radiosity is removed by request (no glow pass with the darkness filter either) */
     }
 
-    if (m_bSpeedFXTestMode)
-        SpeedFXManualSpeedForThisFrame(1.0f);
-
-    if (m_bSpeedFX && m_bSpeedFXUserFlag && m_bSpeedFXUserFlagCurrentFrame)
-    {
-        CVehicle *pVehicle = FindPlayerVehicle();
-        bool bUseSpeedFX = true;
-
-        if (m_fSpeedFXManualSpeedCurrentFrame == 0.0f)
-        {
-            if (pVehicle)
-            {
-                Int32 vehicleType = pVehicle->GetVehicleType();
-                if (vehicleType == VEHICLE_TYPE_PLANE || vehicleType == VEHICLE_TYPE_HELI ||
-                    vehicleType == VEHICLE_TYPE_BOAT || vehicleType == VEHICLE_TYPE_TRAIN)
-                    bUseSpeedFX = false;
-                else if (vehicleType == VEHICLE_TYPE_CAR)
-                {
-                    CAutomobile *pCar = (CAutomobile *)pVehicle;
-                    if ((pVehicle->hFlagsLocal & HF_NOS_INSTALLED) && pCar->m_fTyreTemp < 0.0)
-                    {
-                        float fFwdSpeed = DotProduct(pCar->m_vecMoveSpeed, pCar->GetMatrix().GetForward());
-                        if (fFwdSpeed > 0.2f)
-                        {
-                            fFwdSpeed = fFwdSpeed * (pCar->GetGasPedal() + 1.0f) * 2.0f;
-                            if (fFwdSpeed > 1.0f)
-                                fFwdSpeed = 1.0f;
-                            SpeedFXManualSpeedForThisFrame(fFwdSpeed);
-                            goto manualSpeed;
-                        }
-                    }
-                }
-            }
-            else
-                bUseSpeedFX = false;
-            if (CCutsceneMgr::IsCutsceneRunning())
-                bUseSpeedFX = false;
-            if (bUseSpeedFX)
-                SpeedFX(FindPlayerSpeed().Magnitude());
-        }
-        else
-        {
-        manualSpeed:
-            SpeedFX(m_fSpeedFXManualSpeedCurrentFrame);
-        }
-    }
+    /* the speed streaks (SpeedFX, the blur that sells fast driving) are removed by request, with motion blur:
+       scripts may still set the manual speed, Render simply never draws it */
 
     m_fSpeedFXManualSpeedCurrentFrame = 0.0f;
     m_bSpeedFXUserFlagCurrentFrame = true;
@@ -756,15 +712,8 @@ void CPostEffects::Render()
         Grain(m_InfraredVisionGrainStrength, true);
     }
 
-    if (m_bRadiosity && !m_bDarknessFilter)
-    {
-        if (!m_bRadiosityBypassTimeCycleIntensityLimit)
-            Radiosity(CTimeCycle::GetHighLightMinIntensity(), m_RadiosityFilterPasses, m_RadiosityRenderPasses,
-                      m_RadiosityIntensity);
-        else
-            Radiosity(m_RadiosityIntensityLimit, m_RadiosityFilterPasses, m_RadiosityRenderPasses,
-                      m_RadiosityIntensity);
-    }
+    /* Radiosity (the bright-sun glare blur) is removed by request: m_bRadiosity from postfx.dat is no longer
+       drawn (the Radiosity function stays compiled, uncalled) */
 
     if (m_bRainEnable || currentStrength)
     {

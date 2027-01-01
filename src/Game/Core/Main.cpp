@@ -1008,10 +1008,8 @@ void Idle(void *param)
 
         RenderEffects();
 
-        if ((TheCamera.GetBlurType() == 0 || TheCamera.GetBlurType() == 2) && TheCamera.m_ScreenReductionPercentage > 0.0f)
-            TheCamera.SetMotionBlurAlpha(150);
-
-        TheCamera.RenderMotionBlur();
+        /* motion blur is removed by request: the camera blur is not rendered (CMBlur::MotionBlurRender is a stub
+           in this build, and the speed streaks in CPostEffects are gone too) */
 
         Render2dStuff();
     }
