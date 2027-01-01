@@ -646,8 +646,44 @@ bool TryCompositeLandscape(LandscapeMaterial *pLandscape)
             return false;
     }
 
-    width = layerWidth[4];
-    height = layerHeight[4];
+    /* which of the two is the mask: by the roles the mask is almost black (its weights), the base layer a
+       picture; if the A slot reads as a mask and the mask slot as a picture, they are swapped in this data */
+    int32 maskIndex = 4, baseIndex = 3;
+
+    {
+        uint32 avgSum[5];
+        int32 layer;
+
+        for (layer = 0; layer < 5; layer++)
+        {
+            const std::vector<uint8> &pixels = layerPixels[layer];
+            uint64 sum = 0;
+            size_t texel;
+
+            for (texel = 0; texel + 2 < pixels.size(); texel += 4)
+                sum += pixels[texel] + pixels[texel + 1] + pixels[texel + 2];
+            avgSum[layer] = pixels.size() > 0 ? (uint32)(sum / (pixels.size() / 4)) : 0;
+        }
+
+        if (avgSum[3] < avgSum[4] && avgSum[3] < 60)
+        {
+            maskIndex = 3;
+            baseIndex = 4;
+        }
+
+        static int32 numLogged;
+        if (numLogged++ < 3)
+        {
+            fprintf(stderr, "btx: landscape of %s (mask is layer %d):", RwTextureGetName(pLandscape->pDiffuse), maskIndex);
+            for (layer = 0; layer < 5; layer++)
+                fprintf(stderr, " [%d %s %ux%u avg3=%u]", layer, pLandscape->layers[layer]->name.c_str(),
+                        layerWidth[layer], layerHeight[layer], avgSum[layer]);
+            fprintf(stderr, "\n");
+        }
+    }
+
+    width = layerWidth[maskIndex];
+    height = layerHeight[maskIndex];
     potWidth = 1;
     potHeight = 1;
     while (potWidth < width)
@@ -664,8 +700,9 @@ bool TryCompositeLandscape(LandscapeMaterial *pLandscape)
             uint8 *dst;
             int32 j;
 
-            SampleLayer(layerPixels[4], layerWidth[4], layerHeight[4], u, v, false, mask);
-            SampleLayer(layerPixels[3], layerWidth[3], layerHeight[3], u * 8.0f, v * 8.0f, true, layerA);
+            SampleLayer(layerPixels[maskIndex], layerWidth[maskIndex], layerHeight[maskIndex], u, v, false, mask);
+            SampleLayer(layerPixels[baseIndex], layerWidth[baseIndex], layerHeight[baseIndex], u * 8.0f, v * 8.0f,
+                        true, layerA);
             SampleLayer(layerPixels[2], layerWidth[2], layerHeight[2], u * 8.0f, v * 8.0f, true, layerB);
             SampleLayer(layerPixels[1], layerWidth[1], layerHeight[1], u * 8.0f, v * 8.0f, true, layerG);
             SampleLayer(layerPixels[0], layerWidth[0], layerHeight[0], u * 8.0f, v * 8.0f, true, layerR);
