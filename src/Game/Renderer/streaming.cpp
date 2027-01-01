@@ -1396,6 +1396,21 @@ static bool AreParentTxdsLoaded(int32 txd, int32 flags)
     return true;
 }
 
+// a .mod model's materials, for the landscape blend (CTxdStore::RegisterLandscapeMaterial ignores the rest)
+static RpMaterial *RegisterLandscapeMaterialCb(RpMaterial *pMaterial, void *)
+{
+    CTxdStore::RegisterLandscapeMaterial(pMaterial);
+    return pMaterial;
+}
+
+static RpAtomic *RegisterLandscapeAtomicCb(RpAtomic *pAtomic, void *)
+{
+    if (RpAtomicGetGeometry(pAtomic) != NULL)
+        RpGeometryForAllMaterials(RpAtomicGetGeometry(pAtomic), RegisterLandscapeMaterialCb, NULL);
+
+    return pAtomic;
+}
+
 // 2026-11-17: the TXD arm is written like the model arm, the parent test's failure as the else of the success path.
 // The early return ahead of the flags test is gone; with this shape the second arm's IsFlagSet/AddToList also
 // takes Android's pHasLoaded. pHasLoaded at the RequestModel and GetCdSize() sites still spills it to a stack slot
@@ -1466,6 +1481,21 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
                     CAnimManager::RemoveAnimBlockRefWithoutDelete(animBlockIndex);
                 if (rt && pModelInfo->GetModelType() == MI_TYPE_VEHICLE)
                     rt = AddToLoadedVehiclesList(index);
+            }
+
+            /* a BR landscape's five layers are blended into its base texture (CTxdStore) */
+            if (rt && CTxdStore::ms_bArchiveTexturesFirst)
+            {
+                if (pModelInfo->GetRwModelType() == rpATOMIC)
+                {
+                    CAtomicModelInfo *pAtomicModelInfo = pModelInfo->AsAtomicModelInfoPtr();
+                    RpAtomic *pAtomic = pAtomicModelInfo != NULL ? pAtomicModelInfo->GetAtomic() : NULL;
+
+                    if (pAtomic != NULL && RpAtomicGetGeometry(pAtomic) != NULL)
+                        RpGeometryForAllMaterials(RpAtomicGetGeometry(pAtomic), RegisterLandscapeMaterialCb, NULL);
+                }
+                else if (((CClumpModelInfo *)pModelInfo)->GetClump() != NULL)
+                    RpClumpForAllAtomics(((CClumpModelInfo *)pModelInfo)->GetClump(), RegisterLandscapeAtomicCb, NULL);
             }
 
             if (!rt)

@@ -64,6 +64,9 @@ struct rpMatFXMaterialData
 {
     MatFXEffectData data[rpMAXPASS];
     RpMatFXMaterialFlags flags;
+    /* BR landscape: the five textures the terrain is blended from (R, G, B, A, mask, file order), all set or
+       none; read by MatFXMaterialStreamRead, blended into one texture by CTxdStore (MapViewer's terrain) */
+    RwTexture *landscape[5];
 };
 
 #define MATFXMATERIALGETDATA(_material) ((rpMatFXMaterialData **)(((RwUInt8 *)(_material)) + MatFXMaterialDataOffset))

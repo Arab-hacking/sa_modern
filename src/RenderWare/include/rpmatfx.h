@@ -67,6 +67,8 @@ RpMaterial *RpMatFXMaterialSetUVTransformMatrices(RpMaterial *material, RwMatrix
 RpMaterial *RpMatFXMaterialSetupBumpMap(RpMaterial *material, RwTexture *texture, RwFrame *frame, RwReal coef);
 RpMaterial *RpMatFXMaterialSetupDualTexture(RpMaterial *material, RwTexture *texture, RwBlendFunction srcBlendMode, RwBlendFunction dstBlendMode);
 RpMaterial *RpMatFXMaterialSetupEnvMap(RpMaterial *material, RwTexture *texture, RwFrame *frame, RwBool useFrameBufferAlpha, RwReal coef);
+RwTexture *RpMatFXMaterialGetLandscapeTexture(const RpMaterial *material, RwUInt32 slot);
+void RpMatFXMaterialClearLandscapeTextures(RpMaterial *material);
 RwBool RpMatFXPluginAttach(void);
 RpWorldSector *RpMatFXWorldSectorEnableEffects(RpWorldSector *worldSector);
 RwBool RpMatFXWorldSectorQueryEffects(RpWorldSector *worldSector);

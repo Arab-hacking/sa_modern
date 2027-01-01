@@ -2081,6 +2081,25 @@ bool BtxReadEdges(const uint8 *pFile, uint32 size, BtxEdges &edges)
     return true;
 }
 
+bool BtxDecodePixels(const uint8 *pFile, uint32 size, std::vector<uint8> &pixels, uint32 &width, uint32 &height)
+{
+    std::string pWhy;
+    BtxHeader header;
+    if (!ReadBtxHeader(pFile, size, header, pWhy))
+        return false;
+    const uint32 levelSize = header.format.LevelSize(header.width, header.height);
+    const uint32 left = size - (uint32)(header.pLevels - pFile);
+
+    if (left < 4 || BtxGet32(header.pLevels) < levelSize || left - 4 < levelSize)
+        return false;
+
+    pixels.resize(header.width * header.height * 4);
+    KtxDecodeLevel(header.format, header.pLevels + 4, header.width, header.height, &pixels[0]);
+    width = header.width;
+    height = header.height;
+    return true;
+}
+
 void BtxPlainColour(uint8 grey, std::vector<uint8> &chunk)
 {
     chunk.clear();

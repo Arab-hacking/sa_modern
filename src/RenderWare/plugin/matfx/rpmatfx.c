@@ -459,10 +459,53 @@ static rpMatFXMaterialData *MatFXMaterialDataClean(rpMatFXMaterialData *material
         }
     }
 
+    {
+        RwUInt32 i;
+
+        for (i = 0; i < 5; i++)
+            if (materialData->landscape[i] != NULL)
+                RwTextureDestroy(materialData->landscape[i]);
+    }
+
     memset(materialData, 0, sizeof(rpMatFXMaterialData));
 
     /* Android's returns NULL */
     return materialData;
+}
+
+/* the landscape layer a BR terrain material was read with (0: R, 1: G, 2: B, 3: A, 4: mask), or NULL; the
+   texture stays the material data's, for CTxdStore to blend the terrain from */
+RwTexture *RpMatFXMaterialGetLandscapeTexture(const RpMaterial *material, RwUInt32 slot)
+{
+    const rpMatFXMaterialData *materialData;
+
+    if (slot >= 5 || material == NULL)
+        return NULL;
+
+    materialData = *MATFXMATERIALGETCONSTDATA(material);
+
+    return materialData != NULL ? materialData->landscape[slot] : NULL;
+}
+
+/* let go of the landscape layers once they are blended into the material's base texture */
+void RpMatFXMaterialClearLandscapeTextures(RpMaterial *material)
+{
+    rpMatFXMaterialData *materialData;
+    RwUInt32 i;
+
+    if (material == NULL)
+        return;
+
+    materialData = *MATFXMATERIALGETDATA(material);
+    if (materialData == NULL)
+        return;
+
+    for (i = 0; i < 5; i++)
+    {
+        if (materialData->landscape[i] != NULL)
+            RwTextureDestroy(materialData->landscape[i]);
+        materialData->landscape[i] = NULL;
+    }
 }
 
 static rpMatFXMaterialData *MatFXMaterialGetData(RpMaterial *material)
@@ -596,6 +639,18 @@ static void *MatFXMaterialCopy(void *dstObject, const void *srcObject, RwInt32 o
         break;
         default:
             break;
+        }
+    }
+
+    {
+        RwUInt32 i;
+
+        for (i = 0; i < 5; i++)
+        {
+            dstMaterialData->landscape[i] = srcMaterialData->landscape[i];
+
+            if (dstMaterialData->landscape[i] != NULL)
+                RwTextureAddRef(dstMaterialData->landscape[i]);
         }
     }
 
@@ -794,6 +849,7 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
     static const RwUInt32 valueSizes[] = {4, 8, 12, 16, 64, 0, 4};
     RwChar name[rpGENERICMATERIALNAMELENGTH];
     RwTexture *diffuse = NULL, *albedo = NULL, *first1 = NULL, *first2 = NULL, *landscapeA = NULL;
+    RwTexture *landscapeR = NULL, *landscapeG = NULL, *landscapeB = NULL, *landscapeMask = NULL;
     RwBool terrain = FALSE;
     RwBool ok = TRUE;
     RwRGBA color;
@@ -828,6 +884,14 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
                         slot = &albedo;
                     else if (strcmp(name, "landscapeMapA") == 0)
                         slot = &landscapeA;
+                    else if (strcmp(name, "landscapeMapR") == 0)
+                        slot = &landscapeR;
+                    else if (strcmp(name, "landscapeMapG") == 0)
+                        slot = &landscapeG;
+                    else if (strcmp(name, "landscapeMapB") == 0)
+                        slot = &landscapeB;
+                    else if (strcmp(name, "landscapeMask") == 0)
+                        slot = &landscapeMask;
                     else if (first1 == NULL)
                         slot = &first1;
                 }
@@ -913,6 +977,39 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
         RpMaterialSetColor(material, &color);
     }
 
+    /* a full set of five landscape layers stays with the material for the terrain blend (CTxdStore) */
+    {
+        RwTexture *landscape[5];
+        RwBool haveLandscape = ok;
+        RwUInt32 i;
+
+        landscape[0] = landscapeR;
+        landscape[1] = landscapeG;
+        landscape[2] = landscapeB;
+        landscape[3] = landscapeA;
+        landscape[4] = landscapeMask;
+
+        for (i = 0; haveLandscape && i < 5; i++)
+            if (MatFXIsMissingTexture(landscape[i]))
+                haveLandscape = FALSE;
+
+        if (haveLandscape)
+        {
+            rpMatFXMaterialData *landscapeData = MatFXMaterialGetData(material);
+
+            if (landscapeData != NULL)
+            {
+                for (i = 0; i < 5; i++)
+                {
+                    if (landscapeData->landscape[i] != NULL)
+                        RwTextureDestroy(landscapeData->landscape[i]);
+                    landscapeData->landscape[i] = landscape[i];
+                }
+                landscapeR = landscapeG = landscapeB = landscapeA = landscapeMask = NULL;
+            }
+        }
+    }
+
     if (diffuse)
         RwTextureDestroy(diffuse);
     if (albedo)
@@ -923,6 +1020,14 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
         RwTextureDestroy(first2);
     if (landscapeA)
         RwTextureDestroy(landscapeA);
+    if (landscapeR)
+        RwTextureDestroy(landscapeR);
+    if (landscapeG)
+        RwTextureDestroy(landscapeG);
+    if (landscapeB)
+        RwTextureDestroy(landscapeB);
+    if (landscapeMask)
+        RwTextureDestroy(landscapeMask);
 
     return ok;
 }
@@ -1202,9 +1307,36 @@ static RwStream *MatFXMaterialStreamRead(RwStream *stream, RwInt32 binaryLength,
             }
         }
 
-        for (i = 0; i < 5; i++)
-            if (layers[i] != NULL)
-                RwTextureDestroy(layers[i]);
+        /* a full set of five stays with the material for the terrain blend (CTxdStore); a partial set goes */
+        {
+            RwBool full = haveLayers;
+
+            for (i = 0; full && i < 5; i++)
+                if (MatFXIsMissingTexture(layers[i]))
+                    full = FALSE;
+
+            if (full)
+            {
+                rpMatFXMaterialData *landscapeData = MatFXMaterialGetData(material);
+
+                if (landscapeData != NULL)
+                {
+                    for (i = 0; i < 5; i++)
+                    {
+                        if (landscapeData->landscape[i] != NULL)
+                            RwTextureDestroy(landscapeData->landscape[i]);
+                        landscapeData->landscape[i] = layers[i];
+                    }
+                }
+                else
+                    full = FALSE;
+            }
+
+            if (!full)
+                for (i = 0; i < 5; i++)
+                    if (layers[i] != NULL)
+                        RwTextureDestroy(layers[i]);
+        }
         for (i = 0; i < 2; i++)
             if (emissive[i] != NULL)
                 RwTextureDestroy(emissive[i]);

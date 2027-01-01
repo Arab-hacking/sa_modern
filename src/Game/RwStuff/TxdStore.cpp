@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include <rpanisot.h>
+#include <rpmatfx.h>  // RpMatFXMaterialGetLandscapeTexture
 
 #include "../Core/Directory.h"  // CBpcFolder
 #include "../Core/KeyGen.h"
@@ -439,6 +440,7 @@ namespace
 struct ArchiveTexture
 {
     int32 file;
+    std::string name;  // the archives' name, lower case
     RwTexture *pTexture;
     uint32 bytes;  // its picture's, 0 while it has none
     uint32 lastAsked;  // gAskedCount when a model last asked for it
@@ -454,7 +456,18 @@ struct ArchivePicture
 
 // the containers are never destroyed: an exit() from anywhere (psFatalErrorMessage) would destroy them under the threads
 std::map<std::string, ArchiveTexture *> &gArchiveTextures = *new std::map<std::string, ArchiveTexture *>;
+std::map<RwTexture *, ArchiveTexture *> &gArchiveByTexture = *new std::map<RwTexture *, ArchiveTexture *>;
 uint32 gArchiveTextureMemory;
+
+// a BR landscape material waiting for its five layers to unpack, so they can be blended into its base texture
+struct LandscapeMaterial
+{
+    RwTexture *pDiffuse;
+    ArchiveTexture *layers[5];  // R, G, B, A, mask
+};
+
+std::vector<LandscapeMaterial *> &gLandscapeMaterials = *new std::vector<LandscapeMaterial *>;
+std::map<RwTexture *, bool> &gCompositedDiffuses = *new std::map<RwTexture *, bool>;
 uint32 gAskedCount;
 bool gUnusedJustRemoved;  // in this frame: RemoveUnusedArchiveTextures
 
@@ -538,6 +551,8 @@ RwTexture *TextureFromChunk(std::vector<uint8> &chunk)
         return NULL;
     RwTexture *pTexture = RwTextureGtaStreamRead(pStream);
     RwStreamClose(pStream, &memory);
+    if (pTexture != NULL)
+        RpAnisotTextureSetMaxAnisotropy(pTexture, 16);  // no anisotropy is what makes the ground look smeared
     return pTexture;
 }
 
@@ -550,6 +565,166 @@ void GiveTexturePicture(RwTexture *pTexture, RwTexture *pNew)
     RwTextureSetFilterMode(pTexture, RwTextureGetFilterMode(pNew));
     RpAnisotTextureSetMaxAnisotropy(pTexture, RpAnisotTextureGetMaxAnisotropy(pNew));
     RwTextureDestroy(pNew);
+}
+
+// one texel of a layer, bilinearly; the layers tile over the terrain cell, the mask is sampled once per cell
+void SampleLayer(const std::vector<uint8> &pixels, uint32 width, uint32 height, float u, float v, bool wrap,
+                 float out[4])
+{
+    float x, y, fx, fy;
+    int32 x0, y0, x1, y1, j;
+
+    if (wrap)
+    {
+        while (u < 0.0f)
+            u += 1.0f;
+        while (u >= 1.0f)
+            u -= 1.0f;
+        while (v < 0.0f)
+            v += 1.0f;
+        while (v >= 1.0f)
+            v -= 1.0f;
+    }
+
+    x = u * (float)(width - 1);
+    y = v * (float)(height - 1);
+    x0 = (int32)x;
+    y0 = (int32)y;
+    fx = x - (float)x0;
+    fy = y - (float)y0;
+    x1 = x0 + 1;
+    y1 = y0 + 1;
+    if (x1 > (int32)width - 1)
+        x1 = (int32)width - 1;
+    if (y1 > (int32)height - 1)
+        y1 = (int32)height - 1;
+
+    for (j = 0; j < 4; j++)
+    {
+        float top = pixels[(y0 * (int32)width + x0) * 4 + j] * (1.0f - fx) +
+                    pixels[(y0 * (int32)width + x1) * 4 + j] * fx;
+        float bottom = pixels[(y1 * (int32)width + x0) * 4 + j] * (1.0f - fx) +
+                       pixels[(y1 * (int32)width + x1) * 4 + j] * fx;
+
+        out[j] = top * (1.0f - fy) + bottom * fy;
+    }
+}
+
+void ReleaseLandscapeMaterial(LandscapeMaterial *pLandscape)
+{
+    uint32 i;
+
+    RwTextureDestroy(pLandscape->pDiffuse);
+    for (i = 0; i < 5; i++)
+        RwTextureDestroy(pLandscape->layers[i]->pTexture);
+}
+
+// the terrain blend as MapViewer's shader does it (its mode 2): the A layer as the base, the B, G and R layers
+// mixed over it by the blue, green and red of the mask, the layers tiled 8 times over the mask (one terrain
+// cell); without it a whole layer is stretched over the cell, which is the smeared ground
+bool TryCompositeLandscape(LandscapeMaterial *pLandscape)
+{
+    std::vector<uint8> layerPixels[5];
+    uint32 layerWidth[5], layerHeight[5], width, height, potWidth, potHeight, x, y, i;
+    std::vector<uint8> composite;
+    RwRaster *pRaster;
+    RwTexture *pNew;
+    uint8 *pPixels;
+    int32 stride;
+
+    for (i = 0; i < 5; i++)
+    {
+        ArchiveTexture *pLayer = pLandscape->layers[i];
+        std::vector<uint8> data;
+
+        if (pLayer->bytes == 0)  // the full picture hasn't unpacked yet (a preview would bake in blur)
+            return false;
+
+        data.resize(gTextureArchives.GetFileSize(pLayer->file));
+        if (data.empty() || !gTextureArchives.ReadFile(pLayer->file, &data[0]) ||
+            !BtxDecodePixels(&data[0], (uint32)data.size(), layerPixels[i], layerWidth[i], layerHeight[i]))
+            return false;
+    }
+
+    width = layerWidth[4];
+    height = layerHeight[4];
+    potWidth = 1;
+    potHeight = 1;
+    while (potWidth < width)
+        potWidth <<= 1;
+    while (potHeight < height)
+        potHeight <<= 1;
+
+    composite.resize(potWidth * potHeight * 4);
+    for (y = 0; y < potHeight; y++)
+        for (x = 0; x < potWidth; x++)
+        {
+            float u = (x + 0.5f) / (float)potWidth, v = (y + 0.5f) / (float)potHeight;
+            float mask[4], layerR[4], layerG[4], layerB[4], layerA[4], out[4];
+            uint8 *dst;
+            int32 j;
+
+            SampleLayer(layerPixels[4], layerWidth[4], layerHeight[4], u, v, false, mask);
+            SampleLayer(layerPixels[3], layerWidth[3], layerHeight[3], u * 8.0f, v * 8.0f, true, layerA);
+            SampleLayer(layerPixels[2], layerWidth[2], layerHeight[2], u * 8.0f, v * 8.0f, true, layerB);
+            SampleLayer(layerPixels[1], layerWidth[1], layerHeight[1], u * 8.0f, v * 8.0f, true, layerG);
+            SampleLayer(layerPixels[0], layerWidth[0], layerHeight[0], u * 8.0f, v * 8.0f, true, layerR);
+
+            for (j = 0; j < 3; j++)
+            {
+                float res = layerA[j];
+
+                res += (layerB[j] - res) * mask[2];
+                res += (layerG[j] - res) * mask[1];
+                res += (layerR[j] - res) * mask[0];
+                out[j] = res;
+            }
+            out[3] = layerA[3];
+
+            dst = &composite[(y * potWidth + x) * 4];
+            for (j = 0; j < 4; j++)
+                dst[j] = (uint8)(out[j] <= 0.0f ? 0.0f : out[j] >= 255.0f ? 255.0f : out[j] + 0.5f);
+        }
+
+    pRaster = RwRasterCreate(potWidth, potHeight, 32,
+                             rwRASTERTYPETEXTURE | rwRASTERFORMAT8888 | rwRASTERFORMATAUTOMIPMAP);
+    if (pRaster == NULL)
+        return false;
+
+    pPixels = RwRasterLock(pRaster, 0, rwRASTERLOCKWRITE);
+    if (pPixels == NULL)
+    {
+        RwRasterDestroy(pRaster);
+        return false;
+    }
+    stride = RwRasterGetStride(pRaster);
+    for (y = 0; y < potHeight; y++)
+    {
+        uint8 *dstRow = pPixels + y * stride;
+        const uint8 *srcRow = &composite[y * potWidth * 4];
+
+        for (x = 0; x < potWidth; x++)  // a raster's 8888 texels are B, G, R, A in memory
+        {
+            dstRow[x * 4 + 0] = srcRow[x * 4 + 2];
+            dstRow[x * 4 + 1] = srcRow[x * 4 + 1];
+            dstRow[x * 4 + 2] = srcRow[x * 4 + 0];
+            dstRow[x * 4 + 3] = srcRow[x * 4 + 3];
+        }
+    }
+    RwRasterUnlock(pRaster);
+
+    pNew = RwTextureCreate(pRaster);
+    if (pNew == NULL)
+    {
+        RwRasterDestroy(pRaster);
+        return false;
+    }
+    RwTextureSetName(pNew, RwTextureGetName(pLandscape->pDiffuse));
+    RwTextureSetFilterMode(pNew, RwTextureGetFilterMode(pLandscape->pDiffuse));  // GiveTexturePicture copies both
+    RpAnisotTextureSetMaxAnisotropy(pNew, 16);
+    GiveTexturePicture(pLandscape->pDiffuse, pNew);
+    gCompositedDiffuses[pLandscape->pDiffuse] = true;
+    return true;
 }
 
 std::string LowerCaseName(const char *pName)
@@ -643,11 +818,13 @@ RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
 
     ArchiveTexture *pArchiveTexture = new ArchiveTexture;
     pArchiveTexture->file = file;
+    pArchiveTexture->name = name;
     pArchiveTexture->pTexture = pTexture;
     pArchiveTexture->bytes = 0;
     pArchiveTexture->lastAsked = ++gAskedCount;
     pArchiveTexture->bWaiting = true;
     gArchiveTextures[name] = pArchiveTexture;
+    gArchiveByTexture[pTexture] = pArchiveTexture;
 
     if (!gPictureThreadsStarted)
         StartPictureThreads();
@@ -658,6 +835,52 @@ RwTexture *CTxdStore::FindArchiveTexture(const char *pTexname)
     LeaveCriticalSection(&gPictureLock);
     ReleaseSemaphore(gPicturesToDo, 1, NULL);
     return pTexture;
+}
+
+// a material of a .mod model: when it is a BR landscape (all five layers read from the archives), its base
+// texture is blended from the layers once every one of them has unpacked; until then it waits here, holding
+// its textures so the eviction leaves them alone
+void CTxdStore::RegisterLandscapeMaterial(RpMaterial *pMaterial)
+{
+    RwTexture *layers[5];
+    RwTexture *pDiffuse;
+    LandscapeMaterial *pLandscape;
+    uint32 i, j;
+
+    if (pMaterial == NULL || !gTextureArchives.IsOpen())
+        return;
+
+    pDiffuse = RpMaterialGetTexture(pMaterial);
+    if (pDiffuse == NULL || gCompositedDiffuses[pDiffuse] != false)
+        return;
+
+    for (j = 0; j < gLandscapeMaterials.size(); j++)
+        if (gLandscapeMaterials[j]->pDiffuse == pDiffuse)
+            return;
+
+    for (i = 0; i < 5; i++)
+    {
+        layers[i] = RpMatFXMaterialGetLandscapeTexture(pMaterial, i);
+        if (layers[i] == NULL || gArchiveByTexture.find(layers[i]) == gArchiveByTexture.end())
+            return;
+    }
+
+    pLandscape = new LandscapeMaterial;
+    pLandscape->pDiffuse = pDiffuse;
+    RwTextureAddRef(pDiffuse);
+    for (i = 0; i < 5; i++)
+    {
+        pLandscape->layers[i] = gArchiveByTexture[layers[i]];
+        RwTextureAddRef(layers[i]);
+    }
+    gLandscapeMaterials.push_back(pLandscape);
+
+    if (TryCompositeLandscape(pLandscape))
+    {
+        ReleaseLandscapeMaterial(pLandscape);
+        gLandscapeMaterials.pop_back();
+        delete pLandscape;
+    }
 }
 
 void CTxdStore::UpdateArchiveTextures()
@@ -697,6 +920,26 @@ void CTxdStore::UpdateArchiveTextures()
                 pFor->bytes = (uint32)pPicture->chunk.size();
                 gArchiveTextureMemory += pFor->bytes;
                 bytes += pFor->bytes;
+
+                /* a landscape waiting on this layer may be blendable now */
+                for (size_t i = 0; i < gLandscapeMaterials.size(); i++)
+                {
+                    LandscapeMaterial *pLandscape = gLandscapeMaterials[i];
+                    bool bUses = false;
+                    int32 j;
+
+                    for (j = 0; j < 5; j++)
+                        if (pLandscape->layers[j] == pFor)
+                            bUses = true;
+
+                    if (bUses && TryCompositeLandscape(pLandscape))
+                    {
+                        ReleaseLandscapeMaterial(pLandscape);
+                        gLandscapeMaterials.erase(gLandscapeMaterials.begin() + i);
+                        delete pLandscape;
+                        i--;
+                    }
+                }
             }
             else
                 fprintf(stderr, "btx: the graphics card didn't take the texture %s\n",
@@ -731,6 +974,7 @@ void CTxdStore::RemoveUnusedArchiveTextures(uint32 maxBytes)
             if (numLetGo++ < 10)
                 fprintf(stderr, "btx: let go of the texture %s\n", next->second->first.c_str());
         }
+        gArchiveByTexture.erase(pArchiveTexture->pTexture);
         RwTextureDestroy(pArchiveTexture->pTexture);
         delete pArchiveTexture;
         gArchiveTextures.erase(next->second);

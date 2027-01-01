@@ -23,6 +23,7 @@ typedef struct
 #define NUM_TXD_SPECIAL_SLOTS 4  // real name unknown
 
 struct BtxEdges;  // TxdLoad.h
+typedef struct RpMaterial RpMaterial;
 
 class CTxdStore
 {
@@ -73,6 +74,7 @@ public:
     // the archives' texture of that name, or NULL. A texture asked for the first time is made at once with its small
     // preview (or grey), and gets its picture when a thread has unpacked it (UpdateArchiveTextures)
     static RwTexture *FindArchiveTexture(const char *pTexname);
+    static void RegisterLandscapeMaterial(RpMaterial *pMaterial);
     static bool IsArchiveTexture(const char *pTexname);  // it's in the archives, whether it's loaded or not
     // the colours along its picture's edges (TxdLoad.h). False if the archives don't have it or it can't be read
     static bool GetArchiveTextureEdges(const char *pTexname, BtxEdges &edges);
