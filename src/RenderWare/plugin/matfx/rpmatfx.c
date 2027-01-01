@@ -758,8 +758,9 @@ static RwBool ReadGenericName(RwStream *stream, RwChar *name)
    texture for picking a material's base */
 static RwBool MatFXIsMissingTexture(RwTexture *texture)
 {
-    return texture == NULL ||
-           (RwTextureGetName(texture) && strcmp(RwTextureGetName(texture), "missing_checker") == 0);
+    const RwChar *name = texture != NULL ? RwTextureGetName(texture) : NULL;
+
+    return texture == NULL || (name && (name[0] == '\0' || strcmp(name, "missing_checker") == 0));
 }
 
 /* an effect's own texture becomes the material's base when it has none of its own (or only the checker) */
@@ -772,14 +773,28 @@ static void MatFXPromoteTexture(RpMaterial *material, RwTexture *texture)
     }
 }
 
+/* the Generic slots the client never loads a texture for (its Texture_streamSkip; MapViewer's
+   isSkippedGenericSlot): their names are read, the texture chunks are stepped over */
+static RwBool MatFXGenericSlotSkipped(const RwChar *name)
+{
+    static const RwChar *skipped[] = {"normalsTex",   "roughnessTex", "metalnessTex", "aoTex",        "reflectanceTex",
+                                      "heightsTex",   "translucencyTex", "interiorsTex", "landMaskTex"};
+    RwUInt32 i;
+
+    for (i = 0; i < sizeof(skipped) / sizeof(skipped[0]); i++)
+        if (strcmp(name, skipped[i]) == 0)
+            return TRUE;
+    return FALSE;
+}
+
 static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
 {
     /* the bytes of each list's values, after the texture lists: float, 2, 3 and 4 floats, a matrix, a string (its own
        length), an integer */
     static const RwUInt32 valueSizes[] = {4, 8, 12, 16, 64, 0, 4};
     RwChar name[rpGENERICMATERIALNAMELENGTH];
-    RwTexture *diffuse = NULL, *albedo = NULL, *baseColor = NULL;
-    RwTexture *diffuse2 = NULL, *albedo2 = NULL, *layer = NULL;
+    RwTexture *diffuse = NULL, *albedo = NULL, *first1 = NULL, *first2 = NULL, *landscapeA = NULL;
+    RwBool terrain = FALSE;
     RwBool ok = TRUE;
     RwRGBA color;
     RwUInt32 list, count;
@@ -802,18 +817,22 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
             {
                 RwTexture **slot = NULL;
 
-                if (list == 0 && strcmp(name, "diffuseTex") == 0)
-                    slot = &diffuse;
-                else if (list == 0 && strcmp(name, "albedoTex") == 0)
-                    slot = &albedo;
-                else if (list == 0 && (strcmp(name, "baseColorTex") == 0 || strcmp(name, "colorTex") == 0))
-                    slot = &baseColor;
-                else if (list == 1 && strcmp(name, "diffuseTex") == 0)
-                    slot = &diffuse2;
-                else if (list == 1 && strcmp(name, "albedoTex") == 0)
-                    slot = &albedo2;
-                else if (strcmp(name, "layer0") == 0)
-                    slot = &layer;
+                /* as the client reads them (MapViewer's readGeneric): diffuseTex, albedoTex and the landscape
+                   A layer by name, the first other loaded texture of each list as a fallback; the slots the
+                   client skips are not read at all */
+                if (list == 0 && !MatFXGenericSlotSkipped(name))
+                {
+                    if (strcmp(name, "diffuseTex") == 0)
+                        slot = &diffuse;
+                    else if (strcmp(name, "albedoTex") == 0)
+                        slot = &albedo;
+                    else if (strcmp(name, "landscapeMapA") == 0)
+                        slot = &landscapeA;
+                    else if (first1 == NULL)
+                        slot = &first1;
+                }
+                else if (list == 1 && first2 == NULL)
+                    slot = &first2;
 
                 /* the chunk's own length places what follows: a texture that isn't found leaves the stream in it */
                 ok = RwStreamFindChunk(stream, rwID_TEXTURE, &size, NULL);
@@ -846,6 +865,8 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
                     RwChar value[rpGENERICMATERIALNAMELENGTH];
 
                     ok = ReadGenericName(stream, value);
+                    if (ok && strcmp(name, "materialName") == 0 && strstr(value, "pbrTerrain"))
+                        terrain = TRUE;
                 }
                 else if (size == 16 && strcmp(name, "albedoColor") == 0)
                 {
@@ -875,11 +896,14 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
 
     if (ok)
     {
-        RwTexture *candidates[] = {diffuse, albedo, baseColor, diffuse2, albedo2, layer};
+        /* the base texture as the client picks it (MapViewer's readMaterialMatFX): diffuseTex, or albedoTex
+           first on a terrain; then the first loaded texture of the first list, of the second list, and the
+           landscape A layer; the chunk's own texture stays when none of these is found */
+        RwTexture *first = terrain ? (MatFXIsMissingTexture(albedo) ? diffuse : albedo)
+                                   : (MatFXIsMissingTexture(diffuse) ? albedo : diffuse);
+        RwTexture *candidates[] = {first, first1, first2, landscapeA};
         RwUInt32 i;
 
-        /* the material's base texture, by priority (a terrain's too: its diffuse is the ground's picture);
-           the chunk's own texture stays when none of these is found */
         for (i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++)
             if (!MatFXIsMissingTexture(candidates[i]))
             {
@@ -893,14 +917,12 @@ static RwBool ReadGenericMaterial(RwStream *stream, RpMaterial *material)
         RwTextureDestroy(diffuse);
     if (albedo)
         RwTextureDestroy(albedo);
-    if (baseColor)
-        RwTextureDestroy(baseColor);
-    if (diffuse2)
-        RwTextureDestroy(diffuse2);
-    if (albedo2)
-        RwTextureDestroy(albedo2);
-    if (layer)
-        RwTextureDestroy(layer);
+    if (first1)
+        RwTextureDestroy(first1);
+    if (first2)
+        RwTextureDestroy(first2);
+    if (landscapeA)
+        RwTextureDestroy(landscapeA);
 
     return ok;
 }
@@ -950,20 +972,242 @@ static RwStream *MatFXMaterialStreamRead(RwStream *stream, RwInt32 binaryLength,
         return NULL;
     }
 
-    /* not the SDK's: see ReadGenericMaterial. The material keeps no effect */
+    /* not the SDK's: the client's MatFX block (MapViewer's readMaterialMatFX): an effects type, then exactly
+       two slots, each with its own type. A texture the Generic dictionary doesn't name as the base can still
+       become it, by priority: bump 30, dual 40, the type 9 layers 50..54, env 70, emissive 80, bump's normal
+       map 90 -- and with no Generic at all the layers are tried A, R, G, B first */
     if ((RwUInt32)flags >= rpMATFXEFFECTEXTRAFIRST && (RwUInt32)flags <= rpMATFXEFFECTEXTRALAST)
     {
-        RwInt32 effect;
+        RwTexture *candTexture[16];
+        RwInt32 candPriority[16];
+        RwTexture *layers[5];
+        RwTexture *emissive[2];
+        RwUInt32 numCand, slot, i;
+        RwBool haveGeneric, haveLayers;
         RwUInt32 end;
 
         if (stream->type != rwSTREAMMEMORY || binaryLength < 2 * (RwInt32)sizeof(RwInt32))
             return RwStreamSkip(stream, binaryLength - sizeof(RwInt32));
 
         end = stream->Type.memory.position + binaryLength - sizeof(RwInt32);
-        if (end > stream->Type.memory.nSize || !RwStreamReadInt32(stream, &effect, sizeof(RwInt32)))
+        if (end > stream->Type.memory.nSize)
             return NULL;
-        if (effect == rpMATFXEFFECTEXTRAGENERIC && !ReadGenericMaterial(stream, material))
-            return NULL;
+
+        numCand = 0;
+        haveGeneric = FALSE;
+        haveLayers = FALSE;
+        for (i = 0; i < 5; i++)
+            layers[i] = NULL;
+        for (i = 0; i < 2; i++)
+            emissive[i] = NULL;
+
+        for (slot = 0; slot < 2; slot++)
+        {
+            RwInt32 effect;
+
+            if (!RwStreamReadInt32(stream, &effect, sizeof(RwInt32)))
+                return NULL;
+
+            switch (effect)
+            {
+            case rpMATFXEFFECTBUMPMAP:
+            {
+                RwReal coef;
+                RwTexture *texture = NULL;
+                RwTexture *bumpTexture = NULL;
+                MatFXBumpMapData *bumpMapData;
+
+                bumpMapData = &materialData->data[rpSECONDPASS].data.bumpMap;
+
+                if (!RwStreamReadReal(stream, &coef, sizeof(RwReal)) || !_rpMatFXStreamReadTexture(stream, &texture) ||
+                    !_rpMatFXStreamReadTexture(stream, &bumpTexture))
+                {
+                    if (texture != NULL)
+                        RwTextureDestroy(texture);
+                    return NULL;
+                }
+
+                if (texture != NULL)
+                {
+                    RwRaster *raster;
+                    RwInt32 nWidth;
+                    RwReal width;
+
+                    bumpMapData->texture = texture;
+                    bumpMapData->bumpTexture = bumpTexture;
+
+                    raster = RwTextureGetRaster(texture);
+                    nWidth = RwRasterGetWidth(raster);
+                    width = (RwReal)nWidth;
+                    bumpMapData->invBumpWidth = width != 0.0f ? 1.0f / width : 0.0f;
+
+                    if (numCand < 16)
+                    {
+                        candPriority[numCand] = 30;
+                        candTexture[numCand++] = texture;
+                    }
+                    if (bumpTexture != NULL && numCand < 16)
+                    {
+                        candPriority[numCand] = 90;
+                        candTexture[numCand++] = bumpTexture;
+                    }
+                }
+                else if (bumpTexture != NULL)
+                {
+                    RpMatFXMaterialSetBumpMapTexture(material, bumpTexture);
+                    RwTextureDestroy(bumpTexture);
+                }
+                else
+                {
+                    bumpMapData->texture = NULL;
+                    bumpMapData->bumpTexture = NULL;
+                }
+
+                RpMatFXMaterialSetBumpMapCoefficient(material, coef);
+            }
+            break;
+            case rpMATFXEFFECTENVMAP:
+            {
+                RwReal coef;
+                RwBool useFrameBufferAlpha;
+                RwTexture *texture = NULL;
+
+                if (!RwStreamReadReal(stream, &coef, sizeof(RwReal)) ||
+                    !RwStreamReadInt32(stream, &useFrameBufferAlpha, sizeof(RwInt32)) ||
+                    !_rpMatFXStreamReadTexture(stream, &texture))
+                    return NULL;
+
+                if (texture != NULL)
+                {
+                    RpMatFXMaterialSetEnvMapTexture(material, texture);
+                    if (numCand < 16)
+                    {
+                        candPriority[numCand] = 70;
+                        candTexture[numCand++] = texture;
+                    }
+                    RwTextureDestroy(texture);
+                }
+
+                RpMatFXMaterialSetEnvMapCoefficient(material, coef);
+                RpMatFXMaterialSetEnvMapFrameBufferAlpha(material, useFrameBufferAlpha);
+            }
+            break;
+            case rpMATFXEFFECTDUAL:
+            {
+                RwBlendFunction blendFuncs[2];
+                RwTexture *texture = NULL;
+
+                if (!RwStreamReadInt32(stream, (RwInt32 *)blendFuncs, sizeof(blendFuncs)) ||
+                    !_rpMatFXStreamReadTexture(stream, &texture))
+                    return NULL;
+
+                if (texture != NULL)
+                {
+                    RpMatFXMaterialSetDualTexture(material, texture);
+                    if (numCand < 16)
+                    {
+                        candPriority[numCand] = 40;
+                        candTexture[numCand++] = texture;
+                    }
+                    RwTextureDestroy(texture);
+                }
+
+                RpMatFXMaterialSetDualBlendModes(material, blendFuncs[0], blendFuncs[1]);
+            }
+            break;
+            case 7: /* BR emissive: a texture only, kept as a base candidate */
+                if (!_rpMatFXStreamReadTexture(stream, &emissive[slot]))
+                    return NULL;
+                if (emissive[slot] != NULL && numCand < 16)
+                {
+                    candPriority[numCand] = 80;
+                    candTexture[numCand++] = emissive[slot];
+                }
+                break;
+            case 8: /* BR type 8: four bytes, two floats, a byte */
+            {
+                RwReal value;
+
+                if (RwStreamSkip(stream, 4) == NULL || !RwStreamReadReal(stream, &value, sizeof(RwReal)) ||
+                    !RwStreamReadReal(stream, &value, sizeof(RwReal)) || RwStreamSkip(stream, 1) == NULL)
+                    return NULL;
+            }
+            break;
+            case 9: /* BR five landscape layers: a float and a texture chunk each, R, G, B, A, mask in file
+                       order, no present flag (an empty slot is an empty name) */
+                haveLayers = TRUE;
+                for (i = 0; i < 5; i++)
+                {
+                    RwReal param;
+                    RwUInt32 size, endpos;
+
+                    if (!RwStreamReadReal(stream, &param, sizeof(RwReal)) ||
+                        !RwStreamFindChunk(stream, rwID_TEXTURE, &size, NULL))
+                        return NULL;
+                    endpos = stream->Type.memory.position + size;
+                    if (endpos > stream->Type.memory.nSize)
+                        return NULL;
+                    layers[i] = RwTextureStreamRead(stream);
+                    if (layers[i] == NULL)
+                    {
+                        RwError error;
+
+                        RwErrorGet(&error); /* a texture that isn't found isn't an error */
+                    }
+                    stream->Type.memory.position = endpos;
+                    if (layers[i] != NULL && numCand < 16)
+                    {
+                        candPriority[numCand] = 50 + (RwInt32)i;
+                        candTexture[numCand++] = layers[i];
+                    }
+                }
+                break;
+            case rpMATFXEFFECTEXTRAGENERIC:
+                if (!ReadGenericMaterial(stream, material))
+                    return NULL;
+                haveGeneric = TRUE;
+                break;
+            default: /* 0, 3, 5, 6: no data */
+                break;
+            }
+        }
+
+        if (MatFXIsMissingTexture(RpMaterialGetTexture(material)))
+        {
+            RwTexture *pick = NULL;
+
+            if (!haveGeneric && haveLayers)
+            {
+                RwTexture *order[] = {layers[3], layers[0], layers[1], layers[2]};
+
+                for (i = 0; i < 4 && pick == NULL; i++)
+                    if (!MatFXIsMissingTexture(order[i]))
+                        pick = order[i];
+            }
+            if (pick == NULL)
+            {
+                RwInt32 best = 0x7fffffff;
+
+                for (i = 0; i < numCand; i++)
+                    if (!MatFXIsMissingTexture(candTexture[i]) && candPriority[i] < best)
+                    {
+                        best = candPriority[i];
+                        pick = candTexture[i];
+                    }
+            }
+            if (pick != NULL)
+            {
+                RpMaterialSetTexture(material, pick);
+                RwTextureAddRef(pick);
+            }
+        }
+
+        for (i = 0; i < 5; i++)
+            if (layers[i] != NULL)
+                RwTextureDestroy(layers[i]);
+        for (i = 0; i < 2; i++)
+            if (emissive[i] != NULL)
+                RwTextureDestroy(emissive[i]);
 
         stream->Type.memory.position = end;
         return stream;
