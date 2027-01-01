@@ -264,11 +264,7 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
 
     if (doHeatHaze)
     {
-        if (m_hasHeatHazeFxInfo)
-        {
-            RenderHeatHaze(camPtr, txdHashKey, brightness);
-        }
-
+        /* the heat haze effect is removed by request: a heat haze emitter draws nothing in either pass */
         return;
     }
 

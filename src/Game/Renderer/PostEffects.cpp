@@ -781,18 +781,8 @@ void CPostEffects::Render()
     if (m_bGrainEnable)
         Grain(m_grainStrength, true);
 
-    if (m_bHeatHazeFX || CWeather::HeatHaze > 0.0f || g_fxMan.m_foundHeatHazeInfo ||
-        CWeather::UnderWaterness >= GetWaterFXStartUnderWaterness())
-    {
-        if (m_bHeatHazeFX)
-            HeatHazeFX(1.0f, false);
-        else if (CWeather::UnderWaterness >= GetWaterFXStartUnderWaterness())
-            HeatHazeFX(1.0f, false);
-        else if (CWeather::HeatHaze > 0.0f)
-            HeatHazeFX(CWeather::HeatHazeFXControl, false);
-        else if (g_fxMan.m_foundHeatHazeInfo)
-            HeatHazeFX(1.0f, true);
-    }
+    /* the heat haze effect (the shimmering air over hot asphalt) is removed by request: neither the weather's,
+       nor a script's, nor an FX marker's heat haze is drawn any more (the functions stay compiled, unused) */
 
     static float gfWaterGreen;
     float fWaterGreenMax = 24.0f;
