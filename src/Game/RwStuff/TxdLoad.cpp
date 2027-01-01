@@ -2100,6 +2100,60 @@ bool BtxDecodePixels(const uint8 *pFile, uint32 size, std::vector<uint8> &pixels
     return true;
 }
 
+// a native texture chunk of plain 8888 levels from RGBA pixels, the mips by halving: the chunk BtxDecode makes
+bool BtxBuildChunk(const std::vector<uint8> &pixels, uint32 width, uint32 height, std::vector<uint8> &chunk)
+{
+    uint32 numLevels = 1;
+    uint32 levelWidth = width, levelHeight = height;
+    std::vector<uint8> levelPixels = pixels, next;
+    uint32 levelsSize = 0;
+    uint32 i;
+
+    if (pixels.size() != (size_t)width * height * 4)
+        return false;
+
+    while (MAX(levelWidth, levelHeight) >> numLevels)
+        numLevels++;
+
+    for (i = 0; i < numLevels; i++)
+    {
+        const uint32 w = MAX(levelWidth >> i, 1u), h = MAX(levelHeight >> i, 1u);
+
+        levelsSize += 4 + w * h * 4;
+    }
+
+    chunk.clear();
+    chunk.reserve(24 + NATIVE_HEADER_SIZE + levelsSize);
+    AddNativeHeader(chunk, levelWidth, levelHeight, numLevels, false, false, levelsSize);
+
+    for (i = 0; i < numLevels; i++)
+    {
+        const uint32 outSize = levelWidth * levelHeight * 4;
+        const size_t outPosn = chunk.size() + 4;
+
+        AddBytes(chunk, outSize, 4);
+        chunk.resize(outPosn + outSize);
+        for (uint32 t = 0; t < outSize; t += 4)  // B, G, R, A
+        {
+            chunk[outPosn + t + 0] = levelPixels[t + 2];
+            chunk[outPosn + t + 1] = levelPixels[t + 1];
+            chunk[outPosn + t + 2] = levelPixels[t + 0];
+            chunk[outPosn + t + 3] = 255;
+        }
+
+        if (i + 1 < numLevels)
+        {
+            next.resize(MAX(levelWidth >> 1, 1u) * MAX(levelHeight >> 1, 1u) * 4);
+            HalveLevel(&levelPixels[0], levelWidth, levelHeight, &next[0]);
+            levelPixels.swap(next);
+            levelWidth = MAX(levelWidth >> 1, 1u);
+            levelHeight = MAX(levelHeight >> 1, 1u);
+        }
+    }
+
+    return true;
+}
+
 void BtxPlainColour(uint8 grey, std::vector<uint8> &chunk)
 {
     chunk.clear();

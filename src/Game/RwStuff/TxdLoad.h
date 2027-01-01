@@ -23,5 +23,6 @@ struct BtxEdges
 };
 bool BtxReadEdges(const uint8 *pFile, uint32 size, BtxEdges &edges);
 bool BtxDecodePixels(const uint8 *pFile, uint32 size, std::vector<uint8> &pixels, uint32 &width, uint32 &height);
+bool BtxBuildChunk(const std::vector<uint8> &pixels, uint32 width, uint32 height, std::vector<uint8> &chunk);
 // a 1 x 1 texture's chunk, in a grey
 void BtxPlainColour(uint8 grey, std::vector<uint8> &chunk);

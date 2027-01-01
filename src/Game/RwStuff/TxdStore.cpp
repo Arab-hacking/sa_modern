@@ -627,10 +627,7 @@ bool TryCompositeLandscape(LandscapeMaterial *pLandscape)
     std::vector<uint8> layerPixels[5];
     uint32 layerWidth[5], layerHeight[5], width, height, potWidth, potHeight, x, y, i;
     std::vector<uint8> composite;
-    RwRaster *pRaster;
     RwTexture *pNew;
-    uint8 *pPixels;
-    int32 stride;
 
     for (i = 0; i < 5; i++)
     {
@@ -723,39 +720,32 @@ bool TryCompositeLandscape(LandscapeMaterial *pLandscape)
                 dst[j] = (uint8)(out[j] <= 0.0f ? 0.0f : out[j] >= 255.0f ? 255.0f : out[j] + 0.5f);
         }
 
-    pRaster = RwRasterCreate(potWidth, potHeight, 32,
-                             rwRASTERTYPETEXTURE | rwRASTERFORMAT8888 | rwRASTERFORMATAUTOMIPMAP);
-    if (pRaster == NULL)
-        return false;
-
-    pPixels = RwRasterLock(pRaster, 0, rwRASTERLOCKWRITE);
-    if (pPixels == NULL)
     {
-        RwRasterDestroy(pRaster);
-        return false;
-    }
-    stride = RwRasterGetStride(pRaster);
-    for (y = 0; y < potHeight; y++)
-    {
-        uint8 *dstRow = pPixels + y * stride;
-        const uint8 *srcRow = &composite[y * potWidth * 4];
+        static int32 numLoggedBlend;
 
-        for (x = 0; x < potWidth; x++)  // a raster's 8888 texels are B, G, R, A in memory
+        if (numLoggedBlend++ < 3)
         {
-            dstRow[x * 4 + 0] = srcRow[x * 4 + 2];
-            dstRow[x * 4 + 1] = srcRow[x * 4 + 1];
-            dstRow[x * 4 + 2] = srcRow[x * 4 + 0];
-            dstRow[x * 4 + 3] = srcRow[x * 4 + 3];
+            uint64 sum = 0;
+            size_t texel;
+
+            for (texel = 0; texel + 2 < composite.size(); texel += 4)
+                sum += composite[texel] + composite[texel + 1] + composite[texel + 2];
+            fprintf(stderr, "btx: landscape blend %ux%u avg3=%u\n", potWidth, potHeight,
+                    composite.size() > 0 ? (uint32)(sum / (composite.size() / 4)) : 0);
         }
     }
-    RwRasterUnlock(pRaster);
 
-    pNew = RwTextureCreate(pRaster);
-    if (pNew == NULL)
+    /* through a chunk, as every archive texture gets in: the lock-and-unlock raster path uploaded it wrong */
     {
-        RwRasterDestroy(pRaster);
-        return false;
+        std::vector<uint8> chunk;
+
+        if (!BtxBuildChunk(composite, potWidth, potHeight, chunk))
+            return false;
+
+        pNew = TextureFromChunk(chunk);
     }
+    if (pNew == NULL)
+        return false;
     RwTextureSetName(pNew, RwTextureGetName(pLandscape->pDiffuse));
     RwTextureSetFilterMode(pNew, RwTextureGetFilterMode(pLandscape->pDiffuse));  // GiveTexturePicture copies both
     RpAnisotTextureSetMaxAnisotropy(pNew, 16);
