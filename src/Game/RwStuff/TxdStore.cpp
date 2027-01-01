@@ -698,6 +698,9 @@ bool TryCompositeLandscape(LandscapeMaterial *pLandscape)
             int32 j;
 
             SampleLayer(layerPixels[maskIndex], layerWidth[maskIndex], layerHeight[maskIndex], u, v, false, mask);
+            mask[0] *= 1.0f / 255.0f;  // the weights are fractions, the sampled texel is 0..255
+            mask[1] *= 1.0f / 255.0f;
+            mask[2] *= 1.0f / 255.0f;
             SampleLayer(layerPixels[baseIndex], layerWidth[baseIndex], layerHeight[baseIndex], u * 8.0f, v * 8.0f,
                         true, layerA);
             SampleLayer(layerPixels[2], layerWidth[2], layerHeight[2], u * 8.0f, v * 8.0f, true, layerB);
